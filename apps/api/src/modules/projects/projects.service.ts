@@ -1,268 +1,79 @@
-import { eq, and, desc, or, sql } from "drizzle-orm";
-import { db } from "../../db";
+import { and, desc, eq, or, sql } from "drizzle-orm";
+import { StatusCodes } from "http-status-codes";
+import { db } from "@/db";
 import {
-  projects,
-  organizations,
-  organizationMembers,
   connectedRepositories,
-  indexJobs,
   githubInstallations,
+  indexJobs,
+  organizationMembers,
+  organizations,
+  projects,
+  type ConnectedRepository,
+  type IndexJob,
   type Project,
   type User,
-  type IndexJob,
-  type ConnectedRepository,
-} from "../../db/schema";
-import { getInstallationAccessToken, getInstallationTokenForRepo } from "../github/github-app.service";
-import { generateSlug } from "../teams/teams.service";
-import { fetchAIService } from "../../utils/ai-client";
+} from "@/db/schema";
+import {
+  getInstallationAccessToken,
+  getInstallationTokenForRepo,
+} from "@/modules/github/github-app.service";
+import { listPullRequestsForProject } from "@/modules/pr/pr.service";
+import type {
+  GraphQuery,
+  UpdateProjectPayload,
+} from "@/modules/projects/projects.schema";
+import type {
+  AIGraphPayload,
+  AIIngestResultPayload,
+  AIIngestStreamEvent,
+  BuildStage,
+  FetchAIServiceFn,
+  FormattedBuild,
+  GetInstallationAccessTokenFn,
+  GetInstallationTokenForRepoFn,
+  KnowledgeMapGraphResponse,
+  ListPullRequestsForProjectFn,
+  PipelineStageKey,
+  PipelineStageStatus,
+  ProjectAccessContext,
+  ProjectDetails,
+  ProjectsDatabase,
+  ProjectsServiceDeps,
+} from "@/modules/projects/projects.types";
+import { generateSlug } from "@/modules/teams/teams.service";
+import { fetchAIService } from "@/utils/ai-client";
+import { AppError, ConflictError, NotFoundError } from "@/utils/app-error";
+import { logger } from "@/utils/logger";
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Standard build pipeline stages in canonical order.
+ * Standard Index Job pipeline stages in canonical order.
  */
-export const PIPELINE_STAGES = [
+export const PIPELINE_STAGES: ReadonlyArray<{
+  key: PipelineStageKey;
+  name: string;
+}> = [
   { key: "SNAPSHOT", name: "Repository snapshot" },
   { key: "DISCOVERY", name: "File discovery" },
   { key: "AST_ANALYSIS", name: "Code analysis" },
   { key: "GRAPH_INDEXING", name: "Graph indexing" },
   { key: "SEMANTIC_INDEXING", name: "Semantic indexing" },
   { key: "VALIDATION", name: "Validation" },
-] as const;
+];
 
 /**
- * Verifies that the user has membership in the project's organization.
+ * Formats an Index Job with structured pipeline stages and honest metrics.
  */
-export async function getProjectForUser(
-  user: User,
-  projectIdOrSlug: string
-): Promise<{ project: Project; organization: typeof organizations.$inferSelect } | null> {
-  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectIdOrSlug);
-  const projectCondition = isUuid
-    ? or(eq(projects.id, projectIdOrSlug), eq(projects.slug, projectIdOrSlug))
-    : eq(projects.slug, projectIdOrSlug);
-
-  const [row] = await db
-    .select({
-      project: projects,
-      organization: organizations,
-    })
-    .from(projects)
-    .innerJoin(organizations, sql`${projects.organizationId}::text = ${organizations.id}::text`)
-    .innerJoin(
-      organizationMembers,
-      and(
-        eq(organizationMembers.organizationId, organizations.id),
-        eq(organizationMembers.userId, user.id)
-      )
-    )
-    .where(projectCondition)
-    .limit(1);
-
-  return row || null;
-}
-
-/**
- * Fetches project repositories and recent builds.
- */
-export async function getProjectDetails(user: User, projectIdOrSlug: string) {
-  const result = await getProjectForUser(user, projectIdOrSlug);
-  if (!result) return null;
-
-  const { project, organization } = result;
-
-  const repositories = await db
-    .select()
-    .from(connectedRepositories)
-    .where(
-      and(
-        eq(connectedRepositories.projectId, project.id),
-        eq(connectedRepositories.isActive, true)
-      )
-    )
-    .orderBy(desc(connectedRepositories.createdAt));
-
-  const builds = await db
-    .select()
-    .from(indexJobs)
-    .where(eq(indexJobs.projectId, project.id))
-    .orderBy(desc(indexJobs.createdAt))
-    .limit(20);
-
-  return {
-    project,
-    organization,
-    repositories,
-    builds: builds.map(formatBuildWithStages),
-  };
-}
-
-/**
- * Updates a project's name, description, and/or slug.
- */
-export async function updateProject(
-  user: User,
-  projectIdOrSlug: string,
-  updates: { name?: string; description?: string; slug?: string }
-): Promise<Project> {
-  const result = await getProjectForUser(user, projectIdOrSlug);
-  if (!result) {
-    throw new Error("Project not found or access denied");
-  }
-
-  const setValues: Partial<typeof projects.$inferInsert> = {};
-
-  if (updates.name && updates.name.trim()) {
-    setValues.name = updates.name.trim();
-  }
-
-  if (updates.description !== undefined) {
-    setValues.description = updates.description.trim();
-  }
-
-  if (updates.slug && updates.slug.trim()) {
-    const nextSlug = generateSlug(updates.slug);
-    if (nextSlug !== result.project.slug) {
-      const [existing] = await db
-        .select()
-        .from(projects)
-        .where(eq(projects.slug, nextSlug))
-        .limit(1);
-
-      if (existing) {
-        throw new Error(`Project slug "${nextSlug}" is already taken`);
-      }
-      setValues.slug = nextSlug;
-    }
-  }
-
-  if (Object.keys(setValues).length === 0) {
-    return result.project;
-  }
-
-  const [updated] = await db
-    .update(projects)
-    .set(setValues)
-    .where(eq(projects.id, result.project.id))
-    .returning();
-
-  if (!updated) {
-    throw new Error("Failed to update project");
-  }
-
-  return updated;
-}
-
-/**
- * Deletes a project, disassociating repositories and deleting index jobs.
- */
-export async function deleteProject(
-  user: User,
-  projectIdOrSlug: string
-): Promise<boolean> {
-  const result = await getProjectForUser(user, projectIdOrSlug);
-  if (!result) {
-    throw new Error("Project not found or access denied");
-  }
-
-  const projectId = result.project.id;
-
-  // Detach connected repositories
-  await db
-    .update(connectedRepositories)
-    .set({ projectId: null })
-    .where(eq(connectedRepositories.projectId, projectId));
-
-  // Delete associated index jobs
-  await db.delete(indexJobs).where(eq(indexJobs.projectId, projectId));
-
-  // Delete project
-  await db.delete(projects).where(eq(projects.id, projectId));
-
-  return true;
-}
-
-/**
- * Attaches a repository to a project.
-
- */
-export async function attachRepositoryToProject(
-  projectId: string,
-  repositoryId: string,
-  userId: string,
-  rootDirectory?: string | null
-): Promise<ConnectedRepository | null> {
-  const [repo] = await db
-    .select()
-    .from(connectedRepositories)
-    .where(
-      and(
-        eq(connectedRepositories.id, repositoryId),
-        eq(connectedRepositories.userId, userId)
-      )
-    )
-    .limit(1);
-
-  if (!repo) return null;
-
-  const [updated] = await db
-    .update(connectedRepositories)
-    .set({
-      projectId,
-      isActive: true,
-      rootDirectory: rootDirectory?.trim() || null,
-    })
-    .where(eq(connectedRepositories.id, repositoryId))
-    .returning();
-
-  return updated || null;
-}
-
-/**
- * Detaches a repository from a project.
- */
-export async function detachRepositoryFromProject(
-  projectId: string,
-  repositoryId: string,
-  userId: string
-): Promise<boolean> {
-  const [updated] = await db
-    .update(connectedRepositories)
-    .set({ projectId: null })
-    .where(
-      and(
-        eq(connectedRepositories.id, repositoryId),
-        eq(connectedRepositories.projectId, projectId),
-        eq(connectedRepositories.userId, userId)
-      )
-    )
-    .returning();
-
-  if (updated) {
-    // Clean up associated index jobs for this project-repo association
-    await db
-      .delete(indexJobs)
-      .where(
-        and(
-          eq(indexJobs.projectId, projectId),
-          eq(indexJobs.repositoryId, repositoryId)
-        )
-      );
-  }
-
-  return !!updated;
-}
-
-/**
- * Formats an index job with structured pipeline stages and honest metrics.
- */
-export function formatBuildWithStages(job: IndexJob) {
+export function formatBuildWithStages(job: IndexJob): FormattedBuild {
   const currentStage = job.stage || "SNAPSHOT";
-  const status = job.status; // QUEUED, RUNNING, COMPLETED, FAILED
+  const status = job.status;
 
-  const stageKeys = PIPELINE_STAGES.map((s) => s.key);
-  const currentIndex = stageKeys.indexOf(currentStage as any);
+  const currentIndex = PIPELINE_STAGES.findIndex((s) => s.key === currentStage);
 
-  const stages = PIPELINE_STAGES.map((stageDef, idx) => {
-    let stageStatus: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" = "QUEUED";
+  const stages: BuildStage[] = PIPELINE_STAGES.map((stageDef, idx) => {
+    let stageStatus: PipelineStageStatus = "QUEUED";
 
     if (status === "COMPLETED") {
       stageStatus = "COMPLETED";
@@ -274,8 +85,6 @@ export function formatBuildWithStages(job: IndexJob) {
       if (idx < currentIndex) stageStatus = "COMPLETED";
       else if (idx === currentIndex) stageStatus = "RUNNING";
       else stageStatus = "QUEUED";
-    } else {
-      stageStatus = "QUEUED";
     }
 
     return {
@@ -293,153 +102,699 @@ export function formatBuildWithStages(job: IndexJob) {
 }
 
 /**
- * Triggers a durable background build for a project repository.
- * Returns the created IndexJob immediately without blocking.
+ * Service encapsulating project CRUD, repository attachment, Index Job orchestration,
+ * and Knowledge Map graph retrieval.
  */
-export async function startProjectBuild(
-  user: User,
-  project: Project,
-  repositoryId: string,
-  branch?: string
-): Promise<ReturnType<typeof formatBuildWithStages>> {
-  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(repositoryId);
-  const repoCondition = isUuid
-    ? and(
-        eq(connectedRepositories.id, repositoryId),
-        eq(connectedRepositories.projectId, project.id),
-        eq(connectedRepositories.userId, user.id)
+export class ProjectsService {
+  private readonly db: ProjectsDatabase;
+  private readonly fetchAI: FetchAIServiceFn;
+  private readonly resolveInstallationToken: GetInstallationAccessTokenFn;
+  private readonly resolveRepoToken: GetInstallationTokenForRepoFn;
+  private readonly listPRsForProject: ListPullRequestsForProjectFn;
+
+  constructor(deps: ProjectsServiceDeps = {}) {
+    this.db = deps.db ?? db;
+    this.fetchAI = deps.fetchAIService ?? fetchAIService;
+    this.resolveInstallationToken =
+      deps.getInstallationAccessToken ?? getInstallationAccessToken;
+    this.resolveRepoToken =
+      deps.getInstallationTokenForRepo ?? getInstallationTokenForRepo;
+    this.listPRsForProject =
+      deps.listPullRequestsForProject ?? listPullRequestsForProject;
+  }
+
+  /**
+   * Verifies that the user has membership in the project's organization.
+   */
+  async getProjectForUser(
+    user: User,
+    projectIdOrSlug: string,
+  ): Promise<ProjectAccessContext | null> {
+    const isUuid = UUID_REGEX.test(projectIdOrSlug);
+    const projectCondition = isUuid
+      ? or(eq(projects.id, projectIdOrSlug), eq(projects.slug, projectIdOrSlug))
+      : eq(projects.slug, projectIdOrSlug);
+
+    const [row] = await this.db
+      .select({
+        project: projects,
+        organization: organizations,
+      })
+      .from(projects)
+      .innerJoin(
+        organizations,
+        sql`${projects.organizationId}::text = ${organizations.id}::text`,
       )
-    : and(
-        or(
-          eq(connectedRepositories.fullName, repositoryId),
-          eq(connectedRepositories.name, repositoryId)
+      .innerJoin(
+        organizationMembers,
+        and(
+          eq(organizationMembers.organizationId, organizations.id),
+          eq(organizationMembers.userId, user.id),
         ),
-        eq(connectedRepositories.projectId, project.id),
-        eq(connectedRepositories.userId, user.id)
-      );
+      )
+      .where(projectCondition)
+      .limit(1);
 
-  const [repo] = await db
-    .select()
-    .from(connectedRepositories)
-    .where(repoCondition)
-    .limit(1);
-
-  if (!repo) {
-    throw new Error("Repository not found in project or access denied");
+    return row ?? null;
   }
 
-  const targetBranch = branch || repo.defaultBranch || "main";
-
-  // Create initial durable IndexJob in PostgreSQL
-  const [job] = await db
-    .insert(indexJobs)
-    .values({
-      projectId: project.id,
-      repositoryId: repo.fullName,
-      targetCommitSha: "HEAD",
-      branch: targetBranch,
-      status: "RUNNING",
-      stage: "SNAPSHOT",
-      progress: 0,
-      startedAt: new Date(),
-    })
-    .returning();
-
-  if (!job) {
-    throw new Error("Failed to create index job");
-  }
-
-  // Run durable processing asynchronously in the background
-  executeBackgroundBuild(job.id, repo, targetBranch).catch((err) => {
-    console.error(`Background build execution error for job ${job.id}:`, err);
-  });
-
-  return formatBuildWithStages(job);
-}
-
-/**
- * Asynchronous background worker for executing repository indexing and recording real stages.
- */
-async function executeBackgroundBuild(
-  jobId: string,
-  repo: ConnectedRepository,
-  branch: string
-) {
-  // Resolve GitHub App token if available
-  let token: string | undefined;
-  if (repo.installationId && !repo.githubRepoId.startsWith("local:")) {
-    try {
-      const [inst] = await db
-        .select()
-        .from(githubInstallations)
-        .where(eq(githubInstallations.id, repo.installationId))
-        .limit(1);
-
-      if (inst?.installationId) {
-        token = await getInstallationAccessToken(inst.installationId);
-      }
-    } catch (err) {
-      console.warn("Could not get installation access token for build:", err);
+  private async requireProjectForUser(
+    user: User,
+    projectIdOrSlug: string,
+  ): Promise<ProjectAccessContext> {
+    const result = await this.getProjectForUser(user, projectIdOrSlug);
+    if (!result) {
+      throw new NotFoundError("Project not found or access denied");
     }
+    return result;
   }
 
-  // Fallback: If token was not resolved via installationId, query GitHub App API by repo full name
-  if (!token && repo.fullName && repo.fullName.includes("/") && !repo.githubRepoId.startsWith("local:")) {
-    const parts = repo.fullName.split("/");
-    const owner = parts[0];
-    const name = parts[1];
-    if (owner && name) {
-      try {
-        const resolved = await getInstallationTokenForRepo(owner, name);
-        if (resolved) token = resolved;
-      } catch (err) {
-        console.warn("Fallback getInstallationTokenForRepo failed for build:", err);
-      }
-    }
-  }
-
-  const cleanRootDir = repo.rootDirectory?.trim() || undefined;
-  const isLocal = repo.githubRepoId.startsWith("local:");
-  const payload = isLocal
-    ? {
-        repo_id: repo.name,
-        repo_dir: repo.fullName,
-        branch,
-        project_id: repo.projectId || "default",
-        team_id: repo.userId,
-        root_directory: cleanRootDir,
-      }
-    : {
-        repo_id: repo.fullName,
-        full_name: repo.fullName,
-        access_token: token,
-        branch,
-        project_id: repo.projectId || "default",
-        team_id: repo.userId,
-        root_directory: cleanRootDir,
-      };
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 10 * 60 * 1000); // 10 minute timeout
-
-  try {
-    // Connect to AI Service with timeout
-    const res = await fetchAIService(
-      "/api/ingest",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      },
-      { useCircuitBreaker: false },
+  /**
+   * Fetches project details including connected repositories and recent Index Jobs.
+   */
+  async getProjectDetails(
+    user: User,
+    projectIdOrSlug: string,
+  ): Promise<ProjectDetails> {
+    const { project, organization } = await this.requireProjectForUser(
+      user,
+      projectIdOrSlug,
     );
 
-    if (!res.ok) {
-      clearTimeout(timeoutId);
-      const errData = (await res.json().catch(() => ({}))) as any;
-      const errorMsg = errData.detail || errData.error || `AI service returned status ${res.status}`;
-      await db
+    const repositories = await this.db
+      .select()
+      .from(connectedRepositories)
+      .where(
+        and(
+          eq(connectedRepositories.projectId, project.id),
+          eq(connectedRepositories.isActive, true),
+        ),
+      )
+      .orderBy(desc(connectedRepositories.createdAt));
+
+    const builds = await this.db
+      .select()
+      .from(indexJobs)
+      .where(eq(indexJobs.projectId, project.id))
+      .orderBy(desc(indexJobs.createdAt))
+      .limit(20);
+
+    return {
+      project,
+      organization,
+      repositories,
+      builds: builds.map(formatBuildWithStages),
+    };
+  }
+
+  /**
+   * Updates a project's name, description, and/or slug.
+   */
+  async updateProject(
+    user: User,
+    projectIdOrSlug: string,
+    updates: UpdateProjectPayload,
+  ): Promise<Project> {
+    const { project } = await this.requireProjectForUser(user, projectIdOrSlug);
+
+    const setValues: Partial<typeof projects.$inferInsert> = {};
+
+    if (updates.name !== undefined && updates.name.trim()) {
+      setValues.name = updates.name.trim();
+    }
+
+    if (updates.description !== undefined) {
+      setValues.description = updates.description.trim();
+    }
+
+    if (updates.slug !== undefined && updates.slug.trim()) {
+      const nextSlug = generateSlug(updates.slug);
+      if (nextSlug !== project.slug) {
+        const [existing] = await this.db
+          .select()
+          .from(projects)
+          .where(eq(projects.slug, nextSlug))
+          .limit(1);
+
+        if (existing) {
+          throw new ConflictError(`Project slug "${nextSlug}" is already taken`);
+        }
+        setValues.slug = nextSlug;
+      }
+    }
+
+    if (Object.keys(setValues).length === 0) {
+      return project;
+    }
+
+    const [updated] = await this.db
+      .update(projects)
+      .set(setValues)
+      .where(eq(projects.id, project.id))
+      .returning();
+
+    if (!updated) {
+      throw new AppError("Failed to update project", {
+        statusCode: StatusCodes.INTERNAL_SERVER_ERROR,
+        code: "PROJECT_UPDATE_FAILED",
+        isOperational: false,
+      });
+    }
+
+    return updated;
+  }
+
+  /**
+   * Deletes a project, disassociating repositories and deleting Index Jobs.
+   */
+  async deleteProject(user: User, projectIdOrSlug: string): Promise<void> {
+    const { project } = await this.requireProjectForUser(user, projectIdOrSlug);
+
+    await this.db
+      .update(connectedRepositories)
+      .set({ projectId: null })
+      .where(eq(connectedRepositories.projectId, project.id));
+
+    await this.db.delete(indexJobs).where(eq(indexJobs.projectId, project.id));
+    await this.db.delete(projects).where(eq(projects.id, project.id));
+  }
+
+  /**
+   * Attaches an existing connected repository to a project.
+   */
+  async attachRepositoryToProject(
+    user: User,
+    projectIdOrSlug: string,
+    repositoryId: string,
+    rootDirectory?: string | null,
+  ): Promise<ConnectedRepository> {
+    const { project } = await this.requireProjectForUser(user, projectIdOrSlug);
+
+    const [repo] = await this.db
+      .select()
+      .from(connectedRepositories)
+      .where(
+        and(
+          eq(connectedRepositories.id, repositoryId),
+          eq(connectedRepositories.userId, user.id),
+        ),
+      )
+      .limit(1);
+
+    if (!repo) {
+      throw new NotFoundError("Repository not found or access denied");
+    }
+
+    const [updated] = await this.db
+      .update(connectedRepositories)
+      .set({
+        projectId: project.id,
+        isActive: true,
+        rootDirectory: rootDirectory?.trim() || null,
+      })
+      .where(eq(connectedRepositories.id, repositoryId))
+      .returning();
+
+    if (!updated) {
+      throw new NotFoundError("Repository not found or access denied");
+    }
+
+    return updated;
+  }
+
+  /**
+   * Detaches a repository from a project and removes its associated Index Jobs.
+   */
+  async detachRepositoryFromProject(
+    user: User,
+    projectIdOrSlug: string,
+    repositoryId: string,
+  ): Promise<void> {
+    const { project } = await this.requireProjectForUser(user, projectIdOrSlug);
+
+    const [updated] = await this.db
+      .update(connectedRepositories)
+      .set({ projectId: null })
+      .where(
+        and(
+          eq(connectedRepositories.id, repositoryId),
+          eq(connectedRepositories.projectId, project.id),
+          eq(connectedRepositories.userId, user.id),
+        ),
+      )
+      .returning();
+
+    if (!updated) {
+      throw new NotFoundError("Repository not found or access denied");
+    }
+
+    await this.db
+      .delete(indexJobs)
+      .where(
+        and(
+          eq(indexJobs.projectId, project.id),
+          or(
+            eq(indexJobs.repositoryId, updated.fullName),
+            eq(indexJobs.repositoryId, repositoryId),
+          ),
+        ),
+      );
+  }
+
+  /**
+   * Returns all Index Jobs for a project.
+   */
+  async listProjectBuilds(
+    user: User,
+    projectIdOrSlug: string,
+  ): Promise<FormattedBuild[]> {
+    const { project } = await this.requireProjectForUser(user, projectIdOrSlug);
+
+    const builds = await this.db
+      .select()
+      .from(indexJobs)
+      .where(eq(indexJobs.projectId, project.id))
+      .orderBy(desc(indexJobs.createdAt));
+
+    return builds.map(formatBuildWithStages);
+  }
+
+  /**
+   * Triggers a durable background Indexing job for a project repository.
+   * Returns the created Index Job immediately without blocking.
+   */
+  async startProjectBuild(
+    user: User,
+    projectIdOrSlug: string,
+    repositoryId: string,
+    branch?: string,
+  ): Promise<FormattedBuild> {
+    const { project } = await this.requireProjectForUser(user, projectIdOrSlug);
+
+    const isUuid = UUID_REGEX.test(repositoryId);
+    const repoCondition = isUuid
+      ? and(
+          eq(connectedRepositories.id, repositoryId),
+          eq(connectedRepositories.projectId, project.id),
+          eq(connectedRepositories.userId, user.id),
+        )
+      : and(
+          or(
+            eq(connectedRepositories.fullName, repositoryId),
+            eq(connectedRepositories.name, repositoryId),
+          ),
+          eq(connectedRepositories.projectId, project.id),
+          eq(connectedRepositories.userId, user.id),
+        );
+
+    const [repo] = await this.db
+      .select()
+      .from(connectedRepositories)
+      .where(repoCondition)
+      .limit(1);
+
+    if (!repo) {
+      throw new NotFoundError("Repository not found in project or access denied");
+    }
+
+    const targetBranch = branch || repo.defaultBranch || "main";
+
+    const [job] = await this.db
+      .insert(indexJobs)
+      .values({
+        projectId: project.id,
+        repositoryId: repo.fullName,
+        targetCommitSha: "HEAD",
+        branch: targetBranch,
+        status: "RUNNING",
+        stage: "SNAPSHOT",
+        progress: 0,
+        startedAt: new Date(),
+      })
+      .returning();
+
+    if (!job) {
+      throw new AppError("Failed to create index job", {
+        statusCode: StatusCodes.INTERNAL_SERVER_ERROR,
+        code: "INDEX_JOB_CREATE_FAILED",
+        isOperational: false,
+      });
+    }
+
+    this.executeBackgroundBuild(job.id, repo, targetBranch).catch((err) => {
+      logger.error(`Background build execution error for job ${job.id}`, {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+
+    return formatBuildWithStages(job);
+  }
+
+  /**
+   * Retrieves the Knowledge Map graph state and Neo4j nodes/edges for a project's repository.
+   */
+  async getProjectGraph(
+    user: User,
+    projectIdOrSlug: string,
+    query: Partial<GraphQuery> = {},
+  ): Promise<KnowledgeMapGraphResponse> {
+    const { project } = await this.requireProjectForUser(user, projectIdOrSlug);
+
+    const maxNodes = query.maxNodes ?? 400;
+    const repoCondition = query.repoId
+      ? and(
+          eq(connectedRepositories.id, query.repoId),
+          eq(connectedRepositories.projectId, project.id),
+        )
+      : and(
+          eq(connectedRepositories.projectId, project.id),
+          eq(connectedRepositories.isActive, true),
+        );
+
+    const [targetRepo] = await this.db
+      .select()
+      .from(connectedRepositories)
+      .where(repoCondition)
+      .limit(1);
+
+    if (!targetRepo) {
+      return {
+        status: "NO_REPOSITORY",
+        message: "No connected repositories in this project yet.",
+        nodes: [],
+        edges: [],
+      };
+    }
+
+    const branch = query.branch || targetRepo.defaultBranch || "main";
+
+    const [latestBuild] = await this.db
+      .select()
+      .from(indexJobs)
+      .where(
+        and(
+          eq(indexJobs.projectId, project.id),
+          eq(indexJobs.repositoryId, targetRepo.fullName),
+        ),
+      )
+      .orderBy(desc(indexJobs.createdAt))
+      .limit(1);
+
+    if (!latestBuild) {
+      return this.notIndexedGraphResponse(
+        targetRepo,
+        "Your project isn't indexed yet.",
+      );
+    }
+
+    if (latestBuild.status === "RUNNING" || latestBuild.status === "QUEUED") {
+      return {
+        status: "BUILDING",
+        build: formatBuildWithStages(latestBuild),
+        repository: targetRepo,
+        message: "Your project intelligence is being prepared.",
+        nodes: [],
+        edges: [],
+      };
+    }
+
+    if (latestBuild.status === "FAILED") {
+      return {
+        status: "FAILED",
+        build: formatBuildWithStages(latestBuild),
+        repository: targetRepo,
+        message: `Intelligence couldn't be built: ${latestBuild.error || "Build failed"}`,
+        nodes: [],
+        edges: [],
+      };
+    }
+
+    const repoKey = encodeURIComponent(targetRepo.fullName);
+    const effectiveProjectId = targetRepo.projectId || project.id;
+    let graphQueryPath = `/api/graph/${repoKey}?branch=${encodeURIComponent(branch)}&max_nodes=${maxNodes}&project_id=${encodeURIComponent(effectiveProjectId)}`;
+    if (targetRepo.rootDirectory && targetRepo.rootDirectory.trim()) {
+      graphQueryPath += `&root_directory=${encodeURIComponent(targetRepo.rootDirectory.trim())}`;
+    }
+
+    try {
+      const res = await this.fetchAI(graphQueryPath);
+
+      if (!res.ok) {
+        return this.notIndexedGraphResponse(
+          targetRepo,
+          "No graph records found in Neo4j for this repository.",
+          latestBuild,
+        );
+      }
+
+      const data = (await res.json()) as AIGraphPayload;
+      const nodes = data.nodes ?? [];
+      const edges = data.edges ?? [];
+      const communities = data.communities ?? [];
+
+      return {
+        status: "READY",
+        repository: targetRepo,
+        build: formatBuildWithStages(latestBuild),
+        nodes,
+        edges,
+        communities,
+        stats: {
+          nodeCount: data.stats?.nodeCount ?? data.total_nodes ?? nodes.length,
+          edgeCount: data.stats?.edgeCount ?? data.total_edges ?? edges.length,
+          communityCount: data.stats?.communityCount ?? communities.length,
+        },
+        totalNodes: data.total_nodes ?? nodes.length,
+        totalEdges: data.total_edges ?? edges.length,
+      };
+    } catch (err) {
+      logger.warn("Could not reach AI Service graph endpoint", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return this.notIndexedGraphResponse(
+        targetRepo,
+        "Could not retrieve knowledge graph from intelligence service.",
+        latestBuild,
+      );
+    }
+  }
+
+  private notIndexedGraphResponse(
+    repository: ConnectedRepository,
+    message: string,
+    latestBuild?: IndexJob,
+  ): KnowledgeMapGraphResponse {
+    return {
+      status: "NOT_INDEXED",
+      repository,
+      ...(latestBuild ? { build: formatBuildWithStages(latestBuild) } : {}),
+      message,
+      nodes: [],
+      edges: [],
+    };
+  }
+
+  /**
+   * Lists pull requests scoped to repositories attached to this project.
+   */
+  async listProjectPullRequests(
+    user: User,
+    projectIdOrSlug: string,
+    repoFullName?: string,
+  ) {
+    return this.listPRsForProject(user, projectIdOrSlug, repoFullName);
+  }
+
+  private async resolveGitHubToken(
+    repo: ConnectedRepository,
+  ): Promise<string | undefined> {
+    let token: string | undefined;
+    const isLocal = repo.githubRepoId.startsWith("local:");
+
+    if (repo.installationId && !isLocal) {
+      try {
+        const [inst] = await this.db
+          .select()
+          .from(githubInstallations)
+          .where(eq(githubInstallations.id, repo.installationId))
+          .limit(1);
+
+        if (inst?.installationId) {
+          token = await this.resolveInstallationToken(inst.installationId);
+        }
+      } catch (err) {
+        logger.warn("Could not get installation access token for build", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    if (!token && repo.fullName.includes("/") && !isLocal) {
+      const [owner, name] = repo.fullName.split("/");
+      if (owner && name) {
+        try {
+          const resolved = await this.resolveRepoToken(owner, name);
+          if (resolved) token = resolved;
+        } catch (err) {
+          logger.warn("Fallback getInstallationTokenForRepo failed for build", {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+    }
+
+    return token;
+  }
+
+  private async executeBackgroundBuild(
+    jobId: string,
+    repo: ConnectedRepository,
+    branch: string,
+  ): Promise<void> {
+    const token = await this.resolveGitHubToken(repo);
+    const cleanRootDir = repo.rootDirectory?.trim() || undefined;
+    const isLocal = repo.githubRepoId.startsWith("local:");
+
+    const payload = isLocal
+      ? {
+          repo_id: repo.name,
+          repo_dir: repo.fullName,
+          branch,
+          project_id: repo.projectId || "default",
+          team_id: repo.userId,
+          root_directory: cleanRootDir,
+        }
+      : {
+          repo_id: repo.fullName,
+          full_name: repo.fullName,
+          access_token: token,
+          branch,
+          project_id: repo.projectId || "default",
+          team_id: repo.userId,
+          root_directory: cleanRootDir,
+        };
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10 * 60 * 1000);
+
+    try {
+      const res = await this.fetchAI(
+        "/api/ingest",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        },
+        { useCircuitBreaker: false },
+      );
+
+      if (!res.ok) {
+        clearTimeout(timeoutId);
+        const errData = (await res
+          .json()
+          .catch(() => ({}))) as AIIngestResultPayload;
+        const errorMsg =
+          errData.detail ||
+          errData.error ||
+          `AI service returned status ${res.status}`;
+        await this.db
+          .update(indexJobs)
+          .set({
+            status: "FAILED",
+            error: errorMsg,
+            completedAt: new Date(),
+          })
+          .where(eq(indexJobs.id, jobId));
+        return;
+      }
+
+      const contentType = res.headers.get("content-type") || "";
+      if (contentType.includes("ndjson") && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let lastStatus = "RUNNING";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            try {
+              const event = JSON.parse(line) as AIIngestStreamEvent;
+              if (event.status) {
+                lastStatus = event.status;
+              }
+              if (event.stage) {
+                await this.db
+                  .update(indexJobs)
+                  .set({
+                    stage: event.stage,
+                    stats: event.stats || {},
+                    error: event.error || null,
+                    status: event.status || "RUNNING",
+                    completedAt:
+                      event.status === "COMPLETED" || event.status === "FAILED"
+                        ? new Date()
+                        : undefined,
+                  })
+                  .where(eq(indexJobs.id, jobId));
+              }
+            } catch {
+              // ignore malformed ndjson line
+            }
+          }
+        }
+
+        if (lastStatus !== "COMPLETED" && lastStatus !== "FAILED") {
+          logger.warn(
+            `Build stream ended unexpectedly without completion for job ${jobId}`,
+          );
+          await this.db
+            .update(indexJobs)
+            .set({
+              status: "FAILED",
+              error: "Build stream disconnected unexpectedly before completion",
+              completedAt: new Date(),
+            })
+            .where(eq(indexJobs.id, jobId));
+        }
+      } else {
+        const data = (await res.json()) as AIIngestResultPayload;
+        await this.db
+          .update(indexJobs)
+          .set({
+            status: "COMPLETED",
+            stage: "COMPLETED",
+            progress: 100,
+            stats: {
+              symbols_parsed: data.symbols_parsed,
+              files_parsed: data.files_parsed,
+              packages: data.packages,
+              edges_count: data.edges_count,
+              duration_seconds: data.duration_seconds,
+            },
+            completedAt: new Date(),
+          })
+          .where(eq(indexJobs.id, jobId));
+      }
+    } catch (err) {
+      logger.error(`Build execution error for job ${jobId}`, {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      const isAbort = err instanceof Error && err.name === "AbortError";
+      const errorMsg = isAbort
+        ? "Indexing build timed out after 10 minutes"
+        : err instanceof Error
+          ? err.message
+          : "Failed to complete indexing build";
+
+      await this.db
         .update(indexJobs)
         .set({
           status: "FAILED",
@@ -447,95 +802,19 @@ async function executeBackgroundBuild(
           completedAt: new Date(),
         })
         .where(eq(indexJobs.id, jobId));
-      return;
+    } finally {
+      clearTimeout(timeoutId);
     }
-
-    // Check if response is streaming ndjson or standard json
-    const contentType = res.headers.get("content-type") || "";
-    if (contentType.includes("ndjson") && res.body) {
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      let lastStatus = "RUNNING";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() || "";
-
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          try {
-            const event = JSON.parse(line);
-            if (event.status) {
-              lastStatus = event.status;
-            }
-            if (event.stage) {
-              await db
-                .update(indexJobs)
-                .set({
-                  stage: event.stage,
-                  stats: event.stats || {},
-                  error: event.error || null,
-                  status: event.status || "RUNNING",
-                  completedAt: event.status === "COMPLETED" || event.status === "FAILED" ? new Date() : undefined,
-                })
-                .where(eq(indexJobs.id, jobId));
-            }
-          } catch {
-            // ignore malformed line
-          }
-        }
-      }
-
-      // Check if build actually reached a terminal state
-      if (lastStatus !== "COMPLETED" && lastStatus !== "FAILED") {
-        console.warn(`Build stream ended unexpectedly without completion for job ${jobId}`);
-        await db
-          .update(indexJobs)
-          .set({
-            status: "FAILED",
-            error: "Build stream disconnected unexpectedly before completion",
-            completedAt: new Date(),
-          })
-          .where(eq(indexJobs.id, jobId));
-      }
-    } else {
-      const data = (await res.json()) as any;
-      await db
-        .update(indexJobs)
-        .set({
-          status: "COMPLETED",
-          stage: "COMPLETED",
-          progress: 100,
-          stats: {
-            symbols_parsed: data.symbols_parsed,
-            files_parsed: data.files_parsed,
-            packages: data.packages,
-            edges_count: data.edges_count,
-            duration_seconds: data.duration_seconds,
-          },
-          completedAt: new Date(),
-        })
-        .where(eq(indexJobs.id, jobId));
-    }
-  } catch (err: any) {
-    console.error(`Build execution error for job ${jobId}:`, err);
-    const errorMsg =
-      err.name === "AbortError"
-        ? "Indexing build timed out after 10 minutes"
-        : err.message || "Failed to complete indexing build";
-    await db
-      .update(indexJobs)
-      .set({
-        status: "FAILED",
-        error: errorMsg,
-        completedAt: new Date(),
-      })
-      .where(eq(indexJobs.id, jobId));
-  } finally {
-    clearTimeout(timeoutId);
   }
 }
+
+const projectsService = new ProjectsService();
+
+export function getProjectForUser(
+  user: User,
+  projectIdOrSlug: string,
+): Promise<ProjectAccessContext | null> {
+  return projectsService.getProjectForUser(user, projectIdOrSlug);
+}
+
+export default projectsService;
