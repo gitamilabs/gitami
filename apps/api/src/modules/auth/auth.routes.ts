@@ -1,91 +1,103 @@
 import { Hono } from "hono";
+import { StatusCodes } from "http-status-codes";
+import { env } from "@/configs/env";
 import {
   authMiddleware,
   type AuthContextVariables,
-} from "../../middlewares/auth.middleware";
-import {
-  getOAuthAuthorizeUrl,
-  handleCallback,
-} from "./auth.service";
-import { env } from "../../configs/env";
-
-const authRouter = new Hono<{ Variables: AuthContextVariables }>();
-
-/**
- * GET /github
- * Redirects the user to GitHub OAuth authorization screen.
- */
-authRouter.get("/github", (c) => {
-  const state = crypto.randomUUID();
-  const url = getOAuthAuthorizeUrl(state);
-  return c.redirect(url);
-});
+} from "@/middlewares/auth.middleware";
+import { validateQuery } from "@/middlewares/validate.middleware";
+import { oauthCallbackQuerySchema } from "@/modules/auth/auth.schema";
+import defaultAuthService, { type AuthService } from "@/modules/auth/auth.service";
+import type { AuthRouterDeps } from "@/modules/auth/auth.types";
+import { ApiResponse } from "@/utils/api-response";
+import { BadRequestError } from "@/utils/app-error";
 
 /**
- * GET /github/callback
- * GitHub OAuth callback - exchanges code for token, upserts user, signs JWT.
+ * Creates the auth Hono router with optional dependency injection for testing.
  */
-authRouter.get("/github/callback", async (c) => {
-  const code = c.req.query("code");
-  const error = c.req.query("error");
-  const errorDescription = c.req.query("error_description");
+export function createAuthRouter(
+  service: AuthService = defaultAuthService,
+  deps: AuthRouterDeps = {},
+) {
+  const router = new Hono<{ Variables: AuthContextVariables }>();
+  const requireAuth = deps.authMiddleware ?? authMiddleware;
+  const frontendUrl =
+    (deps.frontendUrl ?? env.FRONTEND_URL) || "http://localhost:3000";
 
-  if (error) {
-    return c.json({ error: errorDescription || error }, 400);
-  }
+  /**
+   * GET /github
+   * Redirects the user to GitHub OAuth authorization screen.
+   */
+  router.get("/github", (c) => {
+    const state = crypto.randomUUID();
+    const url = service.getOAuthAuthorizeUrl(state);
+    return c.redirect(url, StatusCodes.MOVED_TEMPORARILY);
+  });
 
-  if (!code) {
-    return c.json(
-      { error: "Missing authorization code from GitHub" },
-      400,
-    );
-  }
+  /**
+   * GET /github/callback
+   * GitHub OAuth callback - exchanges code for token, upserts user, signs JWT.
+   */
+  router.get(
+    "/github/callback",
+    validateQuery(oauthCallbackQuerySchema),
+    async (c) => {
+      const {
+        code,
+        error,
+        error_description: errorDescription,
+      } = c.get("validatedQuery");
 
-  try {
-    const { user, token } = await handleCallback(code);
+      if (error) {
+        throw new BadRequestError(
+          errorDescription || error,
+          undefined,
+          "OAUTH_ERROR",
+        );
+      }
 
-    // If the client accepts JSON, return it directly
-    const acceptHeader = c.req.header("Accept") || "";
-    if (acceptHeader.includes("application/json")) {
-      return c.json({ user, token });
-    }
+      if (!code) {
+        throw new BadRequestError(
+          "Missing authorization code from GitHub",
+          undefined,
+          "MISSING_OAUTH_CODE",
+        );
+      }
 
-    // Otherwise redirect to the frontend callback route with the token
-    const baseUrl = (env.FRONTEND_URL || "http://localhost:3000").replace(/\/+$/, "");
-    const redirectUrl = new URL(`${baseUrl}/auth/callback`);
-    redirectUrl.searchParams.set("token", token);
-    return c.redirect(redirectUrl.toString());
-  } catch (err: unknown) {
-    const message =
-      err instanceof Error ? err.message : "Authentication failed";
-    console.error("OAuth callback error:", err);
-    return c.json({ error: message }, 500);
-  }
-});
+      const { user, token } = await service.handleCallback(code);
 
-/**
- * GET /me
- * Returns the authenticated user profile with normalized fields.
- */
-authRouter.get("/me", authMiddleware, (c) => {
-  const user = c.get("user");
-  const normalized = {
-    ...user,
-    avatar_url: user.avatarUrl,
-    github_id: user.githubId,
-    name: user.username,
-    created_at: user.createdAt,
-    updated_at: user.updatedAt,
-  };
-  return c.json({ user: normalized });
-});
+      const acceptHeader = c.req.header("Accept") || "";
+      if (acceptHeader.includes("application/json")) {
+        return ApiResponse.ok(c, { user, token });
+      }
 
-/**
- * POST /logout
- * Acknowledges logout. Token invalidation is client-side.
- */
-authRouter.post("/logout", authMiddleware, (c) => {
-  return c.json({ success: true, message: "Logged out successfully" });
-});
+      const baseUrl = frontendUrl.replace(/\/+$/, "");
+      const redirectUrl = new URL(`${baseUrl}/auth/callback`);
+      redirectUrl.searchParams.set("token", token);
+      return c.redirect(redirectUrl.toString(), StatusCodes.MOVED_TEMPORARILY);
+    },
+  );
+
+  /**
+   * GET /me
+   * Returns the authenticated user profile with normalized fields.
+   */
+  router.get("/me", requireAuth, (c) => {
+    const user = c.get("user");
+    return ApiResponse.ok(c, { user: service.normalizeUser(user) });
+  });
+
+  /**
+   * POST /logout
+   * Acknowledges logout. Token invalidation is client-side.
+   */
+  router.post("/logout", requireAuth, (c) => {
+    return ApiResponse.ok(c, null, "Logged out successfully");
+  });
+
+  return router;
+}
+
+const authRouter = createAuthRouter();
 
 export default authRouter;
