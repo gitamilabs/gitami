@@ -1,6 +1,16 @@
 import { create } from "zustand";
 import { User } from "../lib/types";
-import { authApi } from "../lib/api";
+import { ApiClientError, authApi, registerUnauthorizedHandler } from "../lib/api";
+
+const COOKIE_MAX_AGE_SECONDS = 604800; // 7 days (matches apps/api JWT TTL)
+
+function clearSessionStorage(): void {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem("gitami_token");
+  localStorage.removeItem("sentinel_token");
+  document.cookie = "gitami_token=; path=/; max-age=0; SameSite=Lax";
+  document.cookie = "gitami_team=; path=/; max-age=0; SameSite=Lax";
+}
 
 interface AuthState {
   token: string | null;
@@ -29,10 +39,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (typeof window !== "undefined") {
       if (token) {
         localStorage.setItem("gitami_token", token);
-        document.cookie = `gitami_token=${token}; path=/; max-age=2592000; SameSite=Lax`;
+        document.cookie = `gitami_token=${token}; path=/; max-age=${COOKIE_MAX_AGE_SECONDS}; SameSite=Lax`;
       } else {
-        localStorage.removeItem("gitami_token");
-        document.cookie = "gitami_token=; path=/; max-age=0; SameSite=Lax";
+        clearSessionStorage();
       }
     }
     set({ token });
@@ -56,25 +65,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     initPromise = (async () => {
       const savedToken = localStorage.getItem("gitami_token");
       if (!savedToken) {
-        document.cookie = "gitami_token=; path=/; max-age=0; SameSite=Lax";
-        document.cookie = "gitami_team=; path=/; max-age=0; SameSite=Lax";
+        clearSessionStorage();
         set({ isInitialized: true, token: null, user: null });
-        return;
-      }
-
-      // Mock token support for testing / offline preview
-      if (savedToken.startsWith("mock_")) {
-        const mockUser: User = {
-          id: "usr_mock_12345",
-          username: "gitami-dev",
-          name: "GitAmi Developer",
-          email: "developer@gitami.local",
-          avatarUrl: "",
-          githubId: "87654321",
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-        set({ token: savedToken, user: mockUser, isInitialized: true, isLoading: false, error: null });
+        initPromise = null;
         return;
       }
 
@@ -82,11 +75,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       try {
         const { user } = await authApi.getMe(savedToken);
         set({ user, isLoading: false, isInitialized: true, error: null });
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.warn("Session token invalid or expired. Resetting session:", err);
-        localStorage.removeItem("gitami_token");
-        document.cookie = "gitami_token=; path=/; max-age=0; SameSite=Lax";
-        document.cookie = "gitami_team=; path=/; max-age=0; SameSite=Lax";
+        clearSessionStorage();
         set({ token: null, user: null, isLoading: false, isInitialized: true, error: null });
       } finally {
         initPromise = null;
@@ -100,14 +91,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const { token } = get();
     if (!token) return;
 
-    if (token.startsWith("mock_")) return;
-
     set({ isLoading: true });
     try {
       const { user } = await authApi.getMe(token);
       set({ user, isLoading: false, error: null });
-    } catch (err: any) {
-      set({ isLoading: false, error: err.message });
+    } catch (err: unknown) {
+      if (err instanceof ApiClientError && err.status === 401) {
+        set({ isLoading: false, error: null });
+        return;
+      }
+      const message = err instanceof Error ? err.message : "Failed to load user";
+      set({ isLoading: false, error: message });
     }
   },
 
@@ -119,22 +113,28 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   logout: async () => {
     const { token } = get();
-    if (token && !token.startsWith("mock_")) {
+    if (token) {
       try {
         await authApi.logout(token);
-      } catch (err) {
+      } catch (err: unknown) {
         console.warn("Logout error:", err);
       }
     }
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("gitami_token");
-      localStorage.removeItem("sentinel_token");
-      document.cookie = "gitami_token=; path=/; max-age=0; SameSite=Lax";
-      document.cookie = "gitami_team=; path=/; max-age=0; SameSite=Lax";
-    }
+    clearSessionStorage();
     set({ token: null, user: null, error: null });
     if (typeof window !== "undefined") {
       window.location.href = "/";
     }
   },
 }));
+
+registerUnauthorizedHandler(() => {
+  clearSessionStorage();
+  useAuthStore.setState({
+    token: null,
+    user: null,
+    isLoading: false,
+    isInitialized: true,
+    error: null,
+  });
+});
