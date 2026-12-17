@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Shield, Sparkles, Loader2 } from "lucide-react";
+import { Shield, Sparkles } from "lucide-react";
 import { cn } from "../../lib/utils";
 
 interface PageLoaderProps {

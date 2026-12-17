@@ -134,8 +134,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
 
     const stored = getStoredThreads(projectId);
-    if (stored.length > 0) {
-      const active = stored[0];
+    const active = stored[0];
+    if (active) {
       set({
         currentProjectId: projectId,
         threads: stored,
@@ -227,8 +227,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       persistThreads(currentProjectId, updated);
     }
     if (activeThreadId === threadId) {
-      if (updated.length > 0) {
-        const next = updated[0];
+      const next = updated[0];
+      if (next) {
         set({
           threads: updated,
           activeThreadId: next.id,
@@ -501,9 +501,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
           const existingTimelineIdx = reasoningTimelineAccumulator.findIndex(
             (item) => item.type === "tool" && item.id === event.step_id
           );
-          if (existingTimelineIdx >= 0) {
+          const existingTimelineItem =
+            existingTimelineIdx >= 0
+              ? reasoningTimelineAccumulator[existingTimelineIdx]
+              : undefined;
+          if (existingTimelineItem) {
             reasoningTimelineAccumulator[existingTimelineIdx] = {
-              ...reasoningTimelineAccumulator[existingTimelineIdx],
+              ...existingTimelineItem,
               toolStep: completedStep,
               status: completedStep.status,
               latencyMs: completedStep.latency_ms,

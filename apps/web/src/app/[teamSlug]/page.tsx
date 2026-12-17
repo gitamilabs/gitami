@@ -8,9 +8,6 @@ import {
   Plus,
   Search,
   ArrowRight,
-  Hammer,
-  CheckCircle2,
-  GitBranch,
   Pencil,
   Trash2,
   Settings,
@@ -89,7 +86,7 @@ function TeamOverviewContent() {
     if (token && hasCheckedTeams) {
       if (teams.length === 0) {
         router.replace("/onboarding");
-      } else if (!teams.some((t) => t.slug === teamSlug)) {
+      } else if (!teams.some((t) => t.slug === teamSlug) && teams[0]) {
         router.replace(`/${teams[0].slug}`);
       }
     }
@@ -103,7 +100,7 @@ function TeamOverviewContent() {
 
   // Vercel-style auto-entry: If a team has exactly 1 project, navigate directly inside
   useEffect(() => {
-    if (loadedTeamSlug === teamSlug && !isProjectsLoading && projects.length === 1) {
+    if (loadedTeamSlug === teamSlug && !isProjectsLoading && projects.length === 1 && projects[0]) {
       router.replace(`/${teamSlug}/${projects[0].slug}`);
     }
   }, [loadedTeamSlug, teamSlug, isProjectsLoading, projects, router]);
@@ -115,7 +112,7 @@ function TeamOverviewContent() {
     return !q || p.name.toLowerCase().includes(q) || p.slug.toLowerCase().includes(q);
   });
 
-  if (loadedTeamSlug === teamSlug && !isProjectsLoading && projects.length === 1) {
+  if (loadedTeamSlug === teamSlug && !isProjectsLoading && projects.length === 1 && projects[0]) {
     return (
       <div className="min-h-screen bg-[#0c0d12] flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">

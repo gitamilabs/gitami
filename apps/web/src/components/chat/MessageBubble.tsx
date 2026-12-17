@@ -9,7 +9,6 @@ import { CitationCard } from "./CitationCard";
 import { formatLatency } from "../../lib/utils";
 import {
   User,
-  Bot,
   Sparkles,
   ChevronDown,
   ChevronUp,
@@ -130,7 +129,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                           const isMulti = codeString.includes("\n") || Boolean(match);
 
                           if (isMulti) {
-                            return <CodeBlock language={match ? match[1] : ""} code={codeString} />;
+                            return <CodeBlock language={match?.[1] ?? ""} code={codeString} />;
                           }
                           return (
                             <code

@@ -20,7 +20,7 @@ export default function OverviewPage() {
       router.replace(`/${activeTeam.slug}`);
     } else {
       fetchTeams(token).then((teams) => {
-        if (teams.length > 0) {
+        if (teams[0]) {
           router.replace(`/${teams[0].slug}`);
         }
       });

@@ -32,7 +32,7 @@ function AuthCallbackContent() {
           try {
             const { teamsApi } = await import("../../../lib/api");
             const data = await teamsApi.getTeams(token);
-            if (data.teams && data.teams.length > 0) {
+            if (data.teams && data.teams[0]) {
               const teamSlug = data.teams[0].slug;
               setTimeout(() => {
                 router.push(`/${teamSlug}`);

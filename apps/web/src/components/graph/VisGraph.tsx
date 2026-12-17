@@ -13,25 +13,15 @@ import {
   ChevronRight,
   Pause,
   Play,
-  RotateCcw,
   SlidersHorizontal,
-  Folder,
-  FolderOpen,
   FolderPlus,
   FolderMinus,
   FolderTree,
-  FileText,
-  Network as NetworkIcon,
   Crosshair,
   Sparkles,
   Filter,
-  Check,
-  Eye,
-  EyeOff,
-  ChevronDown,
-  Layers,
 } from "lucide-react";
-import { GraphData, GraphNode, GraphEdge } from "../../lib/types";
+import { GraphData, GraphNode } from "../../lib/types";
 
 interface VisGraphProps {
   data: GraphData;
@@ -60,7 +50,7 @@ export function getCommunityName(n: GraphNode): string {
   const fpath = n.props?.file_path || n.props?.path || (n.id.includes("/") ? n.id : "");
   if (fpath) {
     const parts = fpath.replace(/\\/g, "/").split("/").filter((p: string) => p && p !== "src");
-    if (parts.length > 0) {
+    if (parts.length > 0 && parts[0]) {
       const top = parts[0].replace(/[_-]/g, " ");
       return top.charAt(0).toUpperCase() + top.slice(1) + " Module";
     }
@@ -194,7 +184,7 @@ export const VisGraph: React.FC<VisGraphProps> = ({
   const [filterRel, setFilterRel] = useState<string>("ALL");
   const [isPhysicsActive, setIsPhysicsActive] = useState<boolean>(true);
   const [isSearching, setIsSearching] = useState(false);
-  const [canvasTheme, setCanvasTheme] = useState<CanvasThemeKey>("slate");
+  const [canvasTheme] = useState<CanvasThemeKey>("slate");
   const [isDrawerOpen, setIsDrawerOpen] = useState(true);
   const [highlightedChain, setHighlightedChain] = useState<Set<string> | null>(null);
 
@@ -707,6 +697,7 @@ export const VisGraph: React.FC<VisGraphProps> = ({
           let idx = 0;
           while (idx < toRemove.length) {
             const curr = toRemove[idx++];
+            if (!curr) continue;
             const children = childrenMap.get(curr) || [];
             for (const childId of children) {
               if (next.has(childId)) {
@@ -860,8 +851,9 @@ export const VisGraph: React.FC<VisGraphProps> = ({
       if (curr !== ancestorId) return null;
       // Look from deepest / most specific child up to immediate child of ancestor
       for (let i = chain.length - 1; i >= 0; i--) {
-        if (isAllowedAndVisible(chain[i])) {
-          return chain[i];
+        const cid = chain[i];
+        if (cid && isAllowedAndVisible(cid)) {
+          return cid;
         }
       }
       return null;
@@ -972,7 +964,7 @@ export const VisGraph: React.FC<VisGraphProps> = ({
   }, [data.nodes, data.edges, nodeMap]);
 
   // Statistics
-  const stats = useMemo(() => {
+  useMemo(() => {
     const rawStats = data.stats;
     const nodeCount = data.nodes.length;
     const edgeCount = data.edges.length;
@@ -1116,7 +1108,7 @@ export const VisGraph: React.FC<VisGraphProps> = ({
         }
       }
 
-      return bestChild;
+      return bestChild ?? null;
     },
     [childrenMap, isAllowedAndVisible, nodeMap, nodeDegrees]
   );
@@ -1217,7 +1209,7 @@ export const VisGraph: React.FC<VisGraphProps> = ({
       .map((node) => {
         const degree = nodeDegrees.get(node.id) || 0;
         const commIndex = communityMap.get(node.id) ?? 0;
-        const palette = COMMUNITY_PALETTE[commIndex];
+        const palette = COMMUNITY_PALETTE[commIndex] ?? COMMUNITY_PALETTE[0]!;
         const t = node.type || "Symbol";
         const isInferred = node.props?.provenance === "INFERRED" || t === "Inferred";
         const isExpanded = expandedNodeIds.has(node.id);
@@ -1801,7 +1793,7 @@ export const VisGraph: React.FC<VisGraphProps> = ({
         }
       });
 
-      network.on("dragging", (params: any) => {
+      network.on("dragging", () => {
         if (dragGroupRef.current) {
           const { parentId, offsets } = dragGroupRef.current;
           const currentPositions = network.getPositions([parentId]);
@@ -1817,7 +1809,7 @@ export const VisGraph: React.FC<VisGraphProps> = ({
         }
       });
 
-      network.on("dragEnd", (params: any) => {
+      network.on("dragEnd", () => {
         if (dragGroupRef.current) {
           const { parentId, offsets } = dragGroupRef.current;
           const currentPositions = network.getPositions([parentId]);
@@ -2356,7 +2348,7 @@ export const VisGraph: React.FC<VisGraphProps> = ({
                       <div className="flex items-center gap-2">
                         <span
                           className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: selectedPalette.bg }}
+                          style={{ backgroundColor: selectedPalette?.bg }}
                         />
                         <span className="text-xs font-mono font-bold text-white uppercase tracking-wider truncate">
                           {selectedNode.type}
@@ -2694,7 +2686,7 @@ export const VisGraph: React.FC<VisGraphProps> = ({
                           <div className="flex items-center gap-2 min-w-0 pr-2">
                             <span
                               className="w-2 h-2 rounded-full shrink-0"
-                              style={{ backgroundColor: pal.bg }}
+                              style={{ backgroundColor: pal?.bg }}
                             />
                             <span className="text-zinc-300 group-hover:text-white truncate font-medium">
                               {n.label || n.id}
@@ -2750,7 +2742,7 @@ export const VisGraph: React.FC<VisGraphProps> = ({
                           <div className="flex items-center gap-2 min-w-0 pr-2">
                             <span
                               className="w-2.5 h-2.5 rounded-full shrink-0"
-                              style={{ backgroundColor: pal.bg }}
+                              style={{ backgroundColor: pal?.bg }}
                             />
                             <span className="truncate">{comm}</span>
                           </div>

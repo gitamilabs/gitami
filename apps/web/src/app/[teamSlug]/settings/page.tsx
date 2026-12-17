@@ -16,7 +16,6 @@ import { Sidebar } from "../../../components/layout/Sidebar";
 import { TopBar } from "../../../components/layout/TopBar";
 import { ProtectedRoute } from "../../../components/auth/ProtectedRoute";
 import {
-  Settings,
   Sliders,
   Cpu,
   FolderGit2,

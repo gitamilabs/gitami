@@ -15,7 +15,6 @@ export const RepoSelector: React.FC = () => {
 
   const {
     selectedRepo,
-    selectedBranch,
     rootDirectory,
     setSelectedRepo,
     setSelectedBranch,
@@ -38,15 +37,18 @@ export const RepoSelector: React.FC = () => {
       );
       if (!match) {
         const first = projectRepos[0];
-        const repoName = first.fullName || first.name;
-        setSelectedRepo(repoName);
-        setSelectedBranch(first.defaultBranch || "main");
-        setRootDirectory(first.rootDirectory || null);
+        if (first) {
+          const repoName = first.fullName || first.name;
+          setSelectedRepo(repoName);
+          setSelectedBranch(first.defaultBranch || "main");
+          setRootDirectory(first.rootDirectory || null);
+        }
       } else if (match.rootDirectory !== rootDirectory) {
         setRootDirectory(match.rootDirectory || null);
       }
     } else if (indexedRepos.length > 0 && !selectedRepo) {
-      setSelectedRepo(indexedRepos[0]);
+      const firstIndexed = indexedRepos[0];
+      if (firstIndexed) setSelectedRepo(firstIndexed);
     }
   }, [projectRepos, indexedRepos, selectedRepo, rootDirectory, setSelectedRepo, setSelectedBranch, setRootDirectory]);
 

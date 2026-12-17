@@ -13,17 +13,12 @@ import {
   FolderGit2,
   GitBranch,
   Hammer,
-  Share2,
   GitPullRequest,
   ArrowRight,
   Plus,
   Lock,
   Globe,
   CheckCircle2,
-  Clock,
-  AlertCircle,
-  Sparkles,
-  Zap,
   ChevronRight,
 } from "lucide-react";
 

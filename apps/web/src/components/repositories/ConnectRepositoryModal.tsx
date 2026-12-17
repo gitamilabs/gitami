@@ -53,6 +53,7 @@ function buildDirectoryTree(paths: string[]): DirectoryNode[] {
 
     for (let i = 0; i < segments.length; i++) {
       const segment = segments[i];
+      if (!segment) continue;
       accumulatedPath = accumulatedPath ? `${accumulatedPath}/${segment}` : segment;
 
       let existingNode = currentLevel.find((n) => n.name === segment);

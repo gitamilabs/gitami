@@ -1,4 +1,28 @@
 // ==========================================
+// Canonical API Response Envelopes
+// ==========================================
+
+export interface ApiSuccessEnvelope<T> {
+  success: true;
+  data: T;
+  message?: string;
+}
+
+export interface ApiErrorDetail {
+  code: string;
+  message: string;
+  details?: unknown;
+  stack?: string;
+}
+
+export interface ApiErrorEnvelope {
+  success: false;
+  error: ApiErrorDetail;
+}
+
+export type ApiResponseEnvelope<T> = ApiSuccessEnvelope<T> | ApiErrorEnvelope;
+
+// ==========================================
 // Control Plane (api-service) Models & Types
 // ==========================================
 
@@ -179,9 +203,9 @@ export interface ToolStep {
   title: string;
   status: "running" | "completed" | "failed";
   latency_ms: number;
-  args: Record<string, any>;
+  args: Record<string, unknown>;
   summary: string;
-  raw_output: any;
+  raw_output: unknown;
   step_index?: number;
 }
 
@@ -219,7 +243,7 @@ export interface SSEToolStartEvent {
   step_index: number;
   tool_name: string;
   title: string;
-  args: Record<string, any>;
+  args: Record<string, unknown>;
 }
 
 export interface SSEToolEndEvent {
@@ -230,9 +254,9 @@ export interface SSEToolEndEvent {
   title: string;
   status: "completed" | "failed";
   latency_ms: number;
-  args: Record<string, any>;
+  args: Record<string, unknown>;
   summary: string;
-  raw_output: any;
+  raw_output: unknown;
 }
 
 export interface SSEAnswerDeltaEvent {
@@ -428,6 +452,13 @@ export interface GraphCommunity {
   paletteName: string;
 }
 
+export interface GraphNodeProps {
+  file_path?: string;
+  path?: string;
+  class_name?: string;
+  [key: string]: unknown;
+}
+
 export interface GraphNode {
   id: string;
   label: string;
@@ -464,7 +495,7 @@ export interface GraphNode {
   isFolder?: boolean;
   isFile?: boolean;
   isRoot?: boolean;
-  props?: Record<string, any>;
+  props?: GraphNodeProps;
   x?: number;
   y?: number;
   vx?: number;
@@ -488,7 +519,7 @@ export interface GraphEdge {
     | "TESTS"
     | string;
   type?: string;
-  props?: Record<string, any>;
+  props?: Record<string, unknown>;
 }
 
 export interface GraphData {

@@ -1,11 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
-import { useParams, useSearchParams, useRouter } from "next/navigation";
+import React, { useState, useEffect, useMemo } from "react";
+import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   GitBranch,
-  GitCommit,
   RotateCcw,
   CheckCircle2,
   XCircle,
@@ -18,16 +17,13 @@ import {
   Check,
   ArrowUpRight,
   Folder,
-  Clock,
   RefreshCw,
   FolderGit2,
-  ChevronRight,
-  Sparkles,
 } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import { useProjectStore } from "@/store/projectStore";
 import { useBuildStore } from "@/store/buildStore";
-import { Build, BuildStage, ConnectedRepository } from "@/lib/types";
+import { BuildStage } from "@/lib/types";
 
 function formatDuration(
   startedAt?: string | null,
@@ -86,7 +82,6 @@ const DEFAULT_STAGES: BuildStage[] = [
 export default function BuildsPage() {
   const params = useParams();
   const searchParams = useSearchParams();
-  const router = useRouter();
   const teamSlug = (params?.teamSlug as string) || "";
   const projectSlug = (params?.projectSlug as string) || "";
   const repoQuery = searchParams.get("repo");
@@ -222,7 +217,7 @@ export default function BuildsPage() {
 
   // Auto-select first build or keep selection in view
   useEffect(() => {
-    if (filteredBuilds.length > 0) {
+    if (filteredBuilds[0]) {
       if (!selectedBuildId || !filteredBuilds.some((b) => b.id === selectedBuildId)) {
         setSelectedBuildId(filteredBuilds[0].id);
       }
@@ -265,8 +260,8 @@ export default function BuildsPage() {
   };
 
   const handleOpenTriggerModal = () => {
-    if (repos.length > 0) {
-      const defaultRepo = repos[0];
+    const defaultRepo = repos[0];
+    if (defaultRepo) {
       setTriggerRepoId(defaultRepo.id);
       setTriggerBranch(defaultRepo.defaultBranch || "main");
     }
@@ -537,8 +532,6 @@ export default function BuildsPage() {
                 const isSelected = selectedBuild?.id === build.id;
                 const isRunning =
                   build.status === "RUNNING" || build.status === "QUEUED";
-                const isFailed =
-                  build.status === "FAILED" || build.status === "CANCELLED";
                 const isCompleted = build.status === "COMPLETED";
 
                 const repoName =

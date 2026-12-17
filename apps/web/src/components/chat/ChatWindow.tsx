@@ -41,7 +41,6 @@ export const ChatWindow: React.FC = () => {
     error,
     fetchAIConfig,
     selectedRepo,
-    selectedBranch,
     rootDirectory,
     threads,
     activeThreadId,

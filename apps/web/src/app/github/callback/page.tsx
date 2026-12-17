@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, CheckCircle2, AlertCircle } from "lucide-react";
 import { useAuthStore } from "../../../store/authStore";
 import { useTeamStore } from "../../../store/teamStore";
-import { githubApi, teamsApi } from "../../../lib/api";
+import { githubApi } from "../../../lib/api";
 
 function GitHubCallbackContent() {
   const router = useRouter();

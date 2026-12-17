@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Users, ArrowRight, Loader2, LogOut, Sparkles, CheckCircle2 } from "lucide-react";
+import { ArrowRight, Loader2, LogOut, Sparkles } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
 import { useTeamStore } from "../../store/teamStore";
 import { ProtectedRoute } from "../../components/auth/ProtectedRoute";
@@ -22,7 +22,7 @@ function generateSlugPreview(name: string): string {
 function OnboardingContent() {
   const router = useRouter();
   const { token, user, logout } = useAuthStore();
-  const { teams, fetchTeams, createTeam } = useTeamStore();
+  const { fetchTeams, createTeam } = useTeamStore();
 
   const [teamName, setTeamName] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -34,7 +34,7 @@ function OnboardingContent() {
     if (token) {
       fetchTeams(token)
         .then((existingTeams) => {
-          if (existingTeams && existingTeams.length > 0) {
+          if (existingTeams && existingTeams[0]) {
             router.replace(`/${existingTeams[0].slug}`);
           } else {
             setIsCheckingTeams(false);
@@ -101,7 +101,7 @@ function OnboardingContent() {
                 />
               ) : (
                 <div className="w-5 h-5 rounded-full bg-indigo-500/20 text-indigo-400 flex items-center justify-center text-[10px] font-bold">
-                  {(user.name || user.username || "U")[0].toUpperCase()}
+                  {(user.name || user.username || "U").charAt(0).toUpperCase()}
                 </div>
               )}
               <span className="text-xs text-zinc-300 font-medium">

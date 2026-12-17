@@ -19,7 +19,6 @@ import {
 function PRReviewContent() {
   const params = useParams();
   const searchParams = useSearchParams();
-  const teamSlug = (params?.teamSlug as string) || "";
   const projectSlug = (params?.projectSlug as string) || "";
 
   const { token } = useAuthStore();
@@ -49,7 +48,7 @@ function PRReviewContent() {
       const data = res.pullRequests || [];
       setPullRequestsList(data);
       if (data.length > 0) {
-        setSelectedPR((prev) => (prev ? (data.find((p) => p.id === prev.id) || data[0]) : data[0]));
+        setSelectedPR((prev) => (prev ? (data.find((p) => p.id === prev.id) ?? data[0] ?? null) : (data[0] ?? null)));
       } else {
         setSelectedPR(null);
       }

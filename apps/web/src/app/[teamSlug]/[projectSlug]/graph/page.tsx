@@ -59,7 +59,7 @@ export default function GraphPage() {
 
   // Set default repo
   useEffect(() => {
-    if (repos.length > 0 && !selectedRepoId) {
+    if (repos[0] && !selectedRepoId) {
       setSelectedRepoId(repos[0].id);
     }
   }, [repos, selectedRepoId]);

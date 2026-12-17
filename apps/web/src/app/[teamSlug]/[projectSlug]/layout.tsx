@@ -14,7 +14,6 @@ export default function ProjectWorkspaceLayout({
   children: React.ReactNode;
 }) {
   const params = useParams();
-  const teamSlug = (params?.teamSlug as string) || "";
   const projectSlug = (params?.projectSlug as string) || "";
 
   const { token } = useAuthStore();

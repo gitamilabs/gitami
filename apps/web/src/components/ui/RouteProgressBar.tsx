@@ -1,12 +1,11 @@
 "use client";
 
-import React, { useEffect, useState, useTransition, Suspense } from "react";
+import React, { useEffect, useState, Suspense } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 
 function ProgressContent() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [isPending] = useTransition();
 
   const [visible, setVisible] = useState(false);
   const [progress, setProgress] = useState(0);

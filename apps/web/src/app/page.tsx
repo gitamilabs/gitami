@@ -9,23 +9,17 @@ import { Badge } from "../components/ui/Badge";
 import { Navbar } from "../components/layout/Navbar";
 import { GitamiLogo } from "../components/layout/GitamiLogo";
 import {
-  Bot,
   GitFork,
   Database,
   Share2,
   Github,
   Sparkles,
   Zap,
-  CheckCircle2,
   ArrowRight,
-  Code2,
   Terminal,
-  Activity,
   Layers,
   Check,
   X as CloseIcon,
-  Search,
-  Lock,
 } from "lucide-react";
 
 export default function LandingPage() {
@@ -47,7 +41,7 @@ export default function LandingPage() {
       } else {
         fetchTeams(token)
           .then((teams) => {
-            if (teams && teams.length > 0) {
+            if (teams && teams[0]) {
               router.replace(`/${teams[0].slug}`);
             } else {
               router.replace("/onboarding");

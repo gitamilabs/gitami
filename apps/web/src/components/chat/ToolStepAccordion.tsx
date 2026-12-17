@@ -140,7 +140,7 @@ export const ToolStepAccordion: React.FC<ToolStepAccordionProps> = ({ step }) =>
             </div>
           )}
 
-          {step.raw_output && (
+          {Boolean(step.raw_output) && (
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <p className="text-[10px] font-bold uppercase text-zinc-400">

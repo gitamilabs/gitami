@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { Hammer, CheckCircle2, AlertCircle, ArrowRight, GitBranch, Clock, Layers } from "lucide-react";
+import { Hammer, CheckCircle2, AlertCircle, ArrowRight, GitBranch, Layers } from "lucide-react";
 import { Build } from "@/lib/types";
 
 interface BuildStatusSummaryProps {

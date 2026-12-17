@@ -39,7 +39,6 @@ export const PRIssueChecklist: React.FC<PRIssueChecklistProps> = ({
   };
 
   const openIssues = issues.filter((i) => !i.isFixed);
-  const fixedIssues = issues.filter((i) => i.isFixed);
 
   const handleSelectAll = () => {
     if (selectedIds.length === openIssues.length) {

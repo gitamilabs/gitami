@@ -9,11 +9,9 @@ import {
   Plus,
   GitBranch,
   Play,
-  Layers,
   ChevronRight,
   Pencil,
   Trash2,
-  Settings,
 } from "lucide-react";
 import { useProjectStore } from "@/store/projectStore";
 import { useBuildStore } from "@/store/buildStore";

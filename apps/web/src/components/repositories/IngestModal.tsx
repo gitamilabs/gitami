@@ -8,14 +8,12 @@ import { useAuthStore } from "../../store/authStore";
 import { useBuildStore } from "../../store/buildStore";
 import { useProjectStore } from "../../store/projectStore";
 import {
-  Database,
   GitBranch,
   Lock,
   Globe,
   X,
   Hammer,
   Zap,
-  CheckCircle2,
 } from "lucide-react";
 
 interface IngestModalProps {

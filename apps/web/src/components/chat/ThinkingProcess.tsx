@@ -54,14 +54,15 @@ export const ThinkingProcess: React.FC<ThinkingProcessProps> = ({
           stepIndex: i + 1,
         });
       }
-      if (i < toolSteps.length && toolSteps[i]) {
+      const step = toolSteps[i];
+      if (step) {
         items.push({
-          id: toolSteps[i].id || `tool-${i}`,
+          id: step.id || `tool-${i}`,
           type: "tool",
-          toolStep: toolSteps[i],
-          status: toolSteps[i].status,
-          latencyMs: toolSteps[i].latency_ms,
-          stepIndex: toolSteps[i].step_index || i + 1,
+          toolStep: step,
+          status: step.status,
+          latencyMs: step.latency_ms,
+          stepIndex: step.step_index || i + 1,
         });
       }
     }
@@ -271,7 +272,7 @@ export const ThinkingProcess: React.FC<ThinkingProcessProps> = ({
                             </div>
                           )}
 
-                          {tool.raw_output && (
+                          {Boolean(tool.raw_output) && (
                             <div>
                               <div className="flex items-center justify-between text-zinc-500 text-[10px] pb-1">
                                 <span>OUTPUT</span>

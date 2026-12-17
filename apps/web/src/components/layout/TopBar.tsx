@@ -9,8 +9,6 @@ import {
   Plus,
   Hammer,
   Check,
-  FolderGit2,
-  FolderPlus,
   LogOut,
   User as UserIcon,
 } from "lucide-react";
@@ -27,7 +25,7 @@ interface TopBarProps {
   onOpenAddProject?: () => void;
 }
 
-export const TopBar: React.FC<TopBarProps> = ({ onOpenSearch, onOpenAddProject }) => {
+export const TopBar: React.FC<TopBarProps> = () => {
   const params = useParams();
   const pathname = usePathname();
   const router = useRouter();

@@ -17,7 +17,6 @@ import {
 import { useAuthStore } from "@/store/authStore";
 import { useTeamStore } from "@/store/teamStore";
 import { useProjectStore } from "@/store/projectStore";
-import { Project } from "@/lib/types";
 import { CreateProjectModal } from "@/components/projects/CreateProjectModal";
 import { ConnectRepositoryModal } from "@/components/repositories/ConnectRepositoryModal";
 

@@ -21,7 +21,7 @@ export default function DashboardPage() {
     } else {
       fetchTeams(token)
         .then((teams) => {
-          if (teams.length > 0) {
+          if (teams[0]) {
             router.replace(`/${teams[0].slug}`);
           } else {
             router.replace("/onboarding");

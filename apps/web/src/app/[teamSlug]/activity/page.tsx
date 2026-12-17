@@ -1,25 +1,17 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { useParams } from "next/navigation";
+import React, { useEffect, useMemo } from "react";
 import { useAuthStore } from "../../../store/authStore";
 import { useRepoStore } from "../../../store/repoStore";
 import { useBuildStore } from "../../../store/buildStore";
-import { useProjectStore } from "../../../store/projectStore";
-import { prApi } from "../../../lib/api";
-import { PRData, Build } from "../../../lib/types";
+import { Build } from "../../../lib/types";
 import { Sidebar } from "../../../components/layout/Sidebar";
 import { TopBar } from "../../../components/layout/TopBar";
 import { ProtectedRoute } from "../../../components/auth/ProtectedRoute";
 import {
   Activity as ActivityIcon,
-  GitPullRequest,
   FolderGit2,
   Hammer,
-  RefreshCw,
-  Clock,
-  ArrowRight,
 } from "lucide-react";
 
 function formatRelativeTime(dateString?: string): string {
@@ -40,16 +32,9 @@ type FeedEntry =
   | { type: "pr_reviewed"; date: string; title: string; desc: string };
 
 export default function WorkspaceActivityPage() {
-  const params = useParams();
-  const teamSlug = (params?.teamSlug as string) || "";
-
   const { token } = useAuthStore();
   const { connectedRepos, fetchConnectedRepos } = useRepoStore();
   const { builds } = useBuildStore();
-  const { projects } = useProjectStore();
-
-  const [prs, setPrs] = useState<PRData[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
     if (token) {
