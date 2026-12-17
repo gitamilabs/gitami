@@ -21,12 +21,12 @@ app.use("*", createCorsMiddleware());
 
 // ---------------------------------------------------------------------------
 // Webhook Route Aliases (Handles ngrok root URL & subpath webhooks)
+// Note: /api/github/webhooks and /api/v1/github/webhooks are mounted via githubRouter.
 // ---------------------------------------------------------------------------
 
-app.post("/", processWebhook);
-app.post("/webhooks", processWebhook);
-app.post("/api/webhooks", processWebhook);
-app.post("/api/github/webhooks", processWebhook);
+for (const webhookPath of ["/", "/webhooks", "/api/webhooks"]) {
+  app.post(webhookPath, processWebhook);
+}
 
 // // ---------------------------------------------------------------------------
 // // Health Check
