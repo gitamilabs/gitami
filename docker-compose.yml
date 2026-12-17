@@ -11,6 +11,11 @@ services:
     volumes:
       - neo4j_data:/data
       - neo4j_logs:/logs
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:7474 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   postgres:
     image: postgres:17-alpine
@@ -23,8 +28,90 @@ services:
       - POSTGRES_DB=gitami
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gitami -d gitami"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  ai:
+    build:
+      context: .
+      dockerfile: apps/ai/Dockerfile
+    container_name: gitami-ai
+    ports:
+      - "8000:8000"
+    environment:
+      - VECTOR_DB=${VECTOR_DB:-chroma_local}
+      - CHROMA_PERSIST_DIR=/app/chroma_db
+      - EMBEDDER=${EMBEDDER:-fastembed}
+      - NEO4J_URI=bolt://neo4j:7687
+      - NEO4J_USER=neo4j
+      - NEO4J_PASSWORD=gitamipassword
+      - NEO4J_DATABASE=neo4j
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - INTERNAL_API_SECRET=${INTERNAL_API_SECRET:-default-insecure-internal-secret}
+    volumes:
+      - chroma_data:/app/chroma_db
+    depends_on:
+      neo4j:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: gitami-api
+    ports:
+      - "5000:5000"
+    environment:
+      - PORT=5000
+      - NODE_ENV=${NODE_ENV:-production}
+      - DB_URL=postgresql://gitami:gitamipassword@postgres:5432/gitami
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}
+      - AI_SERVICE_URL=http://ai:8000
+      - INTERNAL_API_SECRET=${INTERNAL_API_SECRET:-default-insecure-internal-secret}
+      - JWT_SECRET=${JWT_SECRET:-super_secret_jwt_key_change_in_production_32bytes}
+      - GITHUB_CLIENT_ID=${GITHUB_CLIENT_ID:-mock_client_id}
+      - GITHUB_CLIENT_SECRET=${GITHUB_CLIENT_SECRET:-mock_client_secret}
+      - GITHUB_OAUTH_REDIRECT_URI=${GITHUB_OAUTH_REDIRECT_URI:-http://localhost:5000/api/v1/auth/github/callback}
+      - GITHUB_APP_ID=${GITHUB_APP_ID:-123456}
+      - GITHUB_APP_SLUG=${GITHUB_APP_SLUG:-gitami-app}
+      - GITHUB_APP_PRIVATE_KEY=${GITHUB_APP_PRIVATE_KEY:-}
+      - GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET:-mock_webhook_secret}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ai:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:5000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:5000/api/v1}
+    container_name: gitami-web
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   neo4j_data:
   neo4j_logs:
   postgres_data:
+  chroma_data:

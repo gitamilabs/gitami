@@ -85,6 +85,7 @@ def test_cli_eval_pr_with_mock_agent(tmp_path: Path):
 
     with patch("src.graph.client.Neo4jClient.connect", AsyncMock()), \
          patch("src.graph.client.Neo4jClient.close", AsyncMock()), \
+         patch("src.cli.VectorKBClient", MagicMock()), \
          patch("src.agents.review_agent.ReviewAgent.run", AsyncMock(return_value=mock_review_result)):
         runner = CliRunner()
         result = runner.invoke(

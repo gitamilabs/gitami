@@ -14,6 +14,7 @@ import {
   isRepoIngested,
   getInstallationTokenForRepo,
 } from "./github-app.service";
+import { fetchAIService } from "../../utils/ai-client";
 
 
 export async function verifySignature(
@@ -262,8 +263,7 @@ async function handleIssuesEvent(
 
   // Trigger Issue Agent analysis workflow for newly opened or updated issues
   if (["opened", "edited"].includes(action) && repo?.full_name && issue?.number) {
-    const aiServiceUrl = process.env.AI_SERVICE_URL || env.AI_SERVICE_URL || "http://localhost:8000";
-    fetch(`${aiServiceUrl}/api/issue/analyze`, {
+    fetchAIService("/api/issue/analyze", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -485,7 +485,6 @@ export async function triggerTrackedIncrementalReindex(params: {
   rootDirectory?: string;
 }): Promise<void> {
   const { jobId, repoId, baseSha, headSha, branch, projectId, accessToken, rootDirectory } = params;
-  const aiServiceUrl = process.env.AI_SERVICE_URL || env.AI_SERVICE_URL || "http://localhost:8000";
 
   await db
     .update(indexJobs)
@@ -500,21 +499,25 @@ export async function triggerTrackedIncrementalReindex(params: {
   const timeoutId = setTimeout(() => controller.abort(), 10 * 60 * 1000); // 10m timeout
 
   try {
-    const res = await fetch(`${aiServiceUrl}/api/reindex`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        repo_id: repoId,
-        full_name: repoId,
-        base_commit_sha: baseSha,
-        target_commit_sha: headSha,
-        branch,
-        project_id: projectId,
-        access_token: accessToken,
-        root_directory: rootDirectory,
-      }),
-      signal: controller.signal,
-    });
+    const res = await fetchAIService(
+      "/api/reindex",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          repo_id: repoId,
+          full_name: repoId,
+          base_commit_sha: baseSha,
+          target_commit_sha: headSha,
+          branch,
+          project_id: projectId,
+          access_token: accessToken,
+          root_directory: rootDirectory,
+        }),
+        signal: controller.signal,
+      },
+      { useCircuitBreaker: false },
+    );
 
     clearTimeout(timeoutId);
 

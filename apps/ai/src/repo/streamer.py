@@ -62,7 +62,7 @@ def stream_and_parse_github_repo(
     url = f"https://api.github.com/repos/{full_name}/tarball/{branch}"
     headers = {
         "Accept": "application/vnd.github+json",
-        "User-Agent": "Sentinel-AI-Service",
+        "User-Agent": "Gitami-AI-Service",
     }
     if token:
         headers["Authorization"] = f"Bearer {token}"

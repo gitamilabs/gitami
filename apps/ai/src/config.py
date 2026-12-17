@@ -46,7 +46,7 @@ class Settings(BaseSettings):
 
     # ── Local LLM (Ollama / vLLM / LM Studio / LocalAI / llama.cpp) ────────────
     # Endpoint compatible with OpenAI chat completions protocol
-    local_llm_url: str = "https://deflate-monotype-ecosystem.ngrok-free.dev/v1"
+    local_llm_url: str = "http://localhost:11434/v1"
     local_llm_api_key: str = "ollama"
     local_llm_timeout: float = 120.0
     local_orchestrator_model: str = "qwen2.5-coder:32b"

@@ -1,0 +1,15 @@
+.git
+.gitignore
+.scratch
+.pytest_cache
+.turbo
+node_modules
+apps/*/node_modules
+apps/web/.next
+apps/ai/.venv
+apps/ai/__pycache__
+apps/ai/**/__pycache__
+chroma_db
+*.db
+*.sqlite
+tmp_test_cache

@@ -76,7 +76,7 @@ export async function fetchGitHubUserProfile(accessToken: string): Promise<{
 }> {
   const headers = {
     Authorization: `Bearer ${accessToken}`,
-    "User-Agent": "Sentinel-API-Service",
+    "User-Agent": "Gitami-API-Service",
     Accept: "application/vnd.github.v3+json",
   };
 

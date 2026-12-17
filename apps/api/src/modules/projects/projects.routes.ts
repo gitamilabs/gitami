@@ -16,8 +16,8 @@ import {
 } from "./projects.service";
 import { db } from "../../db";
 import { indexJobs, connectedRepositories } from "../../db/schema";
-import { env } from "../../configs/env";
 import { listPullRequestsForProject } from "../pr/pr.service";
+import { fetchAIService } from "../../utils/ai-client";
 
 const projectsRouter = new Hono<{ Variables: AuthContextVariables }>();
 
@@ -295,16 +295,15 @@ projectsRouter.get("/:projectIdOrSlug/graph", async (c) => {
   }
 
   // Fetch actual graph data from AI service
-  let aiServiceUrl = process.env.AI_SERVICE_URL || env.AI_SERVICE_URL || "http://localhost:8000";
   const repoKey = encodeURIComponent(targetRepo.fullName);
 
   try {
     const effectiveProjectId = targetRepo.projectId || result.project.id;
-    let graphQueryUrl = `${aiServiceUrl}/api/graph/${repoKey}?branch=${encodeURIComponent(branch)}&max_nodes=${maxNodes}&project_id=${encodeURIComponent(effectiveProjectId)}`;
+    let graphQueryPath = `/api/graph/${repoKey}?branch=${encodeURIComponent(branch)}&max_nodes=${maxNodes}&project_id=${encodeURIComponent(effectiveProjectId)}`;
     if (targetRepo.rootDirectory && targetRepo.rootDirectory.trim()) {
-      graphQueryUrl += `&root_directory=${encodeURIComponent(targetRepo.rootDirectory.trim())}`;
+      graphQueryPath += `&root_directory=${encodeURIComponent(targetRepo.rootDirectory.trim())}`;
     }
-    const res = await fetch(graphQueryUrl);
+    const res = await fetchAIService(graphQueryPath);
 
     if (!res.ok) {
       // If AI service has not indexed or returned 404/500

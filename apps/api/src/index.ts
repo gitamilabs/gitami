@@ -71,7 +71,7 @@ app.get("/health", (c) => {
 
 app.get("/", (c) => {
   return c.json({
-    message: "Sentinel API Service",
+    message: "Gitami API Service",
     docs: "/health",
     version: "2.0.0",
   });

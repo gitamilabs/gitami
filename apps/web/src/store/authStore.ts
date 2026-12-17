@@ -32,7 +32,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         document.cookie = `gitami_token=${token}; path=/; max-age=2592000; SameSite=Lax`;
       } else {
         localStorage.removeItem("gitami_token");
-        localStorage.removeItem("sentinel_token");
         document.cookie = "gitami_token=; path=/; max-age=0; SameSite=Lax";
       }
     }
@@ -55,7 +54,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
 
     initPromise = (async () => {
-      const savedToken = localStorage.getItem("gitami_token") || localStorage.getItem("sentinel_token");
+      const savedToken = localStorage.getItem("gitami_token");
       if (!savedToken) {
         document.cookie = "gitami_token=; path=/; max-age=0; SameSite=Lax";
         document.cookie = "gitami_team=; path=/; max-age=0; SameSite=Lax";
@@ -86,7 +85,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       } catch (err: any) {
         console.warn("Session token invalid or expired. Resetting session:", err);
         localStorage.removeItem("gitami_token");
-        localStorage.removeItem("sentinel_token");
         document.cookie = "gitami_token=; path=/; max-age=0; SameSite=Lax";
         document.cookie = "gitami_team=; path=/; max-age=0; SameSite=Lax";
         set({ token: null, user: null, isLoading: false, isInitialized: true, error: null });

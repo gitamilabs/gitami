@@ -8,6 +8,7 @@ import {
   type ConnectedRepository,
 } from "../../db/schema";
 import { SignJWT, importPKCS8 } from "jose";
+import { fetchAIService } from "../../utils/ai-client";
 
 import fs from "fs";
 import path from "path";
@@ -75,7 +76,7 @@ export async function getInstallationAccessToken(
       headers: {
         Authorization: `Bearer ${appJwt}`,
         Accept: "application/vnd.github+json",
-        "User-Agent": "Sentinel-API",
+        "User-Agent": "Gitami-API",
       },
     },
   );
@@ -128,7 +129,7 @@ export async function getInstallationTokenForRepo(
         headers: {
           Authorization: `Bearer ${appJwt}`,
           Accept: "application/vnd.github+json",
-          "User-Agent": "Sentinel-API",
+          "User-Agent": "Gitami-API",
         },
       },
     );
@@ -238,7 +239,7 @@ export async function syncUserInstallations(
       headers: {
         Authorization: `Bearer ${appJwt}`,
         Accept: "application/vnd.github+json",
-        "User-Agent": "Sentinel-API",
+        "User-Agent": "Gitami-API",
       },
     });
 
@@ -293,7 +294,7 @@ export async function syncInstallationRepositories(
       headers: {
         Authorization: `Bearer ${appJwt}`,
         Accept: "application/vnd.github+json",
-        "User-Agent": "Sentinel-API",
+        "User-Agent": "Gitami-API",
       },
     }
   );
@@ -333,7 +334,7 @@ export async function syncInstallationRepositories(
       headers: {
         Authorization: `Bearer ${appJwt}`,
         Accept: "application/vnd.github+json",
-        "User-Agent": "Sentinel-API",
+        "User-Agent": "Gitami-API",
       },
     }
   );
@@ -350,7 +351,7 @@ export async function syncInstallationRepositories(
       headers: {
         Authorization: `Bearer ${installationToken}`,
         Accept: "application/vnd.github+json",
-        "User-Agent": "Sentinel-API",
+        "User-Agent": "Gitami-API",
       },
     }
   );
@@ -471,7 +472,7 @@ export async function syncPullRequestsForRepo(
   // 3. Fetch pull requests from GitHub API
   const headers: Record<string, string> = {
     Accept: "application/vnd.github+json",
-    "User-Agent": "Sentinel-API",
+    "User-Agent": "Gitami-API",
   };
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -565,9 +566,8 @@ export async function syncPullRequestsForRepo(
  * Fetches the set of ingested repository names from the AI Service.
  */
 export async function getIngestedRepoNames(): Promise<Set<string>> {
-  const aiServiceUrl = process.env.AI_SERVICE_URL || env.AI_SERVICE_URL || "http://localhost:8000";
   try {
-    const res = await fetch(`${aiServiceUrl}/api/repos`);
+    const res = await fetchAIService("/api/repos");
     if (res.ok) {
       const data = (await res.json()) as any;
       const list = Array.isArray(data.repos) ? data.repos : [];

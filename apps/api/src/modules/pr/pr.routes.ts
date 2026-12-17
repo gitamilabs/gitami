@@ -18,6 +18,7 @@ import {
   authMiddleware,
   type AuthContextVariables,
 } from "../../middlewares/auth.middleware";
+import { fetchAIService } from "../../utils/ai-client";
 
 const prRouter = new Hono<{ Variables: AuthContextVariables }>();
 
@@ -256,16 +257,19 @@ prRouter.post("/ingest-link", async (c) => {
       return c.json({ error: "Missing repoUrl or repoFullName" }, 400);
     }
 
-    const AI_SERVICE_URL = process.env.AI_SERVICE_URL || "http://127.0.0.1:8000";
-    const res = await fetch(`${AI_SERVICE_URL}/api/ingest-url`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        repo_url: repoUrl || `https://github.com/${repoFullName}`,
-        repo_id: repoFullName || repoUrl.replace("https://github.com/", ""),
-        branch: body.branch || "main",
-      }),
-    });
+    const res = await fetchAIService(
+      "/api/ingest-url",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          repo_url: repoUrl || `https://github.com/${repoFullName}`,
+          repo_id: repoFullName || repoUrl.replace("https://github.com/", ""),
+          branch: body.branch || "main",
+        }),
+      },
+      { useCircuitBreaker: false },
+    );
 
     if (!res.ok) {
       const err = await res.text();

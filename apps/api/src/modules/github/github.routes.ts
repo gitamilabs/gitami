@@ -19,6 +19,9 @@ import { verifySignature, handleEvent } from "./webhook.service";
 import { db } from "../../db";
 import { githubInstallations, connectedRepositories, indexJobs } from "../../db/schema";
 import { env } from "../../configs/env";
+import { fetchAIService, getAIServiceUrl } from "../../utils/ai-client";
+import { SignJWT, jwtVerify } from "jose";
+import { verifySessionToken } from "../auth/auth.service";
 
 const githubRouter = new Hono<{ Variables: AuthContextVariables }>();
 
@@ -47,9 +50,6 @@ export async function processWebhook(c: any) {
   const result = await handleEvent(eventName, payload);
   return c.json({ received: true, ...result });
 }
-
-import { SignJWT, jwtVerify } from "jose";
-import { verifySessionToken } from "../auth/auth.service";
 
 const jwtSecret = new TextEncoder().encode(env.JWT_SECRET);
 
@@ -337,7 +337,7 @@ githubRouter.get("/repositories/:id/directories", authMiddleware, async (c) => {
 
     const headers: Record<string, string> = {
       Accept: "application/vnd.github+json",
-      "User-Agent": "Sentinel-API",
+      "User-Agent": "Gitami-API",
     };
     if (token) {
       headers.Authorization = `Bearer ${token}`;
@@ -494,7 +494,6 @@ githubRouter.post("/repositories/:id/ingest", authMiddleware, async (c) => {
   }
 
   const branch = targetBranch || repo.defaultBranch || "main";
-  let aiServiceUrl = process.env.AI_SERVICE_URL || env.AI_SERVICE_URL || "http://localhost:8000";
 
   // Use the fully-qualified "owner/repo" as the KB tenant key — the AI
   // service's multi-tenant isolation is keyed purely on this string, so a
@@ -511,54 +510,21 @@ githubRouter.post("/repositories/:id/ingest", authMiddleware, async (c) => {
   };
 
   try {
-    let res: Response;
-    try {
-      res = await fetch(`${aiServiceUrl}/api/ingest`, {
+    const res = await fetchAIService(
+      "/api/ingest",
+      {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify(payload),
-      });
-    } catch (netErr: any) {
-      // If remote URL fails to connect and is not localhost, try localhost:8000 fallback
-      if (aiServiceUrl !== "http://localhost:8000" && aiServiceUrl !== "http://127.0.0.1:8000") {
-        console.warn(`Primary AI Service at ${aiServiceUrl} unreachable, falling back to http://localhost:8000`);
-        aiServiceUrl = "http://localhost:8000";
-        res = await fetch(`${aiServiceUrl}/api/ingest`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(payload),
-        });
-      } else {
-        throw netErr;
-      }
-    }
-
-    // If remote returned 502/503 (e.g. cold start / sleeping instance), try localhost if available
-    if ((res.status === 502 || res.status === 503) && aiServiceUrl !== "http://localhost:8000") {
-      try {
-        console.warn(`AI Service at ${aiServiceUrl} returned ${res.status}, attempting http://localhost:8000 fallback...`);
-        const fallbackRes = await fetch(`http://localhost:8000/api/ingest`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(payload),
-        });
-        if (fallbackRes.ok) {
-          res = fallbackRes;
-        }
-      } catch {
-        // keep original response
-      }
-    }
+      },
+      { useCircuitBreaker: false },
+    );
 
     if (!res.ok) {
       const errData = (await res.json().catch(() => ({}))) as any;
-      throw new Error(errData.detail || errData.error || `AI Service (${aiServiceUrl}) returned status ${res.status}`);
+      throw new Error(errData.detail || errData.error || `AI Service (${getAIServiceUrl()}) returned status ${res.status}`);
     }
 
     const data = await res.json();
@@ -617,11 +583,11 @@ githubRouter.delete("/repositories/:id", authMiddleware, async (c) => {
     .where(eq(connectedRepositories.id, repoId));
 
   // 3. Purge repository knowledge base from AI Service (Neo4j graph & ChromaDB vectors)
-  const aiServiceUrl = process.env.AI_SERVICE_URL || env.AI_SERVICE_URL || "http://localhost:8000";
   try {
-    const purgeRes = await fetch(`${aiServiceUrl}/api/repos/${encodeURIComponent(repo.fullName)}`, {
-      method: "DELETE",
-    });
+    const purgeRes = await fetchAIService(
+      `/api/repos/${encodeURIComponent(repo.fullName)}`,
+      { method: "DELETE" },
+    );
     if (!purgeRes.ok) {
       console.warn(`AI Service purge warning for ${repo.fullName}:`, await purgeRes.text().catch(() => ""));
     }
@@ -674,12 +640,11 @@ githubRouter.get("/indexed-repos", authMiddleware, async (c) => {
     owned.add(r.fullName);
   }
 
-  const aiServiceUrl = process.env.AI_SERVICE_URL || env.AI_SERVICE_URL || "http://localhost:8000";
   let globalRepos: string[] = [];
   let vectorCount = 0;
 
   try {
-    const res = await fetch(`${aiServiceUrl}/api/repos`);
+    const res = await fetchAIService("/api/repos");
     if (res.ok) {
       const data = (await res.json()) as any;
       globalRepos = Array.isArray(data.repos) ? data.repos : [];

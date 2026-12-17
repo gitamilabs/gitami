@@ -425,7 +425,7 @@ export const aiApi = {
     try {
       const token =
         typeof window !== "undefined"
-          ? localStorage.getItem("gitami_token") || localStorage.getItem("sentinel_token")
+          ? localStorage.getItem("gitami_token")
           : null;
 
       const headers: Record<string, string> = {

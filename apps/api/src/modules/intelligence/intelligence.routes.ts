@@ -3,18 +3,12 @@ import { HTTPException } from "hono/http-exception";
 import { eq } from "drizzle-orm";
 import { db } from "../../db";
 import { connectedRepositories, type User } from "../../db/schema";
-import { env } from "../../configs/env";
+import { fetchAIService, getAIServiceUrl } from "../../utils/ai-client";
 import {
   authMiddleware,
   type AuthContextVariables,
 } from "../../middlewares/auth.middleware";
 import { getProjectForUser } from "../projects/projects.service";
-import {
-  signInternalServiceToken,
-  fetchWithInternalAuth,
-  INTERNAL_AUTH_HEADER,
-} from "../../utils/internal-auth";
-import { aiCircuitBreaker } from "../../utils/circuit-breaker";
 
 export interface EnrichedTenancyPayload {
   repo_id: string;
@@ -26,12 +20,6 @@ export interface EnrichedTenancyPayload {
 }
 
 const intelligenceRouter = new Hono<{ Variables: AuthContextVariables }>();
-
-const AI_SERVICE_URL = (
-  process.env.AI_SERVICE_URL ||
-  env.AI_SERVICE_URL ||
-  "http://127.0.0.1:8000"
-).replace("localhost", "127.0.0.1");
 
 /**
  * Verifies repository tenancy and user project membership, rejecting unauthenticated
@@ -135,9 +123,7 @@ function fetchFromAIService(
   path: string,
   init: RequestInit = {},
 ): Promise<Response> {
-  return aiCircuitBreaker.execute(() =>
-    fetchWithInternalAuth(`${AI_SERVICE_URL}${path}`, init),
-  );
+  return fetchAIService(path, init);
 }
 
 /**
@@ -181,7 +167,7 @@ async function forwardTenancyPost(
  */
 intelligenceRouter.get("/health", async (c) => {
   try {
-    const res = await fetch(`${AI_SERVICE_URL}/api/health`);
+    const res = await fetch(`${getAIServiceUrl()}/api/health`);
     const data = await res.json().catch(() => ({}));
     return c.json(data, res.status as any);
   } catch (err: any) {

@@ -19,8 +19,7 @@ import {
   isRepoIngested,
 } from "../github/github-app.service";
 import { getProjectForUser } from "../projects/projects.service";
-
-const AI_SERVICE_URL = process.env.AI_SERVICE_URL || "http://127.0.0.1:8000";
+import { fetchAIService } from "../../utils/ai-client";
 
 export async function listPullRequests(repoFullName?: string, userId?: string) {
   // Only ever list PRs for repositories the requesting user actually owns —
@@ -349,7 +348,7 @@ export async function evaluatePRWithAIService(prId: string) {
   const rootDirectory = repoRow?.rootDirectory?.trim() || undefined;
 
   // Call AI Service PR review endpoint
-  const response = await fetch(`${AI_SERVICE_URL}/api/pr/review`, {
+  const response = await fetchAIService("/api/pr/review", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -457,7 +456,7 @@ export async function fixSelectedPRIssues(prId: string, issueIds: string[]) {
     try {
       const headers: Record<string, string> = {
         Accept: "application/vnd.github.v3.raw",
-        "User-Agent": "Sentinel-AI-Agent",
+        "User-Agent": "Gitami-AI-Agent",
       };
       if (githubToken) {
         headers.Authorization = `Bearer ${githubToken}`;
@@ -476,7 +475,7 @@ export async function fixSelectedPRIssues(prId: string, issueIds: string[]) {
   const diffText = await fetchAuthenticatedPRDiff(pr.repoFullName, pr.prNumber);
 
   // Request AI Service to generate SURGICAL patch fixes for selected issues
-  const aiResponse = await fetch(`${AI_SERVICE_URL}/api/pr/fix`, {
+  const aiResponse = await fetchAIService("/api/pr/fix", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -536,7 +535,7 @@ export async function fixSelectedPRIssues(prId: string, issueIds: string[]) {
   const headers = {
     Authorization: `Bearer ${token}`,
     Accept: "application/vnd.github+json",
-    "User-Agent": "Sentinel-AI-Fix-Agent",
+    "User-Agent": "Gitami-AI-Fix-Agent",
     "Content-Type": "application/json",
   };
 
@@ -628,7 +627,7 @@ export async function fixSelectedPRIssues(prId: string, issueIds: string[]) {
           head: newBranchName,
           base: pr.headBranch,
           body:
-            `🤖 **AI Automated PR Fix**\n\nThis PR was automatically raised by the Sentinel AI Agent to resolve the following selected issues from PR #${pr.prNumber}:\n\n` +
+            `🤖 **AI Automated PR Fix**\n\nThis PR was automatically raised by the Gitami AI Agent to resolve the following selected issues from PR #${pr.prNumber}:\n\n` +
             selectedIssues
               .map((i) => `- **${i.title}** (\`${i.filePath}:${i.line}\`)`)
               .join("\n") +

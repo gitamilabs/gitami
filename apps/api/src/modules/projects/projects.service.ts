@@ -12,9 +12,9 @@ import {
   type IndexJob,
   type ConnectedRepository,
 } from "../../db/schema";
-import { env } from "../../configs/env";
 import { getInstallationAccessToken, getInstallationTokenForRepo } from "../github/github-app.service";
 import { generateSlug } from "../teams/teams.service";
+import { fetchAIService } from "../../utils/ai-client";
 
 /**
  * Standard build pipeline stages in canonical order.
@@ -365,8 +365,6 @@ async function executeBackgroundBuild(
   repo: ConnectedRepository,
   branch: string
 ) {
-  let aiServiceUrl = process.env.AI_SERVICE_URL || env.AI_SERVICE_URL || "http://localhost:8000";
-
   // Resolve GitHub App token if available
   let token: string | undefined;
   if (repo.installationId && !repo.githubRepoId.startsWith("local:")) {
@@ -426,22 +424,16 @@ async function executeBackgroundBuild(
 
   try {
     // Connect to AI Service with timeout
-    let res = await fetch(`${aiServiceUrl}/api/ingest`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-
-    if (!res.ok && (res.status === 502 || res.status === 503) && aiServiceUrl !== "http://localhost:8000") {
-      aiServiceUrl = "http://localhost:8000";
-      res = await fetch(`${aiServiceUrl}/api/ingest`, {
+    const res = await fetchAIService(
+      "/api/ingest",
+      {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
         signal: controller.signal,
-      });
-    }
+      },
+      { useCircuitBreaker: false },
+    );
 
     if (!res.ok) {
       clearTimeout(timeoutId);
