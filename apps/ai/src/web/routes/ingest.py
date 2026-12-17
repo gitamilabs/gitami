@@ -7,12 +7,11 @@ from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
-
+from src.indexer.contracts import IndexJobType
+from src.indexer.pipeline import RepositoryIndexer
+from src.repo.streamer import stream_and_parse_github_repo
 from src.web.deps import get_shared_graph_client, get_shared_vector_client
 from src.web.schemas import IngestRequest, IngestUrlRequest, ReindexRequest
-from src.indexer.pipeline import RepositoryIndexer
-from src.indexer.contracts import IndexJobType
-from src.repo.streamer import stream_and_parse_github_repo
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +51,7 @@ async def ingest_repository(req: IngestRequest):
                 )
 
                 if target_full_name:
-                    parse_results = stream_and_parse_github_repo(
+                    parse_results = await stream_and_parse_github_repo(
                         full_name=target_full_name,
                         token=req.access_token,
                         branch=req.branch or "main",
@@ -129,8 +128,9 @@ async def ingest_from_github_url(req: IngestUrlRequest):
     """
     Ingest a repository by cloning it with automatic temp directory cleanup and size validation.
     """
-    import git
     import tempfile
+
+    import git
 
     repo_id = (req.repo_id or "").strip()
     if not repo_id:
@@ -194,8 +194,8 @@ async def reindex_repository(req: ReindexRequest):
     Driven securely by internal API calls from Bun.
     Streams stage events as NDJSON for durable build tracking.
     """
-    from src.indexer.pipeline import RepositoryIndexer
     from src.indexer.contracts import IndexJobType
+    from src.indexer.pipeline import RepositoryIndexer
 
     graph_client = await get_shared_graph_client()
     vector_client = get_shared_vector_client()
@@ -265,7 +265,7 @@ async def reindex_repository(req: ReindexRequest):
                     else:
                         # In-memory remote tarball stream (Full rebuild)
                         await queue_cb("SNAPSHOT", "RUNNING", {})
-                        parse_results = stream_and_parse_github_repo(
+                        parse_results = await stream_and_parse_github_repo(
                             full_name=target_full_name,
                             token=req.access_token,
                             branch=req.branch or "main",

@@ -1,9 +1,8 @@
-import json
 import logging
-import urllib.error
-import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
+
+import httpx
 
 from src.indexer.contracts import ChangedFile, ChangedFileType, DiffResult
 from src.indexer.discovery import FileDiscovery
@@ -39,7 +38,7 @@ class GitHubApiDiffer:
         self.max_change_percentage = max_change_percentage
         self.sensitive_config_files = sensitive_config_files or CONFIG_FILES_SET
 
-    def _fetch_compare_api(
+    async def _fetch_compare_api(
         self,
         full_name: str,
         base_commit_sha: str,
@@ -55,19 +54,22 @@ class GitHubApiDiffer:
         if access_token:
             headers["Authorization"] = f"Bearer {access_token}"
 
-        req = urllib.request.Request(url, headers=headers)
+        timeout = httpx.Timeout(30.0, connect=10.0)
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                data = resp.read().decode("utf-8")
-                return json.loads(data)
-        except urllib.error.HTTPError as e:
-            logger.error(f"GitHub compare API failed: HTTP {e.code} - {e.reason}")
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                resp = await client.get(url, headers=headers)
+                resp.raise_for_status()
+                return resp.json()
+        except httpx.HTTPStatusError as e:
+            logger.error(
+                f"GitHub compare API failed: HTTP {e.response.status_code} - {e.response.reason_phrase}"
+            )
             raise
         except Exception as e:
             logger.error(f"GitHub compare API network failure: {e}")
             raise
 
-    def compute_diff(
+    async def compute_diff(
         self,
         full_name: str,
         base_commit_sha: str,
@@ -91,7 +93,7 @@ class GitHubApiDiffer:
             )
 
         try:
-            payload = self._fetch_compare_api(
+            payload = await self._fetch_compare_api(
                 full_name=full_name,
                 base_commit_sha=base_commit_sha,
                 target_commit_sha=target_commit_sha,
@@ -208,29 +210,41 @@ class RemoteGitHubSnapshot:
         self._preloaded_files[norm] = content
 
     def read_bytes(self, file_path: str) -> bytes:
-        """Read exact byte content of a file at the target commit directly into memory."""
+        """Read preloaded byte content of a file at the target commit from memory."""
+        norm = file_path.replace("\\", "/").lstrip("/")
+        if norm in self._preloaded_files:
+            return self._preloaded_files[norm]
+        raise FileNotFoundError(
+            f"File '{norm}' not found in preloaded snapshot at commit {self.resolved_commit_sha}"
+        )
+
+    async def aread_bytes(self, file_path: str) -> bytes:
+        """Asynchronously read byte content of a file at the target commit into memory."""
         norm = file_path.replace("\\", "/").lstrip("/")
         if norm in self._preloaded_files:
             return self._preloaded_files[norm]
 
-        # Fetch directly from GitHub raw content API
         url = f"https://raw.githubusercontent.com/{self.full_name}/{self.resolved_commit_sha}/{norm}"
         headers = {"User-Agent": "Gitami-Incremental-Indexer"}
         if self.access_token:
             headers["Authorization"] = f"Bearer {self.access_token}"
 
-        req = urllib.request.Request(url, headers=headers)
+        timeout = httpx.Timeout(30.0, connect=10.0)
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                content = resp.read()
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                resp = await client.get(url, headers=headers)
+                resp.raise_for_status()
+                content = resp.content
                 self._preloaded_files[norm] = content
                 return content
-        except urllib.error.HTTPError as e:
-            if e.code == 404:
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 404:
                 raise FileNotFoundError(
                     f"File '{norm}' not found at remote commit {self.resolved_commit_sha}"
-                )
-            logger.error(f"HTTP error fetching remote file '{norm}': {e.code} {e.reason}")
+                ) from e
+            logger.error(
+                f"HTTP error fetching remote file '{norm}': {e.response.status_code} {e.response.reason_phrase}"
+            )
             raise
         except Exception as e:
             logger.error(f"Network error fetching remote file '{norm}': {e}")

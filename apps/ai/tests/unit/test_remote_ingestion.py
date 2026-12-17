@@ -1,5 +1,7 @@
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+
+import httpx
+import pytest
 from src.indexer.contracts import ChangedFileType, DiffResult
 from src.indexer.remote import GitHubApiDiffer, RemoteGitHubSnapshot
 
@@ -47,11 +49,12 @@ def sample_compare_payload():
     }
 
 
-def test_github_differ_computes_delta_successfully(sample_compare_payload):
+@pytest.mark.asyncio
+async def test_github_differ_computes_delta_successfully(sample_compare_payload):
     differ = GitHubApiDiffer()
 
-    with patch.object(differ, "_fetch_compare_api", return_value=sample_compare_payload):
-        res = differ.compute_diff(
+    with patch.object(differ, "_fetch_compare_api", new=AsyncMock(return_value=sample_compare_payload)):
+        res = await differ.compute_diff(
             full_name="owner/repo",
             base_commit_sha="base_111",
             target_commit_sha="head_222",
@@ -84,7 +87,8 @@ def test_github_differ_computes_delta_successfully(sample_compare_payload):
         assert res.renamed[0].change_type == ChangedFileType.RENAMED
 
 
-def test_github_differ_detects_force_push_divergence():
+@pytest.mark.asyncio
+async def test_github_differ_detects_force_push_divergence():
     differ = GitHubApiDiffer()
     diverged_payload = {
         "status": "diverged",
@@ -93,8 +97,8 @@ def test_github_differ_detects_force_push_divergence():
         "files": [{"filename": "src/auth.ts", "status": "modified"}],
     }
 
-    with patch.object(differ, "_fetch_compare_api", return_value=diverged_payload):
-        res = differ.compute_diff(
+    with patch.object(differ, "_fetch_compare_api", new=AsyncMock(return_value=diverged_payload)):
+        res = await differ.compute_diff(
             full_name="owner/repo",
             base_commit_sha="base_111",
             target_commit_sha="head_222",
@@ -105,7 +109,8 @@ def test_github_differ_detects_force_push_divergence():
         assert "diverged" in (res.fallback_reason or "").lower()
 
 
-def test_github_differ_detects_oversized_diff_threshold():
+@pytest.mark.asyncio
+async def test_github_differ_detects_oversized_diff_threshold():
     differ = GitHubApiDiffer(max_changed_files_threshold=50)
     oversized_files = [
         {"filename": f"src/file_{i}.ts", "status": "modified"}
@@ -118,8 +123,8 @@ def test_github_differ_detects_oversized_diff_threshold():
         "files": oversized_files,
     }
 
-    with patch.object(differ, "_fetch_compare_api", return_value=oversized_payload):
-        res = differ.compute_diff(
+    with patch.object(differ, "_fetch_compare_api", new=AsyncMock(return_value=oversized_payload)):
+        res = await differ.compute_diff(
             full_name="owner/repo",
             base_commit_sha="base_111",
             target_commit_sha="head_222",
@@ -129,7 +134,8 @@ def test_github_differ_detects_oversized_diff_threshold():
         assert "exceeds" in (res.fallback_reason or "").lower()
 
 
-def test_github_differ_detects_root_config_alteration():
+@pytest.mark.asyncio
+async def test_github_differ_detects_root_config_alteration():
     differ = GitHubApiDiffer()
     config_payload = {
         "status": "ahead",
@@ -141,8 +147,8 @@ def test_github_differ_detects_root_config_alteration():
         ],
     }
 
-    with patch.object(differ, "_fetch_compare_api", return_value=config_payload):
-        res = differ.compute_diff(
+    with patch.object(differ, "_fetch_compare_api", new=AsyncMock(return_value=config_payload)):
+        res = await differ.compute_diff(
             full_name="owner/repo",
             base_commit_sha="base_111",
             target_commit_sha="head_222",
@@ -175,3 +181,65 @@ def test_remote_github_snapshot_reads_in_memory_bytes_without_disk(tmp_path):
     # Trying to read a non-existent file raises FileNotFoundError
     with pytest.raises(FileNotFoundError):
         snapshot.read_bytes("src/missing.ts")
+
+
+@pytest.mark.asyncio
+async def test_github_differ_fetch_compare_api_uses_async_httpx(sample_compare_payload):
+    differ = GitHubApiDiffer()
+    mock_resp = MagicMock()
+    mock_resp.json.return_value = sample_compare_payload
+    mock_resp.raise_for_status = MagicMock()
+
+    mock_client = AsyncMock()
+    mock_client.get = AsyncMock(return_value=mock_resp)
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=False)
+
+    with patch("src.indexer.remote.httpx.AsyncClient", return_value=mock_client) as mock_cls:
+        res = await differ.compute_diff(
+            full_name="owner/repo",
+            base_commit_sha="base_111",
+            target_commit_sha="head_222",
+            access_token="tok",
+        )
+
+    assert mock_cls.called
+    assert mock_cls.call_args.kwargs.get("timeout") is not None
+    assert res.is_safe_incremental is True
+    assert len(res.added) == 1
+
+
+@pytest.mark.asyncio
+async def test_remote_github_snapshot_aread_bytes_fetches_via_httpx():
+    snapshot = RemoteGitHubSnapshot(
+        full_name="owner/repo",
+        commit_sha="sha123",
+        access_token="tok",
+    )
+    mock_resp = MagicMock()
+    mock_resp.content = b"print('hello')"
+    mock_resp.raise_for_status = MagicMock()
+
+    mock_client = AsyncMock()
+    mock_client.get = AsyncMock(return_value=mock_resp)
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=False)
+
+    with patch("src.indexer.remote.httpx.AsyncClient", return_value=mock_client) as mock_cls:
+        data = await snapshot.aread_bytes("src/app.py")
+
+    assert mock_cls.called
+    assert data == b"print('hello')"
+    assert snapshot.read_bytes("src/app.py") == b"print('hello')"
+
+    request = httpx.Request("GET", "https://raw.githubusercontent.com/owner/repo/sha123/src/missing.py")
+    resp_404 = httpx.Response(404, request=request)
+    mock_resp_404 = MagicMock()
+    mock_resp_404.raise_for_status.side_effect = httpx.HTTPStatusError(
+        "404", request=request, response=resp_404
+    )
+    mock_client.get = AsyncMock(return_value=mock_resp_404)
+
+    with patch("src.indexer.remote.httpx.AsyncClient", return_value=mock_client):
+        with pytest.raises(FileNotFoundError):
+            await snapshot.aread_bytes("src/missing.py")

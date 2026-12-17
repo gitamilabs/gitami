@@ -1,34 +1,35 @@
-import time
 import asyncio
 import logging
+import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Tuple
+
 from git import Repo
 
 from src.graph.client import Neo4jClient
 from src.graph.resolver import resolve_repo_imports
 from src.indexer.contracts import (
+    IncrementalIndexingStats,
+    IndexingStats,
     IndexJob,
     IndexJobStatus,
     IndexJobType,
-    RepositoryIndexState,
     IndexStateStatus,
-    IndexingStats,
-    IncrementalIndexingStats,
+    RepositoryIndexState,
     ValidationReport,
 )
 from src.indexer.differ import GitDiffer
-from src.indexer.snapshot import RepositorySnapshot
-from src.indexer.remote import GitHubApiDiffer, RemoteGitHubSnapshot
-from src.repo.streamer import stream_and_parse_github_repo
 from src.indexer.discovery import FileDiscovery
-from src.indexer.graph_indexer import GraphIndexer, PARSER_VERSION, SCHEMA_VERSION
+from src.indexer.graph_indexer import PARSER_VERSION, SCHEMA_VERSION, GraphIndexer
+from src.indexer.remote import GitHubApiDiffer, RemoteGitHubSnapshot
+from src.indexer.snapshot import RepositorySnapshot
 from src.indexer.validator import IndexValidator
-from src.parsing.parser import CodeParser
 from src.parsing.models import ParseResult
-from src.vector.client import VectorKBClient
+from src.parsing.parser import CodeParser
+from src.repo.streamer import stream_and_parse_github_repo
 from src.vector.cleaner import clean_code_symbol, filter_repetitive_boilerplate
+from src.vector.client import VectorKBClient
 
 logger = logging.getLogger(__name__)
 
@@ -213,7 +214,7 @@ class RepositoryIndexer:
                                     warnings.extend([f"{df.file_path}: {err}" for err in pr.errors])
                             else:
                                 stats.files_skipped += 1
-                        except Exception as parse_err:
+                        except Exception:
                             stats.parse_errors += 1
                     await emit_stage("AST_ANALYSIS", "RUNNING", {"files_parsed": stats.files_parsed, "parse_errors": stats.parse_errors})
 
@@ -442,44 +443,46 @@ class RepositoryIndexer:
 
             async def fallback_to_full(reason: str):
                 logger.warning(f"{reason} Falling back to full rebuild.")
-                if owns_graph_client and self.graph_client:
-                    try:
-                        await self.graph_client.close()
+                try:
+                    if full_name:
+                        parse_res = await stream_and_parse_github_repo(
+                            full_name=full_name,
+                            token=access_token,
+                            branch=branch,
+                            root_directory=root_directory,
+                        )
+                        return await self._run(
+                            repo_id=repo_id,
+                            target_commit_sha=resolved_target_sha,
+                            branch=branch,
+                            project_id=project_id,
+                            team_id=team_id,
+                            job_type=IndexJobType.FULL_REINDEX,
+                            validate_only=validate_only,
+                            stage_callback=stage_callback,
+                            parse_results=parse_res,
+                            root_directory=root_directory,
+                        )
+                    else:
+                        return await self._run(
+                            repo_dir=repo_dir,
+                            repo_id=repo_id,
+                            target_commit_sha=resolved_target_sha,
+                            branch=branch,
+                            project_id=project_id,
+                            team_id=team_id,
+                            job_type=IndexJobType.FULL_REINDEX,
+                            validate_only=validate_only,
+                            stage_callback=stage_callback,
+                            root_directory=root_directory,
+                        )
+                finally:
+                    if owns_graph_client and self.graph_client:
+                        try:
+                            await self.graph_client.close()
+                        except Exception:
+                            pass
                         self.graph_client = None
-                    except Exception:
-                        pass
-                if full_name:
-                    parse_res = stream_and_parse_github_repo(
-                        full_name=full_name,
-                        token=access_token,
-                        branch=branch,
-                        root_directory=root_directory,
-                    )
-                    return await self._run(
-                        repo_id=repo_id,
-                        target_commit_sha=resolved_target_sha,
-                        branch=branch,
-                        project_id=project_id,
-                        team_id=team_id,
-                        job_type=IndexJobType.FULL_REINDEX,
-                        validate_only=validate_only,
-                        stage_callback=stage_callback,
-                        parse_results=parse_res,
-                        root_directory=root_directory,
-                    )
-                else:
-                    return await self._run(
-                        repo_dir=repo_dir,
-                        repo_id=repo_id,
-                        target_commit_sha=resolved_target_sha,
-                        branch=branch,
-                        project_id=project_id,
-                        team_id=team_id,
-                        job_type=IndexJobType.FULL_REINDEX,
-                        validate_only=validate_only,
-                        stage_callback=stage_callback,
-                        root_directory=root_directory,
-                    )
 
             # ── 1. Resolve target commit SHA ─────────────────────────────────────
             try:
@@ -551,7 +554,7 @@ class RepositoryIndexer:
             # ── 4. Git diff calculation & ancestry validation ────────────────────
             if full_name:
                 remote_differ = GitHubApiDiffer(discovery=self.discovery)
-                diff_res = remote_differ.compute_diff(
+                diff_res = await remote_differ.compute_diff(
                     full_name=full_name,
                     base_commit_sha=resolved_base_sha,
                     target_commit_sha=resolved_target_sha,
@@ -730,9 +733,14 @@ class RepositoryIndexer:
                     added_prs: List[ParseResult] = []
                     modified_prs: List[ParseResult] = []
 
+                    async def read_snapshot_bytes(file_path: str) -> bytes:
+                        if isinstance(snapshot, RemoteGitHubSnapshot):
+                            return await snapshot.aread_bytes(file_path)
+                        return snapshot.read_bytes(file_path)
+
                     for cf in diff_res.added + diff_res.renamed:
                         try:
-                            code_bytes = snapshot.read_bytes(cf.path)
+                            code_bytes = await read_snapshot_bytes(cf.path)
                             pr = self.parser.parse_code_bytes(code_bytes, cf.path)
                             if pr:
                                 added_prs.append(pr)
@@ -743,7 +751,7 @@ class RepositoryIndexer:
 
                     for cf in diff_res.modified:
                         try:
-                            code_bytes = snapshot.read_bytes(cf.path)
+                            code_bytes = await read_snapshot_bytes(cf.path)
                             pr = self.parser.parse_code_bytes(code_bytes, cf.path)
                             if pr:
                                 modified_prs.append(pr)

@@ -1,8 +1,11 @@
 import io
 import tarfile
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import httpx
+import pytest
 from src.parsing.parser import CodeParser
 from src.repo.streamer import stream_and_parse_github_repo
-from unittest.mock import patch, MagicMock
 
 
 def test_parse_code_bytes_python():
@@ -45,7 +48,8 @@ export function getUser(id: string): User {
     assert "getUser" in names
 
 
-def test_in_memory_tarball_streaming():
+@pytest.mark.asyncio
+async def test_in_memory_tarball_streaming():
     # Build a simulated in-memory GitHub tarball
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
@@ -63,19 +67,46 @@ def test_in_memory_tarball_streaming():
 
     tar_bytes = buf.getvalue()
 
-    # Mock urllib.request.urlopen
     mock_resp = MagicMock()
-    mock_resp.read.return_value = tar_bytes
-    mock_resp.__enter__.return_value = mock_resp
+    mock_resp.content = tar_bytes
+    mock_resp.raise_for_status = MagicMock()
 
-    with patch("urllib.request.urlopen", return_value=mock_resp):
-        results = stream_and_parse_github_repo(
+    mock_client = AsyncMock()
+    mock_client.get = AsyncMock(return_value=mock_resp)
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=False)
+
+    with patch("src.repo.streamer.httpx.AsyncClient", return_value=mock_client) as mock_cls:
+        results = await stream_and_parse_github_repo(
             full_name="myorg/myrepo",
             token="ghp_test_token",
             branch="main",
         )
 
+        assert mock_cls.called
+        assert mock_cls.call_args.kwargs.get("follow_redirects") is True
+        assert mock_cls.call_args.kwargs.get("timeout") is not None
         assert len(results) == 1
         assert results[0].file_path == "src/tax.py"
         assert len(results[0].symbols) == 1
         assert results[0].symbols[0].name == "calculate_tax"
+
+
+@pytest.mark.asyncio
+async def test_tarball_streaming_http_error_raises_runtime_error():
+    request = httpx.Request("GET", "https://api.github.com/repos/myorg/myrepo/tarball/main")
+    response = httpx.Response(404, request=request, text="Not Found")
+
+    mock_resp = MagicMock()
+    mock_resp.raise_for_status.side_effect = httpx.HTTPStatusError(
+        "404 Not Found", request=request, response=response
+    )
+
+    mock_client = AsyncMock()
+    mock_client.get = AsyncMock(return_value=mock_resp)
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=False)
+
+    with patch("src.repo.streamer.httpx.AsyncClient", return_value=mock_client):
+        with pytest.raises(RuntimeError, match="GitHub Tarball API failed with status 404"):
+            await stream_and_parse_github_repo(full_name="myorg/myrepo", branch="main")

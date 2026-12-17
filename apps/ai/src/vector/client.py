@@ -8,17 +8,16 @@ All callers (cli.py, pipeline.py, web/app.py, mcp/server.py, etc.)
 continue to instantiate VectorKBClient() with no arguments — the factories handle
 backend selection transparently.
 """
+import asyncio
 import hashlib
 import logging
 import re
-import time
 from enum import Enum
-from typing import List, Dict, Any, Optional
+from typing import Any, Dict, List, Optional
 
-from src.config import settings
 from src.vector.embedders.factory import get_embedding_function
-from src.vector.stores.factory import get_vector_store
 from src.vector.splitter import split_markdown_text
+from src.vector.stores.factory import get_vector_store
 
 logger = logging.getLogger(__name__)
 
@@ -89,10 +88,13 @@ class VectorKBClient:
                         Accepted for backward-compatibility only.
         """
         import src.config as config_module
+
         current_settings = config_module.settings
-        # Override chroma persist dir for backward-compat if passed explicitly
+        # Override chroma persist dir on a local copy so global settings are never mutated
         if persist_directory:
-            current_settings.chroma_persist_dir = persist_directory
+            current_settings = current_settings.model_copy(
+                update={"chroma_persist_dir": persist_directory}
+            )
 
         self._embedder = get_embedding_function(current_settings)
         self._store = get_vector_store(current_settings, self._embedder)
@@ -253,7 +255,6 @@ class VectorKBClient:
                     f"Vector upsert failed for batch {batch_idx} ({len(batch_ids)} docs): {e}. "
                     "Falling back to resilient item-by-item upsert..."
                 )
-                time.sleep(0.5)
                 # Resilient fallback: Upsert item by item so a single oversized or malformed doc doesn't fail the batch
                 for doc_id, doc_text, meta in zip(batch_ids, batch_docs, batch_metas):
                     try:
@@ -311,7 +312,9 @@ class VectorKBClient:
             metadatas.append(meta)
 
         try:
-            self._store.upsert(ids=doc_ids, documents=documents, metadatas=metadatas)
+            await asyncio.to_thread(
+                self._store.upsert, ids=doc_ids, documents=documents, metadatas=metadatas
+            )
             return {"total": len(records), "successful": len(records), "failed": 0}
         except Exception as e:
             logger.warning(f"Batch upsert failed in batch_upsert: {e}. Falling back to item-by-item...")
@@ -319,7 +322,9 @@ class VectorKBClient:
             failed = 0
             for d_id, d_doc, d_meta in zip(doc_ids, documents, metadatas):
                 try:
-                    self._store.upsert(ids=[d_id], documents=[d_doc], metadatas=[d_meta])
+                    await asyncio.to_thread(
+                        self._store.upsert, ids=[d_id], documents=[d_doc], metadatas=[d_meta]
+                    )
                     successful += 1
                 except Exception as item_err:
                     logger.error(f"Failed to upsert doc {d_id}: {item_err}")

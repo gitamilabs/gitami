@@ -1,8 +1,9 @@
 import io
 import tarfile
-import urllib.request
-import urllib.error
 from typing import List, Optional, Set
+
+import httpx
+
 from src.parsing.models import ParseResult
 from src.parsing.parser import CodeParser
 
@@ -47,7 +48,7 @@ IGNORED_EXTENSIONS: Set[str] = {
 }
 
 
-def stream_and_parse_github_repo(
+async def stream_and_parse_github_repo(
     full_name: str,
     token: Optional[str] = None,
     branch: str = "main",
@@ -67,14 +68,18 @@ def stream_and_parse_github_repo(
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
-    req = urllib.request.Request(url, headers=headers)
+    timeout = httpx.Timeout(60.0, connect=15.0)
     try:
-        with urllib.request.urlopen(req) as response:
-            tar_bytes = response.read()
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f"GitHub Tarball API failed with status {e.code}: {e.reason}")
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+            response = await client.get(url, headers=headers)
+            response.raise_for_status()
+            tar_bytes = response.content
+    except httpx.HTTPStatusError as e:
+        raise RuntimeError(
+            f"GitHub Tarball API failed with status {e.response.status_code}: {e.response.reason_phrase}"
+        ) from e
     except Exception as e:
-        raise RuntimeError(f"Failed to fetch repository archive: {str(e)}")
+        raise RuntimeError(f"Failed to fetch repository archive: {str(e)}") from e
 
     if parser is None:
         parser = CodeParser()
