@@ -1,5 +1,4 @@
 import { Hono } from "hono";
-import { StatusCodes } from "http-status-codes";
 import {
   authMiddleware,
   type AuthContextVariables,
@@ -38,7 +37,7 @@ export function createBuildsRouter(
       const user = c.get("user");
       const { buildId } = c.get("validatedParams");
       const build = await service.getBuild(user, buildId);
-      return ApiResponse.ok(c, { build }, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, { build });
     },
   );
 
@@ -53,7 +52,7 @@ export function createBuildsRouter(
       const user = c.get("user");
       const { buildId } = c.get("validatedParams");
       const build = await service.cancelBuild(user, buildId);
-      return ApiResponse.ok(c, { build }, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, { build });
     },
   );
 
@@ -70,7 +69,7 @@ export function createBuildsRouter(
       const { buildId } = c.get("validatedParams");
       const updates = c.get("validatedBody");
       const build = await service.updateBuild(user, buildId, updates);
-      return ApiResponse.ok(c, { build }, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, { build });
     },
   );
 
@@ -85,12 +84,7 @@ export function createBuildsRouter(
       const user = c.get("user");
       const { buildId } = c.get("validatedParams");
       await service.deleteBuild(user, buildId);
-      return ApiResponse.ok(
-        c,
-        null,
-        "Build deleted successfully",
-        StatusCodes.OK,
-      );
+      return ApiResponse.ok(c, null, "Build deleted successfully");
     },
   );
 

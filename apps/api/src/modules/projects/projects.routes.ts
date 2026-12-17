@@ -47,7 +47,7 @@ export function createProjectsRouter(
       const user = c.get("user");
       const { projectIdOrSlug } = c.get("validatedParams");
       const details = await service.getProjectDetails(user, projectIdOrSlug);
-      return ApiResponse.ok(c, details, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, details);
     },
   );
 
@@ -64,7 +64,7 @@ export function createProjectsRouter(
       const { projectIdOrSlug } = c.get("validatedParams");
       const updates = c.get("validatedBody");
       const project = await service.updateProject(user, projectIdOrSlug, updates);
-      return ApiResponse.ok(c, { project }, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, { project });
     },
   );
 
@@ -79,12 +79,7 @@ export function createProjectsRouter(
       const user = c.get("user");
       const { projectIdOrSlug } = c.get("validatedParams");
       await service.deleteProject(user, projectIdOrSlug);
-      return ApiResponse.ok(
-        c,
-        null,
-        "Project deleted successfully",
-        StatusCodes.OK,
-      );
+      return ApiResponse.ok(c, null, "Project deleted successfully");
     },
   );
 
@@ -106,7 +101,7 @@ export function createProjectsRouter(
         repositoryId,
         rootDirectory,
       );
-      return ApiResponse.ok(c, { repository }, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, { repository });
     },
   );
 
@@ -121,12 +116,7 @@ export function createProjectsRouter(
       const user = c.get("user");
       const { projectIdOrSlug, repoId } = c.get("validatedParams");
       await service.detachRepositoryFromProject(user, projectIdOrSlug, repoId);
-      return ApiResponse.ok(
-        c,
-        null,
-        "Repository detached from project",
-        StatusCodes.OK,
-      );
+      return ApiResponse.ok(c, null, "Repository detached from project");
     },
   );
 
@@ -141,7 +131,7 @@ export function createProjectsRouter(
       const user = c.get("user");
       const { projectIdOrSlug } = c.get("validatedParams");
       const builds = await service.listProjectBuilds(user, projectIdOrSlug);
-      return ApiResponse.ok(c, { builds }, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, { builds });
     },
   );
 
@@ -181,7 +171,7 @@ export function createProjectsRouter(
       const { projectIdOrSlug } = c.get("validatedParams");
       const query = c.get("validatedQuery");
       const graph = await service.getProjectGraph(user, projectIdOrSlug, query);
-      return ApiResponse.ok(c, graph, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, graph);
     },
   );
 
@@ -202,7 +192,7 @@ export function createProjectsRouter(
         projectIdOrSlug,
         repoFullName,
       );
-      return ApiResponse.ok(c, { pullRequests }, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, { pullRequests });
     },
   );
 

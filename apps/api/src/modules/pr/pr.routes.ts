@@ -1,5 +1,4 @@
 import { Hono } from "hono";
-import { StatusCodes } from "http-status-codes";
 import {
   authMiddleware,
   type AuthContextVariables,
@@ -56,7 +55,7 @@ export function createPRRouter(
           )
         : await service.listPullRequests(repoFullName, user.id);
 
-      return ApiResponse.ok(c, { pullRequests: prs }, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, { pullRequests: prs });
     },
   );
 
@@ -86,7 +85,7 @@ export function createPRRouter(
       const user = c.get("user");
       const { repoFullName } = c.get("validatedQuery");
       const prs = await service.syncPullRequests(repoFullName, user.id);
-      return ApiResponse.ok(c, { pullRequests: prs }, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, { pullRequests: prs });
     },
   );
 
@@ -101,7 +100,7 @@ export function createPRRouter(
       const user = c.get("user");
       const payload = c.get("validatedBody");
       const data = await service.ingestRepoLink(user.id, payload);
-      return ApiResponse.ok(c, data, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, data);
     },
   );
 
@@ -122,7 +121,7 @@ export function createPRRouter(
         issueId,
         updates,
       );
-      return ApiResponse.ok(c, { issue: updated }, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, { issue: updated });
     },
   );
 
@@ -137,7 +136,7 @@ export function createPRRouter(
       const user = c.get("user");
       const { id } = c.get("validatedParams");
       const pr = await service.getPullRequestForUser(user.id, id);
-      return ApiResponse.ok(c, { pullRequest: pr }, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, { pullRequest: pr });
     },
   );
 
@@ -158,12 +157,7 @@ export function createPRRouter(
         id,
         updates,
       );
-      return ApiResponse.ok(
-        c,
-        { pullRequest: updated },
-        undefined,
-        StatusCodes.OK,
-      );
+      return ApiResponse.ok(c, { pullRequest: updated });
     },
   );
 
@@ -178,12 +172,7 @@ export function createPRRouter(
       const user = c.get("user");
       const { id } = c.get("validatedParams");
       await service.deletePullRequestForUser(user.id, id);
-      return ApiResponse.ok(
-        c,
-        null,
-        "Pull request deleted successfully",
-        StatusCodes.OK,
-      );
+      return ApiResponse.ok(c, null, "Pull request deleted successfully");
     },
   );
 
@@ -198,12 +187,7 @@ export function createPRRouter(
       const user = c.get("user");
       const { id } = c.get("validatedParams");
       const result = await service.evaluatePRForUser(user.id, id);
-      return ApiResponse.ok(
-        c,
-        { pullRequest: result },
-        undefined,
-        StatusCodes.OK,
-      );
+      return ApiResponse.ok(c, { pullRequest: result });
     },
   );
 
@@ -224,7 +208,7 @@ export function createPRRouter(
         id,
         issueIds,
       );
-      return ApiResponse.ok(c, result, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, result);
     },
   );
 

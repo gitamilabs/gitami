@@ -1,5 +1,4 @@
 import { Hono, type Context } from "hono";
-import { StatusCodes } from "http-status-codes";
 import { env } from "@/configs/env";
 import {
   authMiddleware,
@@ -68,7 +67,7 @@ export function createWebhookHandler(
     }
 
     const result = await webhookService.handleEvent(eventName, parsed.data);
-    return ApiResponse.ok(c, { received: true, ...result }, undefined, StatusCodes.OK);
+    return ApiResponse.ok(c, { received: true, ...result });
   };
 }
 
@@ -108,7 +107,7 @@ export function createGitHubRouter(
         teamSlug,
         projectSlug,
       );
-      return ApiResponse.ok(c, { installUrl }, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, { installUrl });
     },
   );
 
@@ -141,7 +140,7 @@ export function createGitHubRouter(
   router.get("/installations", requireAuth, async (c) => {
     const user = c.get("user");
     const installations = await githubService.listInstallations(user);
-    return ApiResponse.ok(c, { installations }, undefined, StatusCodes.OK);
+    return ApiResponse.ok(c, { installations });
   });
 
   /**
@@ -157,7 +156,7 @@ export function createGitHubRouter(
       const { force, sync } = c.get("validatedQuery");
       const forceSync = force === "true" || sync === "true";
       const repositories = await githubService.listRepositories(user, forceSync);
-      return ApiResponse.ok(c, { repositories }, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, { repositories });
     },
   );
 
@@ -168,12 +167,7 @@ export function createGitHubRouter(
   router.post("/repositories/sync", requireAuth, async (c) => {
     const user = c.get("user");
     const repositories = await githubService.syncRepositories(user);
-    return ApiResponse.ok(
-      c,
-      { count: repositories.length, repositories },
-      undefined,
-      StatusCodes.OK,
-    );
+    return ApiResponse.ok(c, { count: repositories.length, repositories });
   });
 
   /**
@@ -188,7 +182,7 @@ export function createGitHubRouter(
       const user = c.get("user");
       const { id } = c.get("validatedParams");
       const repository = await githubService.getRepositoryById(user.id, id);
-      return ApiResponse.ok(c, { repository }, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, { repository });
     },
   );
 
@@ -210,7 +204,7 @@ export function createGitHubRouter(
         id,
         branch,
       );
-      return ApiResponse.ok(c, { directories }, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, { directories });
     },
   );
 
@@ -232,7 +226,7 @@ export function createGitHubRouter(
         id,
         updates,
       );
-      return ApiResponse.ok(c, { repository }, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, { repository });
     },
   );
 
@@ -247,7 +241,7 @@ export function createGitHubRouter(
       user.githubId,
       user.username,
     );
-    return ApiResponse.ok(c, { repositories }, undefined, StatusCodes.OK);
+    return ApiResponse.ok(c, { repositories });
   });
 
   /**
@@ -264,7 +258,7 @@ export function createGitHubRouter(
       const { id } = c.get("validatedParams");
       const { branch } = c.get("validatedBody");
       const result = await githubService.ingestRepository(user.id, id, branch);
-      return ApiResponse.ok(c, result, undefined, StatusCodes.OK);
+      return ApiResponse.ok(c, result);
     },
   );
 
@@ -284,7 +278,6 @@ export function createGitHubRouter(
         c,
         null,
         "Repository disconnected and purged from knowledge base successfully",
-        StatusCodes.OK,
       );
     },
   );
@@ -306,7 +299,7 @@ export function createGitHubRouter(
   router.get("/indexed-repos", requireAuth, async (c) => {
     const user = c.get("user");
     const result = await githubService.listIndexedRepositories(user);
-    return ApiResponse.ok(c, result, undefined, StatusCodes.OK);
+    return ApiResponse.ok(c, result);
   });
 
   for (const webhookPath of WEBHOOK_ROUTE_ALIASES) {
