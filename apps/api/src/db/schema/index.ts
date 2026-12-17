@@ -47,3 +47,8 @@ export {
   type PRIssue,
   type NewPRIssue,
 } from "./pr_issues";
+export {
+  backgroundJobs,
+  type BackgroundJob,
+  type NewBackgroundJob,
+} from "./background_jobs";

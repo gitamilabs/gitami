@@ -22,6 +22,13 @@
       "when": 1788981104188,
       "tag": "0002_sturdy_xavin",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797524531238,
+      "tag": "0003_even_thor",
+      "breakpoints": true
     }
   ]
 }
