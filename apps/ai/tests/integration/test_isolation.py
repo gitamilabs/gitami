@@ -30,7 +30,7 @@ async def test_multi_repo_isolation_logic():
                 del db[k]
             return []
 
-        elif "MATCH (s:Symbol)" in query and "RETURN properties(s) AS symbol" in query:
+        elif "RETURN properties(s) AS symbol" in query:
             res = [
                 v
                 for k, v in db.items()

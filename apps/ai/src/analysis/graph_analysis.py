@@ -1,7 +1,8 @@
-import os
-import networkx as nx
-from typing import Dict, Any, List, Set, Tuple, Optional
 import logging
+import re
+from typing import Any, Dict, List, NamedTuple, Set, Tuple
+
+import networkx as nx
 
 logger = logging.getLogger(__name__)
 
@@ -119,60 +120,79 @@ def handle_oversized_communities(
     return refined_communities
 
 
+class _DomainRule(NamedTuple):
+    label: str
+    keyword_groups: Tuple[frozenset[str], ...]
+
+
+_DOMAIN_RULES: Tuple[_DomainRule, ...] = (
+    _DomainRule("Admin User Management", (frozenset({"admin"}),)),
+    _DomainRule("Database Relations", (frozenset({"relation", "relations"}), frozenset({"schema", "db", "drizzle"}))),
+    _DomainRule("User Account Schema", (frozenset({"schema", "user", "users"}), frozenset({"table", "pg", "column"}))),
+    _DomainRule("Authentication & Auth Middleware", (frozenset({"auth", "jwt", "token", "password", "oauth", "session"}),)),
+    _DomainRule("API Routes & Controllers", (frozenset({"route", "routes", "router", "controller", "controllers", "endpoint", "endpoints"}),)),
+    _DomainRule("Core Infrastructure & Config", (frozenset({"config", "env", "constant", "constants", "logger", "settings"}),)),
+    _DomainRule("Middlewares & Error Handling", (frozenset({"middleware", "middlewares", "error", "errors"}),)),
+    _DomainRule("Test Suites & Mocks", (frozenset({"test", "tests", "spec", "specs", "mock", "mocks"}),)),
+)
+
+
+def _tokenize_identifier(text: str) -> Set[str]:
+    """Split file paths and camelCase/snake_case identifiers into lowercase word tokens."""
+    if not text:
+        return set()
+    camel_split = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
+    return {tok.lower() for tok in re.findall(r"[A-Za-z0-9]+", camel_split) if tok}
+
+
 def derive_community_label(members: List[str], G: nx.DiGraph) -> str:
     """
-    Derives an architectural code-area label for a community using semantic cues,
-    directory prefixes, and dominant high-degree symbols.
+    Derive an architectural code-area label for a community using majority-vote
+    semantic domain scoring, directory prefixes, and dominant high-degree symbols.
     """
+    if not members:
+        return "Core System"
+
     path_counts: Dict[str, int] = {}
-    combined_text = []
+    domain_votes: Dict[str, int] = {}
 
     for node_id in members:
         data = G.nodes.get(node_id, {})
         props = data.get("props", {})
         fpath = props.get("file_path") or props.get("path") or (node_id if "/" in node_id else "")
         label = data.get("label") or node_id.split("/")[-1]
-        combined_text.append(fpath.lower())
-        combined_text.append(label.lower())
+
+        member_tokens = _tokenize_identifier(fpath) | _tokenize_identifier(label)
+        for rule in _DOMAIN_RULES:
+            if all(member_tokens & group for group in rule.keyword_groups):
+                domain_votes[rule.label] = domain_votes.get(rule.label, 0) + 1
 
         if fpath:
             parts = [p for p in fpath.replace("\\", "/").split("/") if p and p != "src"]
-            if parts:
-                key = "/".join(parts[:2]) if len(parts) > 1 else parts[0]
+            dir_parts = parts[:-1] if parts and "." in parts[-1] else parts
+            if dir_parts:
+                key = "/".join(dir_parts[:2]) if len(dir_parts) > 1 else dir_parts[0]
                 path_counts[key] = path_counts.get(key, 0) + 1
 
-    all_tokens = " ".join(combined_text)
+    # 1. Majority-vote semantic domain match (>50% of members)
+    if domain_votes:
+        best_domain, best_votes = max(domain_votes.items(), key=lambda x: x[1])
+        if best_votes * 2 > len(members):
+            return best_domain
 
-    # 1. Semantic domain matches (Graphify-style)
-    if "admin" in all_tokens:
-        return "Admin User Management"
-    if "relation" in all_tokens and ("schema" in all_tokens or "db" in all_tokens or "drizzle" in all_tokens):
-        return "Database Relations"
-    if ("schema" in all_tokens or "user" in all_tokens) and ("table" in all_tokens or "pg" in all_tokens or "column" in all_tokens):
-        return "User Account Schema"
-    if "auth" in all_tokens or "jwt" in all_tokens or "token" in all_tokens or "password" in all_tokens:
-        return "Authentication & Auth Middleware"
-    if "route" in all_tokens or "router" in all_tokens or "controller" in all_tokens or "endpoint" in all_tokens:
-        return "API Routes & Controllers"
-    if "config" in all_tokens or "env" in all_tokens or "constant" in all_tokens or "logger" in all_tokens:
-        return "Core Infrastructure & Config"
-    if "middleware" in all_tokens or "error" in all_tokens:
-        return "Middlewares & Error Handling"
-    if "test" in all_tokens or "spec" in all_tokens:
-        return "Test Suites & Mocks"
-
-    # 2. Directory prefix fallback with clean Title Case
+    # 2. Directory prefix majority fallback with clean Title Case
     if path_counts:
-        best_dir = max(path_counts.items(), key=lambda x: x[1])[0]
-        parts = best_dir.split("/")
-        last_part = parts[-1].replace("_", " ").replace("-", " ").title()
-        if "util" in last_part.lower():
-            return "Shared Utilities"
-        if "db" in last_part.lower():
-            return "Database Layer"
-        if "config" in last_part.lower():
-            return "Configuration"
-        return f"{last_part} Module"
+        best_dir, best_dir_count = max(path_counts.items(), key=lambda x: x[1])
+        if best_dir_count * 2 >= len(members):
+            parts = best_dir.split("/")
+            last_part = parts[-1].replace("_", " ").replace("-", " ").title()
+            if "util" in last_part.lower():
+                return "Shared Utilities"
+            if "db" in last_part.lower():
+                return "Database Layer"
+            if "config" in last_part.lower():
+                return "Configuration"
+            return f"{last_part} Module"
 
     # 3. High degree symbol fallback
     symbol_names = []

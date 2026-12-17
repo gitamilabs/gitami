@@ -1,5 +1,36 @@
 from src.graph.client import Neo4jClient
 
+SYMBOL_LABELS: tuple[str, ...] = (
+    "Symbol",
+    "Function",
+    "Class",
+    "Method",
+    "Interface",
+    "Type",
+    "Test",
+    "Schema",
+    "Enum",
+    "Router",
+    "Relation",
+    "Variable",
+)
+
+
+def symbol_label_predicate(
+    var: str = "s",
+    *,
+    include_file: bool = False,
+    include_inferred: bool = False,
+) -> str:
+    """Return a Cypher label predicate matching unified :Symbol and V1 AST symbol labels."""
+    labels = list(SYMBOL_LABELS)
+    if include_file:
+        labels.append("File")
+    if include_inferred:
+        labels.append("Inferred")
+    clauses = " OR ".join(f"{var}:{label}" for label in labels)
+    return f"({clauses})"
+
 
 async def ensure_schema(client: Neo4jClient) -> None:
     """Create constraints and indexes for strict multi-repo data isolation."""

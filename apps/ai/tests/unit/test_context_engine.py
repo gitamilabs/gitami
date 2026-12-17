@@ -1,40 +1,35 @@
-import asyncio
-import pytest
-from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
-from src.context.contracts import (
-    ContextItem,
-    ContextItemType,
-    ContextRequest,
-    ContextSource,
-    AuthorizedScope,
-    ContextBudget,
-)
+import pytest
 from src.context.authorization import (
     AuthorizationError,
     ContextAuthorizer,
     StaticAuthResolver,
 )
-from src.context.ranking import (
-    DeterministicRanker,
-    ScoringConfig,
-    DEFAULT_EXACT_MATCH_SCORE,
-    DEFAULT_DIRECT_DEFINITION_SCORE,
-    DEFAULT_DIRECT_RELATIONSHIP_SCORE,
+from src.context.budgeting import ContextBudgeter
+from src.context.contracts import (
+    AuthorizedScope,
+    ContextBudget,
+    ContextItem,
+    ContextItemType,
+    ContextRequest,
+    ContextSource,
 )
 from src.context.deduplication import (
     ProviderAwareDeduplicator,
-    compute_item_identity,
 )
-from src.context.budgeting import ContextBudgeter, estimate_tokens
-from src.context.provenance import validate_provenance, create_source
+from src.context.engine import ContextEngine, classify_query_intent
 from src.context.graph_retriever import GraphRetriever
+from src.context.provenance import create_source, validate_provenance
+from src.context.ranking import (
+    DEFAULT_DIRECT_DEFINITION_SCORE,
+    DEFAULT_DIRECT_RELATIONSHIP_SCORE,
+    DEFAULT_EXACT_MATCH_SCORE,
+    DeterministicRanker,
+    ScoringConfig,
+)
 from src.context.semantic_retriever import SemanticRetriever
 from src.context.source_retriever import SourceRetriever
-from src.context.github_retriever import GitHubRetriever
-from src.context.engine import ContextEngine, classify_query_intent
-
 
 # ── 1. Authorization Security Boundary ──────────────────────────────────────
 
@@ -345,3 +340,35 @@ async def test_provider_failure_resilience():
     assert len(res.errors) == 1
     assert res.errors[0].provider == "semantic"
     assert "Vector DB connection timeout" in res.errors[0].error
+
+
+@pytest.mark.asyncio
+async def test_graph_retriever_unified_symbol_ontology():
+    """GraphRetriever queries both :Symbol and V1 AST labels and prefers specific kind label."""
+    mock_client = AsyncMock()
+    mock_client.execute_query.side_effect = [
+        [
+            {
+                "labels": ["Symbol", "Function"],
+                "props": {
+                    "uid": "func:repo_1:auth.py::login",
+                    "repo_id": "repo_1",
+                    "file_path": "auth.py",
+                    "name": "login",
+                },
+            }
+        ],
+        [],  # neighborhood expansion
+    ]
+
+    retriever = GraphRetriever(client=mock_client)
+    scope = AuthorizedScope(project_id="proj_1", allowed_repo_ids={"repo_1"})
+    items = await retriever.retrieve("login", scope=scope)
+
+    entity_query = mock_client.execute_query.call_args_list[0].args[0]
+    assert "n:Symbol" in entity_query
+    assert "n:Function" in entity_query
+    assert "n:File" in entity_query
+    assert len(items) == 1
+    assert items[0].metadata["kind"] == "Function"
+    assert items[0].title == "Function: login"

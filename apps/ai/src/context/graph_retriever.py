@@ -2,16 +2,16 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Dict, List, Optional, Set
+from typing import List, Set
 
 from src.context.contracts import (
     AuthorizedScope,
     ContextItem,
     ContextItemType,
-    ContextSource,
 )
 from src.context.provenance import create_source
 from src.graph.client import Neo4jClient
+from src.graph.schema import symbol_label_predicate
 
 logger = logging.getLogger(__name__)
 
@@ -43,9 +43,10 @@ class GraphRetriever:
         seen_uids: Set[str] = set()
 
         # 1. Entity Lookup: Direct symbol or file match
-        entity_query = """
+        label_pred = symbol_label_predicate("n", include_file=True)
+        entity_query = f"""
         MATCH (n)
-        WHERE (n:Function OR n:Class OR n:Method OR n:Interface OR n:Type OR n:File OR n:Test)
+        WHERE {label_pred}
           AND n.repo_id IN $allowed_repos
           AND (
             toLower(n.name) CONTAINS toLower($query_clean)
@@ -74,7 +75,12 @@ class GraphRetriever:
         for rec in records:
             props = rec.get("props", {})
             labels = rec.get("labels", [])
-            uid = props.get("uid")
+            uid = (
+                props.get("uid")
+                or props.get("qualified_name")
+                or props.get("file_path")
+                or props.get("name")
+            )
             if not uid or uid in seen_uids:
                 continue
 
@@ -84,7 +90,7 @@ class GraphRetriever:
             repo_id = props.get("repo_id", "")
             file_path = props.get("file_path", "")
             name = props.get("name", uid)
-            kind = props.get("kind", labels[0] if labels else "symbol")
+            kind = props.get("kind") or next((lbl for lbl in labels if lbl != "Symbol"), labels[0] if labels else "symbol")
             sig = props.get("signature", "")
             doc = props.get("docstring", "")
             start_line = props.get("start_line")
