@@ -1,10 +1,14 @@
 import { Hono } from "hono";
-import { cors } from "hono/cors";
 import { env } from "@/configs/env";
 import apiRouter from "@/routes";
 import { processWebhook } from "@/modules/github/github.routes";
 import { requestLogger } from "@/middlewares/logger.middleware";
-import { logger } from "@/utils/logger";
+import { createCorsMiddleware } from "@/middlewares/cors.middleware";
+import {
+  createErrorHandler,
+  createNotFoundHandler,
+} from "@/middlewares/error.middleware";
+import { ApiResponse } from "@/utils/api-response";
 
 const app = new Hono();
 
@@ -13,35 +17,7 @@ const app = new Hono();
 // ---------------------------------------------------------------------------
 
 app.use("*", requestLogger());
-app.use(
-  "*",
-  cors({
-    origin: (origin) => {
-      if (!origin) return env.FRONTEND_URL || "http://localhost:3000";
-      if (
-        origin === env.FRONTEND_URL ||
-        origin === "http://localhost:3000" ||
-        origin === "http://127.0.0.1:3000" ||
-        origin.startsWith("http://localhost:") ||
-        origin.startsWith("http://127.0.0.1:")
-      ) {
-        return origin;
-      }
-      return env.FRONTEND_URL || "http://localhost:3000";
-    },
-    allowHeaders: [
-      "Content-Type",
-      "Authorization",
-      "X-GitHub-Event",
-      "X-Hub-Signature-256",
-      "Accept",
-      "Cache-Control",
-      "X-Requested-With",
-    ],
-    allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    credentials: true,
-  }),
-);
+app.use("*", createCorsMiddleware());
 
 // ---------------------------------------------------------------------------
 // Webhook Route Aliases (Handles ngrok root URL & subpath webhooks)
@@ -57,7 +33,7 @@ app.post("/api/github/webhooks", processWebhook);
 // // ---------------------------------------------------------------------------
 
 app.get("/health", (c) => {
-  return c.json({
+  return ApiResponse.ok(c, {
     status: "ok",
     service: "api-service",
     timestamp: new Date().toISOString(),
@@ -65,7 +41,7 @@ app.get("/health", (c) => {
 });
 
 app.get("/", (c) => {
-  return c.json({
+  return ApiResponse.ok(c, {
     message: "Gitami API Service",
     docs: "/health",
     version: "2.0.0",
@@ -82,14 +58,9 @@ app.route("/api", apiRouter);
 // // Error Handling
 // // ---------------------------------------------------------------------------
 
-app.onError((err, c) => {
-  logger.error("Unhandled API Error", { error: err.message, stack: err.stack });
-  return c.json({ error: err.message || "Internal Server Error" }, 500);
-});
+app.onError(createErrorHandler());
 
-app.notFound((c) => {
-  return c.json({ error: "Route Not Found" }, 404);
-});
+app.notFound(createNotFoundHandler());
 
 // // ---------------------------------------------------------------------------
 // // Server Export
