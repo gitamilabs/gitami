@@ -1,202 +1,103 @@
-import { eq, and, desc, inArray } from "drizzle-orm";
-import { db } from "../../db";
+import { and, desc, eq, inArray } from "drizzle-orm";
+import { StatusCodes } from "http-status-codes";
+import { env } from "@/configs/env";
+import { db } from "@/db";
 import {
-  pullRequests,
-  prReviews,
-  prIssues,
   connectedRepositories,
-  type PullRequest,
+  prIssues,
+  prReviews,
+  pullRequests,
   type PRIssue,
+  type PullRequest,
   type User,
-} from "../../db/schema";
-import { env } from "../../configs/env";
+} from "@/db/schema";
 import {
-  getInstallationTokenForRepo,
-  syncPullRequestsForRepo,
-  syncAllConnectedPullRequests,
   getIngestedRepoNames,
+  getInstallationTokenForRepo,
   isRepoIngested,
-} from "../github/github-app.service";
-import { getProjectForUser } from "../projects/projects.service";
-import { fetchAIService } from "../../utils/ai-client";
+  syncAllConnectedPullRequests,
+  syncPullRequestsForRepo,
+} from "@/modules/github/github-app.service";
+import type {
+  CreatePullRequestPayload,
+  IngestLinkPayload,
+  UpdatePRIssuePayload,
+  UpdatePullRequestPayload,
+} from "@/modules/pr/pr.schema";
+import type {
+  AIFixResponsePayload,
+  AIReviewResponsePayload,
+  EnrichedPullRequest,
+  EvaluatePRResult,
+  FetchAIServiceFn,
+  FetchFn,
+  FixPRIssuesResult,
+  GetIngestedRepoNamesFn,
+  GetInstallationTokenForRepoFn,
+  GetProjectForUserFn,
+  GitHubFileContentResponse,
+  GitHubPullRequestResponse,
+  GitHubRefResponse,
+  IsRepoIngestedFn,
+  PRDatabase,
+  PRServiceDeps,
+  SyncAllConnectedPullRequestsFn,
+  SyncPullRequestsForRepoFn,
+} from "@/modules/pr/pr.types";
+import { getProjectForUser } from "@/modules/projects/projects.service";
+import { fetchAIService } from "@/utils/ai-client";
+import {
+  AppError,
+  BadRequestError,
+  ExternalServiceError,
+  ForbiddenError,
+  NotFoundError,
+} from "@/utils/app-error";
+import { logger } from "@/utils/logger";
 
-export async function listPullRequests(repoFullName?: string, userId?: string) {
-  // Only ever list PRs for repositories the requesting user actually owns —
-  // an unauthenticated caller, or a repoFullName they don't own, gets nothing
-  // rather than a global dump of every user's pull requests.
-  if (!userId) return [];
+export class PRService {
+  private readonly database: PRDatabase;
+  private readonly fetchImpl: FetchFn;
+  private readonly fetchAIServiceImpl: FetchAIServiceFn;
+  private readonly getInstallationTokenForRepoImpl: GetInstallationTokenForRepoFn;
+  private readonly syncPullRequestsForRepoImpl: SyncPullRequestsForRepoFn;
+  private readonly syncAllConnectedPullRequestsImpl: SyncAllConnectedPullRequestsFn;
+  private readonly getIngestedRepoNamesImpl: GetIngestedRepoNamesFn;
+  private readonly isRepoIngestedImpl: IsRepoIngestedFn;
+  private readonly getProjectForUserImpl: GetProjectForUserFn;
+  private readonly githubTokenOverride?: string;
 
-  const ownedRepos = await db
-    .select()
-    .from(connectedRepositories)
-    .where(eq(connectedRepositories.userId, userId));
-  const ownedFullNames = new Set(ownedRepos.map((r) => r.fullName));
-  const ownedShortNames = new Map(ownedRepos.map((r) => [r.name, r.fullName]));
-
-  let targetFullName = repoFullName?.trim();
-
-  if (targetFullName && !ownedFullNames.has(targetFullName)) {
-    // Allow callers to pass a bare repo name instead of "owner/repo".
-    const resolved = ownedShortNames.get(targetFullName);
-    targetFullName = resolved;
+  constructor(deps: PRServiceDeps = {}) {
+    this.database = deps.db ?? db;
+    this.fetchImpl = deps.fetch ?? fetch;
+    this.fetchAIServiceImpl = deps.fetchAIService ?? fetchAIService;
+    this.getInstallationTokenForRepoImpl =
+      deps.getInstallationTokenForRepo ?? getInstallationTokenForRepo;
+    this.syncPullRequestsForRepoImpl =
+      deps.syncPullRequestsForRepo ?? syncPullRequestsForRepo;
+    this.syncAllConnectedPullRequestsImpl =
+      deps.syncAllConnectedPullRequests ?? syncAllConnectedPullRequests;
+    this.getIngestedRepoNamesImpl =
+      deps.getIngestedRepoNames ?? getIngestedRepoNames;
+    this.isRepoIngestedImpl = deps.isRepoIngested ?? isRepoIngested;
+    this.getProjectForUserImpl = deps.getProjectForUser ?? getProjectForUser;
+    this.githubTokenOverride = deps.githubToken;
   }
 
-  if (repoFullName && !targetFullName) {
-    // Caller asked for a specific repo they don't own — deny, don't leak.
-    return [];
-  }
-
-  // Fetch only ingested repository names from Knowledge Base
-  const ingestedNames = await getIngestedRepoNames();
-
-  // If a specific repository was requested:
-  if (targetFullName) {
-    // Only sync and return PRs if this repository is ingested
-    if (!isRepoIngested(targetFullName, ingestedNames)) {
-      return [];
+  private resolveConfiguredGitHubToken(): string {
+    if (this.githubTokenOverride !== undefined) {
+      return this.githubTokenOverride.trim();
     }
-
-    try {
-      await syncPullRequestsForRepo(targetFullName);
-    } catch (err) {
-      console.warn("Notice: background PR sync from GitHub encountered an issue:", err);
-    }
-
-    const prs = await db
-      .select()
-      .from(pullRequests)
-      .where(eq(pullRequests.repoFullName, targetFullName))
-      .orderBy(desc(pullRequests.createdAt));
-    return enrichPRsWithReviewData(prs);
+    return (
+      process.env.GITHUB_TOKEN ||
+      process.env.GITHUB_PAT ||
+      env.GITHUB_TOKEN ||
+      ""
+    ).trim();
   }
 
-  // Listing all PRs for the user: filter owned repositories strictly to ingested ones
-  const ingestedOwnedRepos = ownedRepos.filter(
-    (r) => isRepoIngested(r.fullName, ingestedNames) || isRepoIngested(r.name, ingestedNames),
-  );
-
-  if (ingestedOwnedRepos.length === 0) return [];
-
-  // Sync latest PRs from GitHub in real-time for only ingested repos
-  try {
-    await syncAllConnectedPullRequests(userId);
-  } catch (err) {
-    console.warn("Notice: background PR sync from GitHub encountered an issue:", err);
-  }
-
-  const ingestedFullNames = Array.from(new Set(ingestedOwnedRepos.map((r) => r.fullName)));
-
-  const prs = await db
-    .select()
-    .from(pullRequests)
-    .where(inArray(pullRequests.repoFullName, ingestedFullNames))
-    .orderBy(desc(pullRequests.createdAt));
-  return enrichPRsWithReviewData(prs);
-}
-
-/**
- * Lists PRs strictly scoped to repositories attached to a specific project.
- */
-export async function listPullRequestsForProject(
-  user: User,
-  projectIdOrSlug: string,
-  repoFullName?: string
-): Promise<any[]> {
-  const projectDetails = await getProjectForUser(user, projectIdOrSlug);
-  if (!projectDetails) return [];
-
-  const { project } = projectDetails;
-
-  const connected = await db
-    .select()
-    .from(connectedRepositories)
-    .where(
-      and(
-        eq(connectedRepositories.projectId, project.id),
-        eq(connectedRepositories.isActive, true)
-      )
-    );
-
-  if (connected.length === 0) return [];
-
-  const projectRepoFullNames = new Set(connected.map((r) => r.fullName));
-  const projectShortNames = new Map(connected.map((r) => [r.name, r.fullName]));
-
-  let targetFullName = repoFullName?.trim();
-  if (targetFullName && !projectRepoFullNames.has(targetFullName)) {
-    const resolved = projectShortNames.get(targetFullName);
-    targetFullName = resolved;
-  }
-
-  if (repoFullName && !targetFullName) {
-    // Requested repo not attached to this project
-    return [];
-  }
-
-  const ingestedNames = await getIngestedRepoNames();
-
-  if (targetFullName) {
-    if (!isRepoIngested(targetFullName, ingestedNames)) {
-      return [];
-    }
-
-    try {
-      await syncPullRequestsForRepo(targetFullName);
-    } catch (err) {
-      console.warn("Notice: background PR sync from GitHub encountered an issue:", err);
-    }
-
-    const prs = await db
-      .select()
-      .from(pullRequests)
-      .where(eq(pullRequests.repoFullName, targetFullName))
-      .orderBy(desc(pullRequests.createdAt));
-    return enrichPRsWithReviewData(prs);
-  }
-
-  // All PRs for this project: strictly filter connected repos to ingested ones
-  const ingestedProjectRepos = connected.filter(
-    (r) => isRepoIngested(r.fullName, ingestedNames) || isRepoIngested(r.name, ingestedNames)
-  );
-
-  if (ingestedProjectRepos.length === 0) return [];
-
-  // Sync PRs for each ingested project repo in background
-  for (const repo of ingestedProjectRepos) {
-    try {
-      await syncPullRequestsForRepo(repo.fullName);
-    } catch (err) {
-      console.warn(`PR sync error for ${repo.fullName}:`, err);
-    }
-  }
-
-  const ingestedFullNames = Array.from(new Set(ingestedProjectRepos.map((r) => r.fullName)));
-
-  const prs = await db
-    .select()
-    .from(pullRequests)
-    .where(inArray(pullRequests.repoFullName, ingestedFullNames))
-    .orderBy(desc(pullRequests.createdAt));
-  return enrichPRsWithReviewData(prs);
-}
-
-export async function syncPullRequests(repoFullName?: string, userId?: string) {
-  const ingestedNames = await getIngestedRepoNames();
-
-  if (repoFullName) {
-    if (isRepoIngested(repoFullName, ingestedNames)) {
-      await syncPullRequestsForRepo(repoFullName);
-    }
-  } else {
-    await syncAllConnectedPullRequests(userId);
-  }
-  return listPullRequests(repoFullName, userId);
-}
-
-async function enrichPRsWithReviewData(prs: PullRequest[]) {
-  const result = [];
-  for (const pr of prs) {
-    const [review] = await db
+  private async enrichSinglePR(pr: PullRequest): Promise<EnrichedPullRequest> {
+    const [review] = await this.database
       .select()
       .from(prReviews)
       .where(eq(prReviews.pullRequestId, pr.id))
@@ -204,584 +105,976 @@ async function enrichPRsWithReviewData(prs: PullRequest[]) {
 
     let issues: PRIssue[] = [];
     if (review) {
-      issues = await db
+      issues = await this.database
         .select()
         .from(prIssues)
         .where(eq(prIssues.reviewId, review.id));
     }
 
-    result.push({
+    return {
       ...pr,
-      review: review || null,
+      review: review ?? null,
       issues,
-    });
+    };
   }
-  return result;
-}
 
-/**
- * Verifies the given user actually owns (has connected) the repository a
- * PR belongs to — used to gate read/review/fix access to a specific PR so
- * a guessed or leaked PR id can't be used to read or act on someone else's
- * pull request.
- */
-export async function userOwnsRepo(userId: string, repoFullName: string): Promise<boolean> {
-  const rows = await db
-    .select()
-    .from(connectedRepositories)
-    .where(eq(connectedRepositories.userId, userId));
-  return rows.some((r) => r.fullName.toLowerCase() === repoFullName.toLowerCase());
-}
+  private async enrichPRsWithReviewData(
+    prs: PullRequest[],
+  ): Promise<EnrichedPullRequest[]> {
+    const result: EnrichedPullRequest[] = [];
+    for (const pr of prs) {
+      result.push(await this.enrichSinglePR(pr));
+    }
+    return result;
+  }
 
-export async function getPullRequestDetails(prId: string) {
-  const [pr] = await db
-    .select()
-    .from(pullRequests)
-    .where(eq(pullRequests.id, prId))
-    .limit(1);
+  async listPullRequests(
+    repoFullName?: string,
+    userId?: string,
+  ): Promise<EnrichedPullRequest[]> {
+    if (!userId) return [];
 
-  if (!pr) return null;
-
-  const [review] = await db
-    .select()
-    .from(prReviews)
-    .where(eq(prReviews.pullRequestId, pr.id))
-    .limit(1);
-
-  let issues: PRIssue[] = [];
-  if (review) {
-    issues = await db
+    const ownedRepos = await this.database
       .select()
-      .from(prIssues)
-      .where(eq(prIssues.reviewId, review.id));
+      .from(connectedRepositories)
+      .where(eq(connectedRepositories.userId, userId));
+    const ownedFullNames = new Set(ownedRepos.map((r) => r.fullName));
+    const ownedShortNames = new Map(ownedRepos.map((r) => [r.name, r.fullName]));
+
+    let targetFullName = repoFullName?.trim();
+    if (targetFullName && !ownedFullNames.has(targetFullName)) {
+      targetFullName = ownedShortNames.get(targetFullName);
+    }
+
+    if (repoFullName && !targetFullName) {
+      return [];
+    }
+
+    const ingestedNames = await this.getIngestedRepoNamesImpl();
+
+    if (targetFullName) {
+      if (!this.isRepoIngestedImpl(targetFullName, ingestedNames)) {
+        return [];
+      }
+
+      try {
+        await this.syncPullRequestsForRepoImpl(targetFullName);
+      } catch (err) {
+        logger.warn("Background PR sync from GitHub encountered an issue", {
+          repoFullName: targetFullName,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+
+      const prs = await this.database
+        .select()
+        .from(pullRequests)
+        .where(eq(pullRequests.repoFullName, targetFullName))
+        .orderBy(desc(pullRequests.createdAt));
+      return this.enrichPRsWithReviewData(prs);
+    }
+
+    const ingestedOwnedRepos = ownedRepos.filter(
+      (r) =>
+        this.isRepoIngestedImpl(r.fullName, ingestedNames) ||
+        this.isRepoIngestedImpl(r.name, ingestedNames),
+    );
+
+    if (ingestedOwnedRepos.length === 0) return [];
+
+    try {
+      await this.syncAllConnectedPullRequestsImpl(userId);
+    } catch (err) {
+      logger.warn("Background PR sync from GitHub encountered an issue", {
+        userId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    const ingestedFullNames = Array.from(
+      new Set(ingestedOwnedRepos.map((r) => r.fullName)),
+    );
+
+    const prs = await this.database
+      .select()
+      .from(pullRequests)
+      .where(inArray(pullRequests.repoFullName, ingestedFullNames))
+      .orderBy(desc(pullRequests.createdAt));
+    return this.enrichPRsWithReviewData(prs);
   }
 
-  return {
-    ...pr,
-    review: review || null,
-    issues,
-  };
-}
+  /**
+   * Lists PRs strictly scoped to repositories attached to a specific project.
+   */
+  async listPullRequestsForProject(
+    user: User,
+    projectIdOrSlug: string,
+    repoFullName?: string,
+  ): Promise<EnrichedPullRequest[]> {
+    const projectDetails = await this.getProjectForUserImpl(
+      user,
+      projectIdOrSlug,
+    );
+    if (!projectDetails) return [];
 
-/**
- * Fetches PR diff text using authenticated GitHub App installation access.
- * Handles private repositories seamlessly and falls back to public diff URL if necessary.
- */
-export async function fetchAuthenticatedPRDiff(
-  repoFullName: string,
-  prNumber: number
-): Promise<string> {
-  const [owner, repo] = repoFullName.split("/");
-  if (owner && repo) {
-    try {
-      const token = await getInstallationTokenForRepo(owner, repo);
-      const headers: Record<string, string> = {
-        "User-Agent": "Gitami-API",
-        Accept: "application/vnd.github.v3.diff",
-      };
-      if (token) {
-        headers["Authorization"] = `Bearer ${token}`;
+    const { project } = projectDetails;
+
+    const connected = await this.database
+      .select()
+      .from(connectedRepositories)
+      .where(
+        and(
+          eq(connectedRepositories.projectId, project.id),
+          eq(connectedRepositories.isActive, true),
+        ),
+      );
+
+    if (connected.length === 0) return [];
+
+    const projectRepoFullNames = new Set(connected.map((r) => r.fullName));
+    const projectShortNames = new Map(connected.map((r) => [r.name, r.fullName]));
+
+    let targetFullName = repoFullName?.trim();
+    if (targetFullName && !projectRepoFullNames.has(targetFullName)) {
+      targetFullName = projectShortNames.get(targetFullName);
+    }
+
+    if (repoFullName && !targetFullName) {
+      return [];
+    }
+
+    const ingestedNames = await this.getIngestedRepoNamesImpl();
+
+    if (targetFullName) {
+      if (!this.isRepoIngestedImpl(targetFullName, ingestedNames)) {
+        return [];
       }
-      const diffRes = await fetch(
-        `https://api.github.com/repos/${repoFullName}/pulls/${prNumber}`,
-        { headers }
+
+      try {
+        await this.syncPullRequestsForRepoImpl(targetFullName);
+      } catch (err) {
+        logger.warn("Background PR sync from GitHub encountered an issue", {
+          repoFullName: targetFullName,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+
+      const prs = await this.database
+        .select()
+        .from(pullRequests)
+        .where(eq(pullRequests.repoFullName, targetFullName))
+        .orderBy(desc(pullRequests.createdAt));
+      return this.enrichPRsWithReviewData(prs);
+    }
+
+    const ingestedProjectRepos = connected.filter(
+      (r) =>
+        this.isRepoIngestedImpl(r.fullName, ingestedNames) ||
+        this.isRepoIngestedImpl(r.name, ingestedNames),
+    );
+
+    if (ingestedProjectRepos.length === 0) return [];
+
+    for (const repo of ingestedProjectRepos) {
+      try {
+        await this.syncPullRequestsForRepoImpl(repo.fullName);
+      } catch (err) {
+        logger.warn(`PR sync error for ${repo.fullName}`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    const ingestedFullNames = Array.from(
+      new Set(ingestedProjectRepos.map((r) => r.fullName)),
+    );
+
+    const prs = await this.database
+      .select()
+      .from(pullRequests)
+      .where(inArray(pullRequests.repoFullName, ingestedFullNames))
+      .orderBy(desc(pullRequests.createdAt));
+    return this.enrichPRsWithReviewData(prs);
+  }
+
+  async syncPullRequests(
+    repoFullName?: string,
+    userId?: string,
+  ): Promise<EnrichedPullRequest[]> {
+    const ingestedNames = await this.getIngestedRepoNamesImpl();
+
+    if (repoFullName) {
+      if (userId && !(await this.userOwnsRepo(userId, repoFullName))) {
+        throw new ForbiddenError("Access denied to this repository");
+      }
+      if (this.isRepoIngestedImpl(repoFullName, ingestedNames)) {
+        await this.syncPullRequestsForRepoImpl(repoFullName);
+      }
+    } else {
+      await this.syncAllConnectedPullRequestsImpl(userId);
+    }
+    return this.listPullRequests(repoFullName, userId);
+  }
+
+  /**
+   * Verifies the given user actually owns (has connected) the repository a
+   * PR belongs to.
+   */
+  async userOwnsRepo(userId: string, repoFullName: string): Promise<boolean> {
+    const rows = await this.database
+      .select()
+      .from(connectedRepositories)
+      .where(eq(connectedRepositories.userId, userId));
+    return rows.some(
+      (r) => r.fullName.toLowerCase() === repoFullName.toLowerCase(),
+    );
+  }
+
+  async getPullRequestDetails(
+    prId: string,
+  ): Promise<EnrichedPullRequest | null> {
+    const [pr] = await this.database
+      .select()
+      .from(pullRequests)
+      .where(eq(pullRequests.id, prId))
+      .limit(1);
+
+    if (!pr) return null;
+
+    return this.enrichSinglePR(pr);
+  }
+
+  async getPullRequestForUser(
+    userId: string,
+    prId: string,
+  ): Promise<EnrichedPullRequest> {
+    const pr = await this.getPullRequestDetails(prId);
+    if (!pr || !(await this.userOwnsRepo(userId, pr.repoFullName))) {
+      throw new NotFoundError("PR not found");
+    }
+    return pr;
+  }
+
+  /**
+   * Fetches PR diff text using authenticated GitHub App installation access.
+   * Handles private repositories and falls back to public diff URL if necessary.
+   */
+  async fetchAuthenticatedPRDiff(
+    repoFullName: string,
+    prNumber: number,
+  ): Promise<string> {
+    const [owner, repo] = repoFullName.split("/");
+    if (owner && repo) {
+      try {
+        const token = await this.getInstallationTokenForRepoImpl(owner, repo);
+        const headers: Record<string, string> = {
+          "User-Agent": "Gitami-API",
+          Accept: "application/vnd.github.v3.diff",
+        };
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+        const diffRes = await this.fetchImpl(
+          `https://api.github.com/repos/${repoFullName}/pulls/${prNumber}`,
+          { headers },
+        );
+        if (diffRes.ok) {
+          return await diffRes.text();
+        }
+      } catch (err) {
+        logger.warn(
+          `Authenticated diff fetch failed for ${repoFullName}#${prNumber}`,
+          { error: err instanceof Error ? err.message : String(err) },
+        );
+      }
+    }
+
+    try {
+      const diffRes = await this.fetchImpl(
+        `https://github.com/${repoFullName}/pull/${prNumber}.diff`,
+        { headers: { "User-Agent": "Gitami-API" } },
       );
       if (diffRes.ok) {
         return await diffRes.text();
       }
     } catch (err) {
-      console.warn(`Authenticated diff fetch failed for ${repoFullName}#${prNumber}:`, err);
+      logger.warn(
+        `Public fallback diff fetch failed for ${repoFullName}#${prNumber}`,
+        { error: err instanceof Error ? err.message : String(err) },
+      );
     }
+
+    return "";
   }
 
-  // Fallback to public diff if token not available or public repo
-  try {
-    const diffRes = await fetch(`https://github.com/${repoFullName}/pull/${prNumber}.diff`, {
-      headers: { "User-Agent": "Gitami-API" },
-    });
-    if (diffRes.ok) {
-      return await diffRes.text();
+  async evaluatePRForUser(
+    userId: string,
+    prId: string,
+  ): Promise<EvaluatePRResult> {
+    await this.getPullRequestForUser(userId, prId);
+    return this.evaluatePRWithAIService(prId);
+  }
+
+  async evaluatePRWithAIService(prId: string): Promise<EvaluatePRResult> {
+    const pr = await this.getPullRequestDetails(prId);
+    if (!pr) {
+      throw new NotFoundError("PR not found");
     }
-  } catch (e) {
-    console.warn(`Public fallback diff fetch failed for ${repoFullName}#${prNumber}:`, e);
-  }
 
-  return "";
-}
+    const ingestedNames = await this.getIngestedRepoNamesImpl();
+    if (!this.isRepoIngestedImpl(pr.repoFullName, ingestedNames)) {
+      throw new BadRequestError(
+        `Repository "${pr.repoFullName}" has not been ingested into the Knowledge Base yet. Please ingest the repository from the Dashboard first.`,
+      );
+    }
 
-export async function evaluatePRWithAIService(prId: string) {
-  const pr = await getPullRequestDetails(prId);
-  if (!pr) throw new Error("PR not found");
+    if (
+      pr.headBranch.startsWith("ai-fix/") ||
+      pr.title.toLowerCase().startsWith("[ai fix]")
+    ) {
+      await this.database
+        .update(pullRequests)
+        .set({ status: "skipped_ai_fix" })
+        .where(eq(pullRequests.id, prId));
 
-  // Ingestion Check: Verify that the repository is indexed in Knowledge Base before running review
-  const ingestedNames = await getIngestedRepoNames();
-  if (!isRepoIngested(pr.repoFullName, ingestedNames)) {
-    throw new Error(
-      `Repository "${pr.repoFullName}" has not been ingested into the Knowledge Base yet. Please ingest the repository from the Dashboard first.`,
-    );
-  }
-
-  // AI Fix PR Guardrail: Check if PR is generated by AI agent
-  if (pr.headBranch.startsWith("ai-fix/") || pr.title.toLowerCase().startsWith("[ai fix]")) {
-    await db
-      .update(pullRequests)
-      .set({ status: "skipped_ai_fix" })
-      .where(eq(pullRequests.id, prId));
-
-    return {
-      status: "skipped_ai_fix",
-      reason: "PR was generated by AI Agent fix workflow (ai-fix/* branch). Review skipped to prevent feedback loops.",
-    };
-  }
-
-  // Fetch GitHub patch diff via authenticated Octokit/REST API
-  const diffText = await fetchAuthenticatedPRDiff(pr.repoFullName, pr.prNumber);
-
-  // Look up repo's root directory scope if configured
-  const [repoRow] = await db
-    .select({ rootDirectory: connectedRepositories.rootDirectory })
-    .from(connectedRepositories)
-    .where(eq(connectedRepositories.fullName, pr.repoFullName))
-    .limit(1);
-
-  const rootDirectory = repoRow?.rootDirectory?.trim() || undefined;
-
-  // Call AI Service PR review endpoint
-  const response = await fetchAIService("/api/pr/review", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      repo_id: pr.repoFullName,
-      pr_number: pr.prNumber,
-      base_branch: pr.baseBranch,
-      head_branch: pr.headBranch,
-      title: pr.title,
-      body: pr.body || "",
-      diff_text: diffText,
-      root_directory: rootDirectory,
-    }),
-  });
-
-  if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`AI Service review failed: ${errText}`);
-  }
-
-  const data = (await response.json()) as any;
-
-  // Save/update review
-  const existingReview = pr.review;
-  let reviewId: string;
-
-  if (existingReview) {
-    reviewId = existingReview.id;
-    await db
-      .update(prReviews)
-      .set({
-        verdict: data.verdict || "SUGGEST",
-        riskScore: data.risk_score || 0.0,
-        summary: data.summary || "Agentic PR review completed.",
-        agentRationale: data.agent_rationale || "",
-        rawReviewJson: data,
-      })
-      .where(eq(prReviews.id, reviewId));
-
-    // Delete previous issues for this review before inserting fresh ones
-    await db.delete(prIssues).where(eq(prIssues.reviewId, reviewId));
-  } else {
-    const [newReview] = await db
-      .insert(prReviews)
-      .values({
-        pullRequestId: pr.id,
-        verdict: data.verdict || "SUGGEST",
-        riskScore: data.risk_score || 0.0,
-        summary: data.summary || "Agentic PR review completed.",
-        agentRationale: data.agent_rationale || "",
-        rawReviewJson: data,
-      })
-      .returning();
-    reviewId = newReview!.id;
-  }
-
-  // Insert structured checklist issues
-  const issuesList = data.issues || [];
-  for (const item of issuesList) {
-    await db.insert(prIssues).values({
-      reviewId,
-      title: item.title || item.description || "PR Code Improvement",
-      description: item.description || item.title || "",
-      category: item.category || "bug",
-      severity: item.severity || "warning",
-      filePath: item.file_path || "codebase",
-      line: item.line || 1,
-      suggestedFix: item.suggested_fix || item.fix_patch || "",
-      isFixed: false,
-    });
-  }
-
-  // Update PR status
-  await db
-    .update(pullRequests)
-    .set({ status: "reviewed" })
-    .where(eq(pullRequests.id, pr.id));
-
-  return getPullRequestDetails(pr.id);
-}
-
-export async function fixSelectedPRIssues(prId: string, issueIds: string[]) {
-  const pr = await getPullRequestDetails(prId);
-  if (!pr) throw new Error("PR not found");
-
-  if (!issueIds || issueIds.length === 0) {
-    throw new Error("No issues selected for AI fixing");
-  }
-
-  // Fetch selected issues
-  const selectedIssues = await db
-    .select()
-    .from(prIssues)
-    .where(inArray(prIssues.id, issueIds));
-
-  if (selectedIssues.length === 0) {
-    throw new Error("Selected issues not found");
-  }
-
-  // Fetch GitHub file contents for each affected file so the AI fixer has the real source
-  const githubToken = (process.env.GITHUB_TOKEN || process.env.GITHUB_PAT || env.GITHUB_TOKEN || "").trim();
-  const uniqueFilePaths = [...new Set(selectedIssues.map((i) => i.filePath))];
-  const existingFileContents: Record<string, string> = {};
-
-  for (const filePath of uniqueFilePaths) {
-    try {
-      const headers: Record<string, string> = {
-        Accept: "application/vnd.github.v3.raw",
-        "User-Agent": "Gitami-AI-Agent",
+      return {
+        status: "skipped_ai_fix",
+        reason:
+          "PR was generated by AI Agent fix workflow (ai-fix/* branch). Review skipped to prevent feedback loops.",
       };
-      if (githubToken) {
-        headers.Authorization = `Bearer ${githubToken}`;
-      }
-      const fileUrl = `https://api.github.com/repos/${pr.repoFullName}/contents/${filePath}?ref=${pr.headBranch}`;
-      const fileResp = await fetch(fileUrl, { headers });
-      if (fileResp.ok) {
-        existingFileContents[filePath] = await fileResp.text();
-      }
-    } catch (e) {
-      console.warn(`⚠️ Could not fetch ${filePath} from GitHub:`, e);
     }
-  }
 
-  // Fetch PR diff for context using authenticated GitHub API
-  const diffText = await fetchAuthenticatedPRDiff(pr.repoFullName, pr.prNumber);
-
-  // Request AI Service to generate SURGICAL patch fixes for selected issues
-  const aiResponse = await fetchAIService("/api/pr/fix", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      repo_id: pr.repoFullName,
-      pr_number: pr.prNumber,
-      base_branch: pr.headBranch,
-      diff_text: diffText.slice(0, 5000),
-      existing_file_contents: existingFileContents,
-      issues: selectedIssues.map((i) => ({
-        id: i.id,
-        title: i.title,
-        description: i.description,
-        file_path: i.filePath,
-        line: i.line,
-        category: i.category,
-        suggested_fix: i.suggestedFix,
-      })),
-    }),
-  });
-
-  if (!aiResponse.ok) {
-    const errText = await aiResponse.text();
-    throw new Error(`AI Service fix patch generation failed: ${errText}`);
-  }
-
-  const fixResult = (await aiResponse.json()) as any;
-  const fileFixes: Array<{ file_path: string; content: string }> = fixResult.file_fixes || [];
-
-  if (fileFixes.length === 0) {
-    throw new Error("AI Agent did not return any modified file contents");
-  }
-
-  const [owner, repoName] = (pr.repoFullName || "").split("/");
-  if (!owner || !repoName) {
-    throw new Error(`Invalid repository name: ${pr.repoFullName}`);
-  }
-  const newBranchName = `ai-fix/pr-${pr.prNumber}-${Date.now()}`;
-  let fixPrUrl = "";
-
-  // 1. Resolve token: User PAT / OAuth token -> Fallback: GitHub App Installation Token
-  let token = (process.env.GITHUB_TOKEN || process.env.GITHUB_PAT || env.GITHUB_TOKEN || "").trim();
-
-  if (!token) {
-    const appToken = await getInstallationTokenForRepo(owner, repoName);
-    if (appToken) {
-      token = appToken;
-    }
-  }
-
-  if (!token) {
-    throw new Error(
-      `GitHub Authentication Error: No GITHUB_TOKEN or GitHub App installation found for '${pr.repoFullName}'. Please configure your GitHub OAuth token or install the GitHub App.`,
+    const diffText = await this.fetchAuthenticatedPRDiff(
+      pr.repoFullName,
+      pr.prNumber,
     );
+
+    const [repoRow] = await this.database
+      .select({ rootDirectory: connectedRepositories.rootDirectory })
+      .from(connectedRepositories)
+      .where(eq(connectedRepositories.fullName, pr.repoFullName))
+      .limit(1);
+
+    const rootDirectory = repoRow?.rootDirectory?.trim() || undefined;
+
+    const response = await this.fetchAIServiceImpl("/api/pr/review", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        repo_id: pr.repoFullName,
+        pr_number: pr.prNumber,
+        base_branch: pr.baseBranch,
+        head_branch: pr.headBranch,
+        title: pr.title,
+        body: pr.body || "",
+        diff_text: diffText,
+        root_directory: rootDirectory,
+      }),
+    });
+
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new ExternalServiceError(`AI Service review failed: ${errText}`);
+    }
+
+    const data = (await response.json()) as AIReviewResponsePayload;
+
+    const existingReview = pr.review;
+    let reviewId: string;
+
+    if (existingReview) {
+      reviewId = existingReview.id;
+      await this.database
+        .update(prReviews)
+        .set({
+          verdict: data.verdict || "SUGGEST",
+          riskScore: data.risk_score || 0.0,
+          summary: data.summary || "Agentic PR review completed.",
+          agentRationale: data.agent_rationale || "",
+          rawReviewJson: data,
+        })
+        .where(eq(prReviews.id, reviewId));
+
+      await this.database
+        .delete(prIssues)
+        .where(eq(prIssues.reviewId, reviewId));
+    } else {
+      const [newReview] = await this.database
+        .insert(prReviews)
+        .values({
+          pullRequestId: pr.id,
+          verdict: data.verdict || "SUGGEST",
+          riskScore: data.risk_score || 0.0,
+          summary: data.summary || "Agentic PR review completed.",
+          agentRationale: data.agent_rationale || "",
+          rawReviewJson: data,
+        })
+        .returning();
+      if (!newReview) {
+        throw new AppError("Failed to persist PR review");
+      }
+      reviewId = newReview.id;
+    }
+
+    const issuesList = data.issues || [];
+    for (const item of issuesList) {
+      await this.database.insert(prIssues).values({
+        reviewId,
+        title: item.title || item.description || "PR Code Improvement",
+        description: item.description || item.title || "",
+        category: item.category || "bug",
+        severity: item.severity || "warning",
+        filePath: item.file_path || "codebase",
+        line: item.line || 1,
+        suggestedFix: item.suggested_fix || item.fix_patch || "",
+        isFixed: false,
+      });
+    }
+
+    await this.database
+      .update(pullRequests)
+      .set({ status: "reviewed" })
+      .where(eq(pullRequests.id, pr.id));
+
+    const updated = await this.getPullRequestDetails(pr.id);
+    if (!updated) {
+      throw new NotFoundError("PR not found after review");
+    }
+    return updated;
   }
 
-  // 2. Standard GitHub REST API execution via fetch
-  const headers = {
-    Authorization: `Bearer ${token}`,
-    Accept: "application/vnd.github+json",
-    "User-Agent": "Gitami-AI-Fix-Agent",
-    "Content-Type": "application/json",
-  };
+  async fixSelectedPRIssuesForUser(
+    userId: string,
+    prId: string,
+    issueIds: string[],
+  ): Promise<FixPRIssuesResult> {
+    await this.getPullRequestForUser(userId, prId);
+    return this.fixSelectedPRIssues(prId, issueIds);
+  }
 
-  try {
-    // 1. Get base branch SHA
-    const refRes = await fetch(
-      `https://api.github.com/repos/${pr.repoFullName}/git/ref/heads/${pr.headBranch}`,
-      { headers },
-    );
-    if (!refRes.ok) {
-      const refErr = await refRes.text();
-      if (refRes.status === 403 || refRes.status === 404) {
-        throw new Error(
-          `GitHub Permission Denied: Token lacks read/write permissions for '${pr.repoFullName}'.`,
-        );
-      }
-      throw new Error(`Failed to fetch ref for branch '${pr.headBranch}': ${refErr}`);
-    }
-    const refData = (await refRes.json()) as any;
-    const baseSha = refData.object.sha;
-
-    // 2. Create new branch
-    const createBranchRes = await fetch(
-      `https://api.github.com/repos/${pr.repoFullName}/git/refs`,
-      {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          ref: `refs/heads/${newBranchName}`,
-          sha: baseSha,
-        }),
-      },
-    );
-    if (!createBranchRes.ok) {
-      const branchErr = await createBranchRes.text();
-      if (createBranchRes.status === 403 || createBranchRes.status === 404) {
-        throw new Error(
-          `GitHub Write Permission Denied: Token does not have permission to push branches to '${pr.repoFullName}'.`,
-        );
-      }
-      throw new Error(`Failed to create branch '${newBranchName}': ${branchErr}`);
+  async fixSelectedPRIssues(
+    prId: string,
+    issueIds: string[],
+  ): Promise<FixPRIssuesResult> {
+    const pr = await this.getPullRequestDetails(prId);
+    if (!pr) {
+      throw new NotFoundError("PR not found");
     }
 
-    // 3. Commit modified files to new branch
-    for (const fileFix of fileFixes) {
-      let currentSha: string | undefined = undefined;
+    if (!issueIds || issueIds.length === 0) {
+      throw new BadRequestError("No issues selected for AI fixing");
+    }
+
+    if (!pr.review) {
+      throw new NotFoundError("Selected issues not found");
+    }
+
+    const selectedIssues = await this.database
+      .select()
+      .from(prIssues)
+      .where(
+        and(
+          eq(prIssues.reviewId, pr.review.id),
+          inArray(prIssues.id, issueIds),
+        ),
+      );
+
+    if (selectedIssues.length === 0) {
+      throw new NotFoundError("Selected issues not found");
+    }
+
+    const githubToken = this.resolveConfiguredGitHubToken();
+    const uniqueFilePaths = [...new Set(selectedIssues.map((i) => i.filePath))];
+    const existingFileContents: Record<string, string> = {};
+
+    for (const filePath of uniqueFilePaths) {
       try {
-        const fileRes = await fetch(
-          `https://api.github.com/repos/${pr.repoFullName}/contents/${fileFix.file_path}?ref=${newBranchName}`,
-          { headers },
-        );
-        if (fileRes.ok) {
-          const fileData = (await fileRes.json()) as any;
-          currentSha = fileData.sha;
+        const headers: Record<string, string> = {
+          Accept: "application/vnd.github.v3.raw",
+          "User-Agent": "Gitami-AI-Agent",
+        };
+        if (githubToken) {
+          headers.Authorization = `Bearer ${githubToken}`;
         }
-      } catch {
-        // File might be new
+        const fileUrl = `https://api.github.com/repos/${pr.repoFullName}/contents/${filePath}?ref=${pr.headBranch}`;
+        const fileResp = await this.fetchImpl(fileUrl, { headers });
+        if (fileResp.ok) {
+          existingFileContents[filePath] = await fileResp.text();
+        }
+      } catch (err) {
+        logger.warn(`Could not fetch ${filePath} from GitHub`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
+    }
 
-      const putRes = await fetch(
-        `https://api.github.com/repos/${pr.repoFullName}/contents/${fileFix.file_path}`,
+    const diffText = await this.fetchAuthenticatedPRDiff(
+      pr.repoFullName,
+      pr.prNumber,
+    );
+
+    const aiResponse = await this.fetchAIServiceImpl("/api/pr/fix", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        repo_id: pr.repoFullName,
+        pr_number: pr.prNumber,
+        base_branch: pr.headBranch,
+        diff_text: diffText.slice(0, 5000),
+        existing_file_contents: existingFileContents,
+        issues: selectedIssues.map((i) => ({
+          id: i.id,
+          title: i.title,
+          description: i.description,
+          file_path: i.filePath,
+          line: i.line,
+          category: i.category,
+          suggested_fix: i.suggestedFix,
+        })),
+      }),
+    });
+
+    if (!aiResponse.ok) {
+      const errText = await aiResponse.text();
+      throw new ExternalServiceError(
+        `AI Service fix patch generation failed: ${errText}`,
+      );
+    }
+
+    const fixResult = (await aiResponse.json()) as AIFixResponsePayload;
+    const fileFixes = fixResult.file_fixes || [];
+
+    if (fileFixes.length === 0) {
+      throw new BadRequestError(
+        "AI Agent did not return any modified file contents",
+      );
+    }
+
+    const [owner, repoName] = (pr.repoFullName || "").split("/");
+    if (!owner || !repoName) {
+      throw new BadRequestError(`Invalid repository name: ${pr.repoFullName}`);
+    }
+    const newBranchName = `ai-fix/pr-${pr.prNumber}-${Date.now()}`;
+    let fixPrUrl = "";
+
+    let token = githubToken;
+    if (!token) {
+      const appToken = await this.getInstallationTokenForRepoImpl(
+        owner,
+        repoName,
+      );
+      if (appToken) {
+        token = appToken;
+      }
+    }
+
+    if (!token) {
+      throw new ForbiddenError(
+        `GitHub Authentication Error: No GITHUB_TOKEN or GitHub App installation found for '${pr.repoFullName}'. Please configure your GitHub OAuth token or install the GitHub App.`,
+      );
+    }
+
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github+json",
+      "User-Agent": "Gitami-AI-Fix-Agent",
+      "Content-Type": "application/json",
+    };
+
+    try {
+      const refRes = await this.fetchImpl(
+        `https://api.github.com/repos/${pr.repoFullName}/git/ref/heads/${pr.headBranch}`,
+        { headers },
+      );
+      if (!refRes.ok) {
+        const refErr = await refRes.text();
+        if (
+          refRes.status === StatusCodes.FORBIDDEN ||
+          refRes.status === StatusCodes.NOT_FOUND
+        ) {
+          throw new ForbiddenError(
+            `GitHub Permission Denied: Token lacks read/write permissions for '${pr.repoFullName}'.`,
+          );
+        }
+        throw new ExternalServiceError(
+          `Failed to fetch ref for branch '${pr.headBranch}': ${refErr}`,
+        );
+      }
+      const refData = (await refRes.json()) as GitHubRefResponse;
+      const baseSha = refData.object.sha;
+
+      const createBranchRes = await this.fetchImpl(
+        `https://api.github.com/repos/${pr.repoFullName}/git/refs`,
         {
-          method: "PUT",
+          method: "POST",
           headers,
           body: JSON.stringify({
-            message: `fix(ai): resolve automated PR issue in ${fileFix.file_path}`,
-            content: Buffer.from(fileFix.content).toString("base64"),
-            branch: newBranchName,
-            sha: currentSha,
+            ref: `refs/heads/${newBranchName}`,
+            sha: baseSha,
+          }),
+        },
+      );
+      if (!createBranchRes.ok) {
+        const branchErr = await createBranchRes.text();
+        if (
+          createBranchRes.status === StatusCodes.FORBIDDEN ||
+          createBranchRes.status === StatusCodes.NOT_FOUND
+        ) {
+          throw new ForbiddenError(
+            `GitHub Write Permission Denied: Token does not have permission to push branches to '${pr.repoFullName}'.`,
+          );
+        }
+        throw new ExternalServiceError(
+          `Failed to create branch '${newBranchName}': ${branchErr}`,
+        );
+      }
+
+      for (const fileFix of fileFixes) {
+        let currentSha: string | undefined;
+        try {
+          const fileRes = await this.fetchImpl(
+            `https://api.github.com/repos/${pr.repoFullName}/contents/${fileFix.file_path}?ref=${newBranchName}`,
+            { headers },
+          );
+          if (fileRes.ok) {
+            const fileData = (await fileRes.json()) as GitHubFileContentResponse;
+            currentSha = fileData.sha;
+          }
+        } catch {
+          // File might be new
+        }
+
+        const putRes = await this.fetchImpl(
+          `https://api.github.com/repos/${pr.repoFullName}/contents/${fileFix.file_path}`,
+          {
+            method: "PUT",
+            headers,
+            body: JSON.stringify({
+              message: `fix(ai): resolve automated PR issue in ${fileFix.file_path}`,
+              content: Buffer.from(fileFix.content).toString("base64"),
+              branch: newBranchName,
+              sha: currentSha,
+            }),
+          },
+        );
+
+        if (!putRes.ok) {
+          throw new ExternalServiceError(
+            `Failed to commit file '${fileFix.file_path}': ${await putRes.text()}`,
+          );
+        }
+      }
+
+      const prRes = await this.fetchImpl(
+        `https://api.github.com/repos/${pr.repoFullName}/pulls`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            title: `[AI Fix] Resolve ${selectedIssues.length} issue(s) for PR #${pr.prNumber}`,
+            head: newBranchName,
+            base: pr.headBranch,
+            body:
+              `🤖 **AI Automated PR Fix**\n\nThis PR was automatically raised by the Gitami AI Agent to resolve the following selected issues from PR #${pr.prNumber}:\n\n` +
+              selectedIssues
+                .map((i) => `- **${i.title}** (\`${i.filePath}:${i.line}\`)`)
+                .join("\n") +
+              (fixResult.plan_rationale
+                ? `\n\n### 📋 Fix Rationale\n${fixResult.plan_rationale}\n`
+                : ""),
           }),
         },
       );
 
-      if (!putRes.ok) {
-        throw new Error(
-          `Failed to commit file '${fileFix.file_path}': ${await putRes.text()}`,
+      if (!prRes.ok) {
+        throw new ExternalServiceError(
+          `Failed to create GitHub Pull Request: ${await prRes.text()}`,
         );
       }
+
+      const prData = (await prRes.json()) as GitHubPullRequestResponse;
+      fixPrUrl = prData.html_url;
+    } catch (err) {
+      if (err instanceof ForbiddenError || err instanceof ExternalServiceError) {
+        throw err;
+      }
+      logger.error("GitHub Token REST API Error", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      throw new ExternalServiceError(
+        `GitHub PR Creation failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
 
-    // 4. Create Pull Request
-    const prRes = await fetch(
-      `https://api.github.com/repos/${pr.repoFullName}/pulls`,
-      {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          title: `[AI Fix] Resolve ${selectedIssues.length} issue(s) for PR #${pr.prNumber}`,
-          head: newBranchName,
-          base: pr.headBranch,
-          body:
-            `🤖 **AI Automated PR Fix**\n\nThis PR was automatically raised by the Gitami AI Agent to resolve the following selected issues from PR #${pr.prNumber}:\n\n` +
-            selectedIssues
-              .map((i) => `- **${i.title}** (\`${i.filePath}:${i.line}\`)`)
-              .join("\n") +
-            (fixResult.plan_rationale
-              ? `\n\n### 📋 Fix Rationale\n${fixResult.plan_rationale}\n`
-              : ""),
-        }),
-      },
-    );
-
-    if (!prRes.ok) {
-      throw new Error(`Failed to create GitHub Pull Request: ${await prRes.text()}`);
-    }
-
-    const prData = (await prRes.json()) as any;
-    fixPrUrl = prData.html_url;
-  } catch (err: any) {
-    console.error("❌ GitHub Token REST API Error:", err);
-    throw new Error(`GitHub PR Creation failed: ${err.message || err}`);
-  }
-
-  // Mark selected issues as fixed
-  for (const issueId of issueIds) {
-    await db
+    await this.database
       .update(prIssues)
       .set({
         isFixed: true,
         fixPrUrl,
       })
-      .where(eq(prIssues.id, issueId));
+      .where(
+        and(
+          eq(prIssues.reviewId, pr.review.id),
+          inArray(prIssues.id, issueIds),
+        ),
+      );
+
+    return {
+      success: true,
+      branch: newBranchName,
+      fixPrUrl,
+      fixedIssuesCount: selectedIssues.length,
+    };
   }
 
-  return {
-    success: true,
-    branch: newBranchName,
-    fixPrUrl,
-    fixedIssuesCount: selectedIssues.length,
-  };
-}
+  /**
+   * Manually registers a new Pull Request for testing or custom tracking.
+   */
+  async createPullRequestManual(
+    userId: string,
+    data: CreatePullRequestPayload,
+  ): Promise<PullRequest> {
+    const prNumber =
+      data.prNumber ?? (Math.floor(Date.now() / 1000) % 100000 || 1);
 
-/**
- * Manually registers a new Pull Request for testing or custom tracking.
- */
-export async function createPullRequestManual(
-  userId: string,
-  data: {
-    repoFullName: string;
-    prNumber: number;
-    title: string;
-    body?: string;
-    baseBranch?: string;
-    headBranch: string;
-    htmlUrl?: string;
-  }
-): Promise<PullRequest> {
-  const [repo] = await db
-    .select()
-    .from(connectedRepositories)
-    .where(
-      and(
-        eq(connectedRepositories.userId, userId),
-        eq(connectedRepositories.fullName, data.repoFullName)
+    const [repo] = await this.database
+      .select()
+      .from(connectedRepositories)
+      .where(
+        and(
+          eq(connectedRepositories.userId, userId),
+          eq(connectedRepositories.fullName, data.repoFullName),
+        ),
       )
-    )
-    .limit(1);
+      .limit(1);
 
-  const [newPr] = await db
-    .insert(pullRequests)
-    .values({
-      repositoryId: repo?.id || null,
-      repoFullName: data.repoFullName,
-      prNumber: data.prNumber,
-      title: data.title,
-      body: data.body || "",
-      baseBranch: data.baseBranch || "main",
-      headBranch: data.headBranch,
-      state: "open",
-      status: "pending",
-      htmlUrl: data.htmlUrl || `https://github.com/${data.repoFullName}/pull/${data.prNumber}`,
-    })
-    .returning();
+    const [newPr] = await this.database
+      .insert(pullRequests)
+      .values({
+        repositoryId: repo?.id || null,
+        repoFullName: data.repoFullName,
+        prNumber,
+        title: data.title,
+        body: data.body || "",
+        baseBranch: data.baseBranch || "main",
+        headBranch: data.headBranch,
+        state: "open",
+        status: "pending",
+        htmlUrl:
+          data.htmlUrl ||
+          `https://github.com/${data.repoFullName}/pull/${prNumber}`,
+      })
+      .returning();
 
-  if (!newPr) {
-    throw new Error("Failed to create pull request");
+    if (!newPr) {
+      throw new AppError("Failed to create pull request");
+    }
+
+    return newPr;
   }
 
-  return newPr;
-}
+  /**
+   * Updates a Pull Request's title, body, state (open/closed/merged), or status.
+   */
+  async updatePullRequest(
+    id: string,
+    updates: UpdatePullRequestPayload,
+  ): Promise<PullRequest | null> {
+    const setValues: Partial<typeof pullRequests.$inferInsert> = {};
+    if (updates.title) setValues.title = updates.title.trim();
+    if (updates.body !== undefined) setValues.body = updates.body;
+    if (updates.state) setValues.state = updates.state;
+    if (updates.status) setValues.status = updates.status;
 
-/**
- * Updates a Pull Request's title, body, state (open/closed), or status.
- */
-export async function updatePullRequest(
-  id: string,
-  updates: {
-    title?: string;
-    body?: string;
-    state?: string;
-    status?: string;
+    if (Object.keys(setValues).length === 0) {
+      const [existing] = await this.database
+        .select()
+        .from(pullRequests)
+        .where(eq(pullRequests.id, id))
+        .limit(1);
+      return existing || null;
+    }
+
+    const [updated] = await this.database
+      .update(pullRequests)
+      .set(setValues)
+      .where(eq(pullRequests.id, id))
+      .returning();
+
+    return updated || null;
   }
-): Promise<PullRequest | null> {
-  const setValues: Partial<typeof pullRequests.$inferInsert> = {};
-  if (updates.title) setValues.title = updates.title.trim();
-  if (updates.body !== undefined) setValues.body = updates.body;
-  if (updates.state) setValues.state = updates.state;
-  if (updates.status) setValues.status = updates.status;
 
-  if (Object.keys(setValues).length === 0) {
-    const [existing] = await db
+  async updatePullRequestForUser(
+    userId: string,
+    prId: string,
+    updates: UpdatePullRequestPayload,
+  ): Promise<PullRequest> {
+    await this.getPullRequestForUser(userId, prId);
+    const updated = await this.updatePullRequest(prId, updates);
+    if (!updated) {
+      throw new NotFoundError("PR not found");
+    }
+    return updated;
+  }
+
+  /**
+   * Deletes a Pull Request record and cascaded reviews/issues.
+   */
+  async deletePullRequest(id: string): Promise<boolean> {
+    const [deleted] = await this.database
+      .delete(pullRequests)
+      .where(eq(pullRequests.id, id))
+      .returning();
+
+    return !!deleted;
+  }
+
+  async deletePullRequestForUser(userId: string, prId: string): Promise<void> {
+    await this.getPullRequestForUser(userId, prId);
+    await this.deletePullRequest(prId);
+  }
+
+  /**
+   * Updates an issue in a PR review (e.g. toggle isFixed or update metadata).
+   */
+  async updatePRIssue(
+    issueId: string,
+    updates: UpdatePRIssuePayload,
+  ): Promise<PRIssue | null> {
+    const setValues: Partial<typeof prIssues.$inferInsert> = {};
+    if (typeof updates.isFixed === "boolean") setValues.isFixed = updates.isFixed;
+    if (updates.title) setValues.title = updates.title.trim();
+    if (updates.severity) setValues.severity = updates.severity;
+
+    const [updated] = await this.database
+      .update(prIssues)
+      .set(setValues)
+      .where(eq(prIssues.id, issueId))
+      .returning();
+
+    return updated || null;
+  }
+
+  /**
+   * Verifies the caller owns the repository associated with the PR issue before mutating it.
+   */
+  async updatePRIssueForUser(
+    userId: string,
+    issueId: string,
+    updates: UpdatePRIssuePayload,
+  ): Promise<PRIssue> {
+    const [issue] = await this.database
+      .select()
+      .from(prIssues)
+      .where(eq(prIssues.id, issueId))
+      .limit(1);
+
+    if (!issue) {
+      throw new NotFoundError("Issue not found");
+    }
+
+    const [review] = await this.database
+      .select()
+      .from(prReviews)
+      .where(eq(prReviews.id, issue.reviewId))
+      .limit(1);
+
+    if (!review) {
+      throw new NotFoundError("Issue not found");
+    }
+
+    const [pr] = await this.database
       .select()
       .from(pullRequests)
-      .where(eq(pullRequests.id, id))
+      .where(eq(pullRequests.id, review.pullRequestId))
       .limit(1);
-    return existing || null;
+
+    if (!pr) {
+      throw new NotFoundError("Issue not found");
+    }
+
+    if (!(await this.userOwnsRepo(userId, pr.repoFullName))) {
+      throw new ForbiddenError("Access denied to this issue");
+    }
+
+    const updated = await this.updatePRIssue(issueId, updates);
+    if (!updated) {
+      throw new NotFoundError("Issue not found");
+    }
+    return updated;
   }
 
-  const [updated] = await db
-    .update(pullRequests)
-    .set(setValues)
-    .where(eq(pullRequests.id, id))
-    .returning();
+  /**
+   * Triggers repository ingestion in the AI Service via GitHub URL or repoFullName,
+   * after verifying the authenticated caller owns the target repository.
+   */
+  async ingestRepoLink(
+    userId: string,
+    input: IngestLinkPayload,
+  ): Promise<unknown> {
+    const repoId = (
+      input.repoFullName ||
+      (input.repoUrl
+        ? input.repoUrl
+            .replace(/^https?:\/\/github\.com\//i, "")
+            .replace(/\.git$/i, "")
+            .replace(/\/+$/, "")
+        : "")
+    ).trim();
 
-  return updated || null;
+    if (!repoId || !(await this.userOwnsRepo(userId, repoId))) {
+      throw new ForbiddenError("Access denied to this repository");
+    }
+
+    const repoUrl = input.repoUrl || `https://github.com/${repoId}`;
+
+    const res = await this.fetchAIServiceImpl(
+      "/api/ingest-url",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          repo_url: repoUrl,
+          repo_id: repoId,
+          branch: input.branch || "main",
+        }),
+      },
+      { useCircuitBreaker: false },
+    );
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new ExternalServiceError(`AI Ingest failed: ${errText}`);
+    }
+
+    const data: unknown = await res.json();
+
+    this.syncPullRequestsForRepoImpl(repoId).catch((err) => {
+      logger.warn(`PR sync error after link ingestion for ${repoId}`, {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+
+    return data;
+  }
 }
 
-/**
- * Deletes a Pull Request record and cascaded reviews/issues.
- */
-export async function deletePullRequest(id: string): Promise<boolean> {
-  const [deleted] = await db
-    .delete(pullRequests)
-    .where(eq(pullRequests.id, id))
-    .returning();
+const prService = new PRService();
 
-  return !!deleted;
+export default prService;
+
+export function listPullRequestsForProject(
+  user: User,
+  projectIdOrSlug: string,
+  repoFullName?: string,
+) {
+  return prService.listPullRequestsForProject(
+    user,
+    projectIdOrSlug,
+    repoFullName,
+  );
 }
 
-/**
- * Updates an issue in a PR review (e.g. toggle isFixed or update status).
- */
-export async function updatePRIssue(
-  issueId: string,
-  updates: { isFixed?: boolean; title?: string; severity?: string }
-): Promise<PRIssue | null> {
-  const setValues: Partial<typeof prIssues.$inferInsert> = {};
-  if (typeof updates.isFixed === "boolean") setValues.isFixed = updates.isFixed;
-  if (updates.title) setValues.title = updates.title.trim();
-  if (updates.severity) setValues.severity = updates.severity;
-
-  const [updated] = await db
-    .update(prIssues)
-    .set(setValues)
-    .where(eq(prIssues.id, issueId))
-    .returning();
-
-  return updated || null;
+export function evaluatePRWithAIService(prId: string) {
+  return prService.evaluatePRWithAIService(prId);
 }
-
