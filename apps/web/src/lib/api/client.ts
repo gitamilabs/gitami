@@ -61,6 +61,22 @@ function buildUrl(path: string, baseUrl: string): string {
   return `${normalizedBase}${normalizedPath}`;
 }
 
+/**
+ * Serializes defined query parameters into a `?key=value` suffix (or `""`).
+ */
+export function buildQuery(
+  params: Record<string, string | number | boolean | undefined>,
+): string {
+  const searchParams = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== "") {
+      searchParams.set(key, String(value));
+    }
+  }
+  const serialized = searchParams.toString();
+  return serialized ? `?${serialized}` : "";
+}
+
 function buildHeaders(
   token: string | null | undefined,
   hasBody: boolean,

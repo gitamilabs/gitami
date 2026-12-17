@@ -237,38 +237,35 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     repositoryId: string
   ) => {
     try {
-      const res = await projectsApi.detachRepository(token, projectIdOrSlug, repositoryId);
-      if (res.success) {
-        // Optimistically remove the repository from store state immediately
-        set((state) => {
-          const currentActive = state.activeProject;
-          if (
-            currentActive &&
-            (currentActive.id === projectIdOrSlug || currentActive.slug === projectIdOrSlug)
-          ) {
-            const updatedRepos = (currentActive.repositories || []).filter(
-              (r) => r.id !== repositoryId
-            );
-            const updatedActive = {
-              ...currentActive,
-              repositories: updatedRepos,
-              repositoryCount: updatedRepos.length,
-            };
-            return {
-              activeProject: updatedActive,
-              projects: state.projects.map((p) =>
-                p.id === updatedActive.id ? updatedActive : p
-              ),
-            };
-          }
-          return {};
-        });
+      await projectsApi.detachRepository(token, projectIdOrSlug, repositoryId);
+      // Optimistically remove the repository from store state immediately
+      set((state) => {
+        const currentActive = state.activeProject;
+        if (
+          currentActive &&
+          (currentActive.id === projectIdOrSlug || currentActive.slug === projectIdOrSlug)
+        ) {
+          const updatedRepos = (currentActive.repositories || []).filter(
+            (r) => r.id !== repositoryId
+          );
+          const updatedActive = {
+            ...currentActive,
+            repositories: updatedRepos,
+            repositoryCount: updatedRepos.length,
+          };
+          return {
+            activeProject: updatedActive,
+            projects: state.projects.map((p) =>
+              p.id === updatedActive.id ? updatedActive : p
+            ),
+          };
+        }
+        return {};
+      });
 
-        // Force reload from backend
-        await get().fetchProjectDetails(token, projectIdOrSlug, true);
-        return true;
-      }
-      return false;
+      // Force reload from backend
+      await get().fetchProjectDetails(token, projectIdOrSlug, true);
+      return true;
     } catch (err) {
       console.error("Failed to detach repository:", err);
       return false;

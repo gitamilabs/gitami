@@ -86,9 +86,7 @@ function PRReviewContent() {
     setActionError(null);
     try {
       const res = await prApi.fixSelectedIssues(prId, issueIds, token || undefined);
-      if (res.success) {
-        await loadPRs();
-      }
+      await loadPRs();
       return { fixPrUrl: res.fixPrUrl };
     } catch (err: any) {
       setActionError(err.message || "Failed to execute auto-fix");
