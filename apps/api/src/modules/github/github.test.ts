@@ -342,10 +342,17 @@ describe("GitHub Module", () => {
       const fetchMock: FetchFn = async () =>
         new Response(JSON.stringify([]), { status: 200 });
 
+      const enqueuedJobs: Array<{ type: string; payload: unknown }> = [];
       const service = new GitHubAppService({
         db,
         fetch: fetchMock,
         fetchAIService,
+        jobsService: {
+          enqueue: async (type, payload) => {
+            enqueuedJobs.push({ type, payload });
+            return { id: "bg-sync-1" } as never;
+          },
+        },
         env: {
           githubAppPrivateKey: "",
         },
@@ -369,6 +376,15 @@ describe("GitHub Module", () => {
         branch: "release",
         project_id: "proj-1",
       });
+      expect(enqueuedJobs).toEqual([
+        {
+          type: "PR_SYNC",
+          payload: {
+            repoId: "repo-1",
+            repoFullName: "alice/core-platform",
+          },
+        },
+      ]);
     });
 
     it("POST /github/repositories/:id/ingest returns 502 ExternalServiceError when AI Service fails", async () => {

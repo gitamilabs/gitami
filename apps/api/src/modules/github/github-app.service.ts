@@ -15,6 +15,7 @@ import {
   type PullRequest,
 } from "@/db/schema";
 import { verifySessionToken } from "@/modules/auth/auth.service";
+import defaultJobsService from "@/modules/jobs/jobs.service";
 import type {
   FetchAIServiceFn,
   FetchFn,
@@ -28,6 +29,7 @@ import type {
   GitHubDatabase,
   GitHubFsOps,
   GitHubInstallCallbackInput,
+  GitHubJobsQueue,
   GitHubUserContext,
   IndexedReposResult,
   RepositoryIngestResult,
@@ -67,6 +69,7 @@ export class GitHubAppService {
   private readonly getAIServiceUrlFn: GetAIServiceUrlFn;
   private readonly verifySessionTokenFn: VerifySessionTokenFn;
   private readonly fsOps: GitHubFsOps;
+  private readonly jobsService: GitHubJobsQueue;
   private readonly envConfig: GitHubAppEnvConfig;
 
   constructor(deps: GitHubAppServiceDeps = {}) {
@@ -80,6 +83,7 @@ export class GitHubAppService {
       readdirSync: fs.readdirSync,
       readFileSync: fs.readFileSync,
     };
+    this.jobsService = deps.jobsService ?? defaultJobsService;
     this.envConfig = {
       githubAppId: deps.env?.githubAppId ?? env.GITHUB_APP_ID,
       githubAppSlug: deps.env?.githubAppSlug ?? env.GITHUB_APP_SLUG,
@@ -560,10 +564,9 @@ export class GitHubAppService {
 
       const ingestResult = await res.json();
 
-      this.syncPullRequestsForRepo(repo.fullName, repo.id).catch((err) => {
-        logger.warn(`PR sync error after ingestion for ${repo.fullName}`, {
-          error: err instanceof Error ? err.message : String(err),
-        });
+      await this.jobsService.enqueue("PR_SYNC", {
+        repoId: repo.id,
+        repoFullName: repo.fullName,
       });
 
       return { repository: repo, ingestResult };

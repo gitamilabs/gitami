@@ -10,8 +10,10 @@ import {
 } from "@/middlewares/error.middleware";
 import { ApiResponse } from "@/utils/api-response";
 import { attachWorkerLifecycle, jobsWorker } from "@/modules/jobs/jobs.worker";
-import projectsService from "@/modules/projects/projects.service";
+import githubAppService from "@/modules/github/github-app.service";
 import webhookService from "@/modules/github/webhook.service";
+import prService from "@/modules/pr/pr.service";
+import projectsService from "@/modules/projects/projects.service";
 
 const app = new Hono();
 
@@ -75,6 +77,15 @@ jobsWorker.register("INDEX_FULL", (job, ctx) =>
 jobsWorker.register("INDEX_INCREMENTAL", (job, ctx) =>
   webhookService.runIndexIncrementalJob(job.payload, ctx),
 );
+jobsWorker.register("PR_REVIEW", async (job) => {
+  await prService.evaluatePRWithAIService(job.payload.prId);
+});
+jobsWorker.register("PR_SYNC", async (job) => {
+  await githubAppService.syncPullRequestsForRepo(
+    job.payload.repoFullName ?? job.payload.repoId,
+    job.payload.repoFullName ? job.payload.repoId : undefined,
+  );
+});
 
 attachWorkerLifecycle(jobsWorker);
 

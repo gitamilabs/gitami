@@ -349,19 +349,21 @@ describe("Webhook Incremental Ingestion & Task Persistence", () => {
     expect(await service.verifySignature(rawBody, "")).toBe(false);
   });
 
-  it("skips AI-fix pull requests and triggers evaluation for standard PRs", async () => {
-    const evaluatedIds: string[] = [];
+  it("skips AI-fix pull requests and enqueues PR_REVIEW for standard PRs", async () => {
+    const enqueuedJobs: Array<{ type: string; payload: unknown }> = [];
     const insertedPRs: Array<Record<string, unknown>> = [];
     const db = createMockWebhookDb({ insertedPRs });
 
     const service = new WebhookService({
       db,
+      jobsService: {
+        enqueue: async (type, payload) => {
+          enqueuedJobs.push({ type, payload });
+          return { id: "bg-pr-1" } as never;
+        },
+      },
       getIngestedRepoNames: async () => new Set(["owner/repo"]),
       isRepoIngested: () => true,
-      evaluatePRWithAIService: async (prId) => {
-        evaluatedIds.push(prId);
-        return null;
-      },
     });
 
     const skipped = await service.handleEvent("pull_request", {
@@ -375,7 +377,7 @@ describe("Webhook Incremental Ingestion & Task Persistence", () => {
       repository: { full_name: "owner/repo" },
     });
     expect(skipped.action).toBe("pr_skipped_ai_fix");
-    expect(evaluatedIds).toEqual([]);
+    expect(enqueuedJobs).toEqual([]);
 
     const evaluated = await service.handleEvent("pull_request", {
       action: "opened",
@@ -388,6 +390,11 @@ describe("Webhook Incremental Ingestion & Task Persistence", () => {
       repository: { full_name: "owner/repo" },
     });
     expect(evaluated.action).toBe("pr_opened_evaluating");
-    expect(evaluatedIds).toEqual(["record-created-1"]);
+    expect(enqueuedJobs).toEqual([
+      {
+        type: "PR_REVIEW",
+        payload: { prId: "record-created-1" },
+      },
+    ]);
   });
 });

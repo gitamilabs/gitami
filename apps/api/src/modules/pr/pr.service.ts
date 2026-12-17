@@ -18,6 +18,7 @@ import {
   syncAllConnectedPullRequests,
   syncPullRequestsForRepo,
 } from "@/modules/github/github-app.service";
+import defaultJobsService from "@/modules/jobs/jobs.service";
 import type {
   CreatePullRequestPayload,
   IngestLinkPayload,
@@ -40,6 +41,7 @@ import type {
   GitHubRefResponse,
   IsRepoIngestedFn,
   PRDatabase,
+  PRJobsQueue,
   PRServiceDeps,
   SyncAllConnectedPullRequestsFn,
   SyncPullRequestsForRepoFn,
@@ -65,6 +67,7 @@ export class PRService {
   private readonly getIngestedRepoNamesImpl: GetIngestedRepoNamesFn;
   private readonly isRepoIngestedImpl: IsRepoIngestedFn;
   private readonly getProjectForUserImpl: GetProjectForUserFn;
+  private readonly jobsService: PRJobsQueue;
   private readonly githubTokenOverride?: string;
 
   constructor(deps: PRServiceDeps = {}) {
@@ -81,6 +84,7 @@ export class PRService {
       deps.getIngestedRepoNames ?? getIngestedRepoNames;
     this.isRepoIngestedImpl = deps.isRepoIngested ?? isRepoIngested;
     this.getProjectForUserImpl = deps.getProjectForUser ?? getProjectForUser;
+    this.jobsService = deps.jobsService ?? defaultJobsService;
     this.githubTokenOverride = deps.githubToken;
   }
 
@@ -1049,10 +1053,8 @@ export class PRService {
 
     const data: unknown = await res.json();
 
-    this.syncPullRequestsForRepoImpl(repoId).catch((err) => {
-      logger.warn(`PR sync error after link ingestion for ${repoId}`, {
-        error: err instanceof Error ? err.message : String(err),
-      });
+    await this.jobsService.enqueue("PR_SYNC", {
+      repoId,
     });
 
     return data;

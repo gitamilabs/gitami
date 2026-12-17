@@ -737,7 +737,7 @@ describe("PR Module", () => {
     });
 
     it("POST /prs/ingest-link validates input, enforces repo ownership, forwards to AI service, and returns 502 on AI failure", async () => {
-      let syncedRepo: string | undefined;
+      const enqueuedJobs: Array<{ type: string; payload: unknown }> = [];
       const ownedRepo = makeRepository();
       const failRepo = makeRepository({
         id: "repo-fail",
@@ -756,9 +756,11 @@ describe("PR Module", () => {
       });
       const { app } = createTestApp({
         db,
-        syncPullRequestsForRepo: async (repo) => {
-          syncedRepo = repo;
-          return [];
+        jobsService: {
+          enqueue: async (type, payload) => {
+            enqueuedJobs.push({ type, payload });
+            return { id: "bg-pr-sync-1" } as never;
+          },
         },
         fetchAIService: async (path, init) => {
           expect(path).toBe("/api/ingest-url");
@@ -800,7 +802,14 @@ describe("PR Module", () => {
         body: JSON.stringify({ repoFullName: "acme/core-platform", branch: "main" }),
       });
       expect(okRes.status).toBe(StatusCodes.OK);
-      expect(syncedRepo).toBe("acme/core-platform");
+      expect(enqueuedJobs).toEqual([
+        {
+          type: "PR_SYNC",
+          payload: {
+            repoId: "acme/core-platform",
+          },
+        },
+      ]);
 
       const body = (await okRes.json()) as {
         success: boolean;

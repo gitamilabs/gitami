@@ -10,7 +10,6 @@ import {
 import { getUserByGithubId } from "@/modules/auth/auth.service";
 import defaultGitHubAppService from "@/modules/github/github-app.service";
 import type {
-  EvaluatePRWithAIServiceFn,
   FetchAIServiceFn,
   GetUserByGithubIdFn,
   GitHubDatabase,
@@ -28,7 +27,6 @@ import type {
   IndexIncrementalPayload,
   JobHandlerContext,
 } from "@/modules/jobs/jobs.types";
-import { evaluatePRWithAIService } from "@/modules/pr/pr.service";
 import { fetchAIService } from "@/utils/ai-client";
 import { logger } from "@/utils/logger";
 
@@ -96,7 +94,6 @@ export class WebhookService {
   private readonly db: GitHubDatabase;
   private readonly fetchAIServiceFn: FetchAIServiceFn;
   private readonly getUserByGithubIdFn: GetUserByGithubIdFn;
-  private readonly evaluatePRWithAIServiceFn: EvaluatePRWithAIServiceFn;
   private readonly getIngestedRepoNamesFn: () => Promise<Set<string>>;
   private readonly isRepoIngestedFn: (
     repoFullNameOrName: string,
@@ -113,8 +110,6 @@ export class WebhookService {
     this.db = deps.db ?? db;
     this.fetchAIServiceFn = deps.fetchAIService ?? fetchAIService;
     this.getUserByGithubIdFn = deps.getUserByGithubId ?? getUserByGithubId;
-    this.evaluatePRWithAIServiceFn =
-      deps.evaluatePRWithAIService ?? evaluatePRWithAIService;
     this.getIngestedRepoNamesFn =
       deps.getIngestedRepoNames ??
       (() => defaultGitHubAppService.getIngestedRepoNames());
@@ -463,11 +458,8 @@ export class WebhookService {
     );
 
     if (prRecord) {
-      this.evaluatePRWithAIServiceFn(prRecord.id).catch((err) => {
-        logger.error(
-          `Background PR evaluation error for PR #${pr.number}`,
-          { error: err instanceof Error ? err.message : String(err) },
-        );
+      await this.jobsService.enqueue("PR_REVIEW", {
+        prId: prRecord.id,
       });
     }
 

@@ -2,6 +2,7 @@ import type { MiddlewareHandler } from "hono";
 import type { db } from "@/db";
 import type { PRIssue, PRReview, PullRequest } from "@/db/schema";
 import type { AuthContextVariables } from "@/middlewares/auth.middleware";
+import type { JobsService } from "@/modules/jobs/jobs.service";
 import type {
   getIngestedRepoNames,
   getInstallationTokenForRepo,
@@ -26,6 +27,7 @@ export type SyncAllConnectedPullRequestsFn = typeof syncAllConnectedPullRequests
 export type GetIngestedRepoNamesFn = typeof getIngestedRepoNames;
 export type IsRepoIngestedFn = typeof isRepoIngested;
 export type GetProjectForUserFn = typeof getProjectForUser;
+export type PRJobsQueue = Pick<JobsService, "enqueue">;
 
 export interface PRServiceDeps {
   db?: PRDatabase;
@@ -37,6 +39,7 @@ export interface PRServiceDeps {
   getIngestedRepoNames?: GetIngestedRepoNamesFn;
   isRepoIngested?: IsRepoIngestedFn;
   getProjectForUser?: GetProjectForUserFn;
+  jobsService?: PRJobsQueue;
   githubToken?: string;
 }
 

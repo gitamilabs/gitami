@@ -10,7 +10,6 @@ import type {
 import type { AuthContextVariables } from "@/middlewares/auth.middleware";
 import type { verifySessionToken } from "@/modules/auth/auth.service";
 import type { getUserByGithubId } from "@/modules/auth/auth.service";
-import type { evaluatePRWithAIService } from "@/modules/pr/pr.service";
 import type { JobsService } from "@/modules/jobs/jobs.service";
 import type { fetchAIService, getAIServiceUrl } from "@/utils/ai-client";
 
@@ -23,8 +22,8 @@ export type FetchAIServiceFn = typeof fetchAIService;
 export type GetAIServiceUrlFn = typeof getAIServiceUrl;
 export type VerifySessionTokenFn = typeof verifySessionToken;
 export type GetUserByGithubIdFn = typeof getUserByGithubId;
-export type EvaluatePRWithAIServiceFn = typeof evaluatePRWithAIService;
 export type WebhookJobsQueue = Pick<JobsService, "enqueue">;
+export type GitHubJobsQueue = Pick<JobsService, "enqueue">;
 
 export interface GitHubFsOps {
   existsSync: typeof fs.existsSync;
@@ -48,6 +47,7 @@ export interface GitHubAppServiceDeps {
   getAIServiceUrl?: GetAIServiceUrlFn;
   verifySessionToken?: VerifySessionTokenFn;
   fs?: GitHubFsOps;
+  jobsService?: GitHubJobsQueue;
   env?: Partial<GitHubAppEnvConfig>;
 }
 
@@ -55,7 +55,6 @@ export interface WebhookServiceDeps {
   db?: GitHubDatabase;
   fetchAIService?: FetchAIServiceFn;
   getUserByGithubId?: GetUserByGithubIdFn;
-  evaluatePRWithAIService?: EvaluatePRWithAIServiceFn;
   getIngestedRepoNames?: () => Promise<Set<string>>;
   isRepoIngested?: (
     repoFullNameOrName: string,
