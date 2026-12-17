@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useShallow } from "zustand/react/shallow";
 import { useAuthStore } from "../../../store/authStore";
 import { useRepoStore } from "../../../store/repoStore";
 import { useTeamStore } from "../../../store/teamStore";
@@ -34,14 +35,27 @@ export default function WorkspaceSettingsPage() {
   const teamSlug = (params?.teamSlug as string) || "";
   const tabParam = searchParams.get("tab") as SettingsTab | null;
 
-  const { token } = useAuthStore();
-  const { teams, activeTeam, fetchTeams, setActiveTeam } = useTeamStore();
-  const { fetchTeamProjects } = useProjectStore();
+  const token = useAuthStore((s) => s.token);
+  const { teams, activeTeam, fetchTeams, setActiveTeam } = useTeamStore(
+    useShallow((s) => ({
+      teams: s.teams,
+      activeTeam: s.activeTeam,
+      fetchTeams: s.fetchTeams,
+      setActiveTeam: s.setActiveTeam,
+    })),
+  );
+  const fetchTeamProjects = useProjectStore((s) => s.fetchTeamProjects);
   const {
     fetchConnectedRepos,
     fetchInstallations,
     fetchIndexedRepos,
-  } = useRepoStore();
+  } = useRepoStore(
+    useShallow((s) => ({
+      fetchConnectedRepos: s.fetchConnectedRepos,
+      fetchInstallations: s.fetchInstallations,
+      fetchIndexedRepos: s.fetchIndexedRepos,
+    })),
+  );
 
   const [activeTab, setActiveTab] = useState<SettingsTab>(tabParam || "general");
 

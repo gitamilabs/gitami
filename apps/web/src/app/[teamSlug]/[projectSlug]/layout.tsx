@@ -16,14 +16,15 @@ export default function ProjectWorkspaceLayout({
   const params = useParams();
   const projectSlug = (params?.projectSlug as string) || "";
 
-  const { token } = useAuthStore();
-  const { fetchProjectDetails } = useProjectStore();
+  const token = useAuthStore((s) => s.token);
+  const fetchProjectDetails = useProjectStore((s) => s.fetchProjectDetails);
 
   // Load project details on mount and slug change
   useEffect(() => {
-    if (token && projectSlug) {
-      fetchProjectDetails(token, projectSlug);
-    }
+    if (!token || !projectSlug) return;
+    const controller = new AbortController();
+    fetchProjectDetails(token, projectSlug, false, controller.signal);
+    return () => controller.abort();
   }, [token, projectSlug, fetchProjectDetails]);
 
   return (

@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
+import { useShallow } from "zustand/react/shallow";
 import {
   FolderGit2,
   Layers,
@@ -32,10 +33,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenAddProject }) => {
   const teamSlug = (params?.teamSlug as string) || "";
   const projectSlug = (params?.projectSlug as string) || "";
 
-  const { user, logout } = useAuthStore();
-  const { teams, activeTeam } = useTeamStore();
-  const { projects, activeProject } = useProjectStore();
-  const { getActiveBuilds } = useBuildStore();
+  const { user, logout } = useAuthStore(
+    useShallow((s) => ({ user: s.user, logout: s.logout })),
+  );
+  const { teams, activeTeam } = useTeamStore(
+    useShallow((s) => ({ teams: s.teams, activeTeam: s.activeTeam })),
+  );
+  const { projects, activeProject } = useProjectStore(
+    useShallow((s) => ({ projects: s.projects, activeProject: s.activeProject })),
+  );
+  const getActiveBuilds = useBuildStore((s) => s.getActiveBuilds);
 
   const activeBuilds = getActiveBuilds();
   const runningBuildCount = activeBuilds.length;

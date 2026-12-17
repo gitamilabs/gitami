@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { useShallow } from "zustand/react/shallow";
 import {
   FolderGit2,
   ArrowRight,
@@ -38,20 +39,25 @@ export default function ProjectOverviewPage() {
   const teamSlug = (params?.teamSlug as string) || "";
   const projectSlug = (params?.projectSlug as string) || "";
 
-  const { token } = useAuthStore();
-  const { projects, activeProject: storeActiveProject, fetchProjectDetails } = useProjectStore();
-  const { startBuild, getActiveBuilds } = useBuildStore();
+  const token = useAuthStore((s) => s.token);
+  const { projects, activeProject: storeActiveProject, fetchProjectDetails } = useProjectStore(
+    useShallow((s) => ({
+      projects: s.projects,
+      activeProject: s.activeProject,
+      fetchProjectDetails: s.fetchProjectDetails,
+    })),
+  );
+  const { startBuild, getActiveBuilds } = useBuildStore(
+    useShallow((s) => ({
+      startBuild: s.startBuild,
+      getActiveBuilds: s.getActiveBuilds,
+    })),
+  );
 
   const router = useRouter();
   const [isConnectModalOpen, setIsConnectModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-
-  useEffect(() => {
-    if (token && projectSlug) {
-      fetchProjectDetails(token, projectSlug);
-    }
-  }, [token, projectSlug, fetchProjectDetails]);
 
   const activeProject =
     (storeActiveProject?.slug === projectSlug || storeActiveProject?.id === projectSlug)

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { useShallow } from "zustand/react/shallow";
 import {
   FolderGit2,
   Plus,
@@ -44,9 +45,26 @@ function TeamOverviewContent() {
   const router = useRouter();
   const teamSlug = (params?.teamSlug as string) || "";
 
-  const { token, user, logout } = useAuthStore();
-  const { teams, activeTeam, fetchTeams, setActiveTeam } = useTeamStore();
-  const { projects, loadedTeamSlug, isLoading: isProjectsLoading, fetchTeamProjects } = useProjectStore();
+  const { token, user, logout } = useAuthStore(
+    useShallow((s) => ({ token: s.token, user: s.user, logout: s.logout })),
+  );
+  const { teams, activeTeam, fetchTeams, setActiveTeam } = useTeamStore(
+    useShallow((s) => ({
+      teams: s.teams,
+      activeTeam: s.activeTeam,
+      fetchTeams: s.fetchTeams,
+      setActiveTeam: s.setActiveTeam,
+    })),
+  );
+  const { projects, loadedTeamSlug, isLoading: isProjectsLoading, fetchTeamProjects } =
+    useProjectStore(
+      useShallow((s) => ({
+        projects: s.projects,
+        loadedTeamSlug: s.loadedTeamSlug,
+        isLoading: s.isLoading,
+        fetchTeamProjects: s.fetchTeamProjects,
+      })),
+    );
 
   const [searchQuery, setSearchQuery] = useState("");
   const [isTeamMenuOpen, setIsTeamMenuOpen] = useState(false);

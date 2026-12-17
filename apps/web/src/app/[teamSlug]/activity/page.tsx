@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { useAuthStore } from "../../../store/authStore";
 import { useRepoStore } from "../../../store/repoStore";
 import { useBuildStore } from "../../../store/buildStore";
@@ -32,9 +33,14 @@ type FeedEntry =
   | { type: "pr_reviewed"; date: string; title: string; desc: string };
 
 export default function WorkspaceActivityPage() {
-  const { token } = useAuthStore();
-  const { connectedRepos, fetchConnectedRepos } = useRepoStore();
-  const { builds } = useBuildStore();
+  const token = useAuthStore((s) => s.token);
+  const { connectedRepos, fetchConnectedRepos } = useRepoStore(
+    useShallow((s) => ({
+      connectedRepos: s.connectedRepos,
+      fetchConnectedRepos: s.fetchConnectedRepos,
+    })),
+  );
+  const builds = useBuildStore((s) => s.builds);
 
   useEffect(() => {
     if (token) {

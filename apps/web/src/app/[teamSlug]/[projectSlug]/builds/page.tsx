@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { useShallow } from "zustand/react/shallow";
 import {
   GitBranch,
   RotateCcw,
@@ -86,15 +87,23 @@ export default function BuildsPage() {
   const projectSlug = (params?.projectSlug as string) || "";
   const repoQuery = searchParams.get("repo");
 
-  const { token } = useAuthStore();
-  const { getActiveProject, fetchProjectDetails } = useProjectStore();
+  const token = useAuthStore((s) => s.token);
+  const getActiveProject = useProjectStore((s) => s.getActiveProject);
   const {
     builds,
     fetchProjectBuilds,
     startBuild,
     cancelBuild,
     deleteBuild,
-  } = useBuildStore();
+  } = useBuildStore(
+    useShallow((s) => ({
+      builds: s.builds,
+      fetchProjectBuilds: s.fetchProjectBuilds,
+      startBuild: s.startBuild,
+      cancelBuild: s.cancelBuild,
+      deleteBuild: s.deleteBuild,
+    })),
+  );
 
   const activeProject = getActiveProject();
 
@@ -123,17 +132,12 @@ export default function BuildsPage() {
     return activeProject?.repositories || [];
   }, [activeProject]);
 
-  // Initial load
+  // Initial load of project builds (project details are loaded by layout)
   useEffect(() => {
-    if (token && projectSlug) {
-      fetchProjectDetails(token, projectSlug);
-    }
-  }, [token, projectSlug, fetchProjectDetails]);
-
-  useEffect(() => {
-    if (token && activeProject) {
-      fetchProjectBuilds(token, activeProject.id);
-    }
+    if (!token || !activeProject) return;
+    const controller = new AbortController();
+    fetchProjectBuilds(token, activeProject.id, false, controller.signal);
+    return () => controller.abort();
   }, [token, activeProject, fetchProjectBuilds]);
 
   // Auto-polling when active builds exist
@@ -147,7 +151,7 @@ export default function BuildsPage() {
     if (!hasActiveBuild) return;
 
     const interval = setInterval(() => {
-      fetchProjectBuilds(token, activeProject.id);
+      fetchProjectBuilds(token, activeProject.id, true);
     }, 2500);
 
     return () => clearInterval(interval);

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useShallow } from "zustand/react/shallow";
 import {
   FolderGit2,
   Plus,
@@ -42,22 +43,24 @@ export default function RepositoriesPage() {
   const teamSlug = (params?.teamSlug as string) || "";
   const projectSlug = (params?.projectSlug as string) || "";
 
-  const { token } = useAuthStore();
-  const { fetchConnectedRepos } = useRepoStore();
-  const { projects, activeProject: storeActiveProject, fetchProjectDetails, detachRepository } = useProjectStore();
-  const { startBuild } = useBuildStore();
+  const token = useAuthStore((s) => s.token);
+  const fetchConnectedRepos = useRepoStore((s) => s.fetchConnectedRepos);
+  const { projects, activeProject: storeActiveProject, fetchProjectDetails, detachRepository } =
+    useProjectStore(
+      useShallow((s) => ({
+        projects: s.projects,
+        activeProject: s.activeProject,
+        fetchProjectDetails: s.fetchProjectDetails,
+        detachRepository: s.detachRepository,
+      })),
+    );
+  const startBuild = useBuildStore((s) => s.startBuild);
 
   const [isConnectOpen, setIsConnectOpen] = useState(false);
   const [repoToEdit, setRepoToEdit] = useState<ConnectedRepository | null>(null);
   const [startingBuildId, setStartingBuildId] = useState<string | null>(null);
   const [detachingRepoId, setDetachingRepoId] = useState<string | null>(null);
   const [installedSuccessBanner, setInstalledSuccessBanner] = useState(false);
-
-  useEffect(() => {
-    if (token && projectSlug) {
-      fetchProjectDetails(token, projectSlug);
-    }
-  }, [token, projectSlug, fetchProjectDetails]);
 
   // Handle GitHub App redirect return (?installed=true)
   useEffect(() => {

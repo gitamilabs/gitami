@@ -1,53 +1,64 @@
 import { create } from "zustand";
-import { ConnectedRepository, GitHubInstallation } from "../lib/types";
+import {
+  ConnectedRepository,
+  GitHubInstallation,
+  IngestResponse,
+  UpdateRepoInput,
+} from "../lib/types";
 import { githubApi } from "../lib/api";
+import { getErrorMessage, isAbortError, isCacheFresh } from "./storeUtils";
 
 interface RepoState {
   connectedRepos: ConnectedRepository[];
   installations: GitHubInstallation[];
   indexedRepos: string[];
-  // True once each list has been fetched at least once this session. Lets
-  // fetches be "fetch once, reuse everywhere" instead of every page
-  // (Dashboard, PRs, project detail, Settings, chat) independently
-  // re-hitting the API on every mount — pass `force: true` to bypass this
-  // when the data is known to be stale (after a sync/ingest/disconnect).
   connectedReposLoaded: boolean;
   indexedReposLoaded: boolean;
+  installationsLoaded: boolean;
   vectorCount: number;
   graphRepos: string[];
   isLoading: boolean;
   error: string | null;
 
-  fetchConnectedRepos: (token: string, force?: boolean) => Promise<void>;
+  fetchConnectedRepos: (
+    token: string,
+    force?: boolean,
+    signal?: AbortSignal,
+  ) => Promise<void>;
   syncConnectedRepos: (token: string) => Promise<void>;
-  fetchInstallations: (token: string) => Promise<void>;
-  fetchIndexedRepos: (token: string, force?: boolean) => Promise<void>;
+  fetchInstallations: (
+    token: string,
+    force?: boolean,
+    signal?: AbortSignal,
+  ) => Promise<void>;
+  syncInstallations: (token: string) => Promise<void>;
+  fetchIndexedRepos: (
+    token: string,
+    force?: boolean,
+    signal?: AbortSignal,
+  ) => Promise<void>;
   disconnectRepo: (token: string, repoId: string) => Promise<boolean>;
   updateRepo: (
     token: string,
     repoId: string,
-    updates: import("../lib/types").UpdateRepoInput
+    updates: UpdateRepoInput,
   ) => Promise<ConnectedRepository | null>;
   ingestConnectedRepo: (
     token: string,
     repoId: string,
-    branch?: string
-  ) => Promise<any>;
+    branch?: string,
+  ) => Promise<IngestResponse | undefined>;
   getInstallUrl: (token: string) => Promise<string>;
 }
 
 // Module-level (not store state, so they never trigger re-renders) in-flight
-// promise trackers. The `loaded` flags above only stop a *second* call made
-// after the first one finished — they do nothing to stop a second call made
-// *while the first is still pending*, which is exactly what happens when
-// React's Strict Mode double-invokes an effect, or Sidebar/Dashboard/chat's
-// RepoSelector all mount within the same tick. Every one of those calls saw
-// `loaded: false` and fired its own request, and since each request opens a
-// fresh Neo4j connection on the AI service, they queued up and got slower
-// and slower the more of them piled on. Caching the in-flight promise itself
-// means every concurrent caller shares the one real request.
+// promise and timestamp trackers to deduplicate concurrent mounts and enforce TTL.
 let connectedReposInFlight: Promise<void> | null = null;
 let indexedReposInFlight: Promise<void> | null = null;
+let installationsInFlight: Promise<void> | null = null;
+let connectedReposFetchedAt: number | null = null;
+let indexedReposFetchedAt: number | null = null;
+let installationsFetchedAt: number | null = null;
 
 export const useRepoStore = create<RepoState>((set, get) => ({
   connectedRepos: [],
@@ -55,24 +66,37 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   indexedRepos: [],
   connectedReposLoaded: false,
   indexedReposLoaded: false,
+  installationsLoaded: false,
   vectorCount: 0,
   graphRepos: [],
   isLoading: false,
   error: null,
 
-  fetchConnectedRepos: async (token: string, force = false) => {
+  fetchConnectedRepos: async (token: string, force = false, signal?: AbortSignal) => {
     if (!token) return;
-    if (!force && get().connectedReposLoaded) return;
-    if (connectedReposInFlight) return connectedReposInFlight;
+    if (!force && get().connectedReposLoaded && isCacheFresh(connectedReposFetchedAt)) return;
+    if (!force && connectedReposInFlight) return connectedReposInFlight;
 
     connectedReposInFlight = (async () => {
       set({ isLoading: true, error: null });
       try {
-        const data = await githubApi.getRepositories(token, force);
-        set({ connectedRepos: data.repositories || [], connectedReposLoaded: true, isLoading: false });
-      } catch (err: any) {
+        const data = await githubApi.getRepositories(token, force, signal);
+        connectedReposFetchedAt = Date.now();
+        set({
+          connectedRepos: data.repositories || [],
+          connectedReposLoaded: true,
+          isLoading: false,
+        });
+      } catch (err: unknown) {
+        if (isAbortError(err)) {
+          set({ isLoading: false });
+          return;
+        }
         console.warn("Failed to fetch connected repositories:", err);
-        set({ isLoading: false, error: err.message });
+        set({
+          isLoading: false,
+          error: getErrorMessage(err, "Failed to fetch connected repositories"),
+        });
       } finally {
         connectedReposInFlight = null;
       }
@@ -85,39 +109,71 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const data = await githubApi.syncRepositories(token);
-      set({ connectedRepos: data.repositories || [], connectedReposLoaded: true, isLoading: false });
-    } catch (err: any) {
+      connectedReposFetchedAt = Date.now();
+      set({
+        connectedRepos: data.repositories || [],
+        connectedReposLoaded: true,
+        isLoading: false,
+      });
+    } catch (err: unknown) {
       console.warn("Failed to sync connected repositories:", err);
-      set({ isLoading: false, error: err.message });
+      set({
+        isLoading: false,
+        error: getErrorMessage(err, "Failed to sync connected repositories"),
+      });
     }
   },
 
-  fetchInstallations: async (token: string) => {
-    try {
-      const data = await githubApi.getInstallations(token);
-      set({ installations: data.installations || [] });
-    } catch (err: any) {
-      console.warn("Failed to fetch installations:", err);
-    }
+  fetchInstallations: async (token: string, force = false, signal?: AbortSignal) => {
+    if (!token) return;
+    if (!force && get().installationsLoaded && isCacheFresh(installationsFetchedAt)) return;
+    if (!force && installationsInFlight) return installationsInFlight;
+
+    installationsInFlight = (async () => {
+      try {
+        const data = await githubApi.getInstallations(token, signal);
+        installationsFetchedAt = Date.now();
+        set({
+          installations: data.installations || [],
+          installationsLoaded: true,
+        });
+      } catch (err: unknown) {
+        if (isAbortError(err)) {
+          return;
+        }
+        console.warn("Failed to fetch installations:", err);
+        set({ error: getErrorMessage(err, "Failed to fetch installations") });
+      } finally {
+        installationsInFlight = null;
+      }
+    })();
+    return installationsInFlight;
   },
 
   // Scoped to the current user's own repos only — never a global list.
-  fetchIndexedRepos: async (token: string, force = false) => {
+  fetchIndexedRepos: async (token: string, force = false, signal?: AbortSignal) => {
     if (!token) return;
-    if (!force && get().indexedReposLoaded) return;
-    if (indexedReposInFlight) return indexedReposInFlight;
+    if (!force && get().indexedReposLoaded && isCacheFresh(indexedReposFetchedAt)) return;
+    if (!force && indexedReposInFlight) return indexedReposInFlight;
 
     indexedReposInFlight = (async () => {
       try {
-        const data = await githubApi.listIndexedRepos(token);
+        const data = await githubApi.listIndexedRepos(token, signal);
+        indexedReposFetchedAt = Date.now();
         set({
           indexedRepos: data.repos || [],
           vectorCount: data.vector_count || 0,
           indexedReposLoaded: true,
         });
-      } catch (err: any) {
+      } catch (err: unknown) {
+        if (isAbortError(err)) {
+          return;
+        }
         console.warn("Failed to fetch indexed repos:", err);
-        set({ indexedReposLoaded: true });
+        set({
+          indexedReposLoaded: true,
+          error: getErrorMessage(err, "Failed to fetch indexed repositories"),
+        });
       } finally {
         indexedReposInFlight = null;
       }
@@ -132,10 +188,18 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const data = await githubApi.syncInstallations(token);
-      set({ connectedRepos: data.repositories || [], connectedReposLoaded: true, isLoading: false });
-    } catch (err: any) {
+      connectedReposFetchedAt = Date.now();
+      set({
+        connectedRepos: data.repositories || [],
+        connectedReposLoaded: true,
+        isLoading: false,
+      });
+    } catch (err: unknown) {
       console.warn("Failed to sync GitHub installations:", err);
-      set({ isLoading: false, error: err.message });
+      set({
+        isLoading: false,
+        error: getErrorMessage(err, "Failed to sync GitHub installations"),
+      });
     }
   },
 
@@ -146,13 +210,13 @@ export const useRepoStore = create<RepoState>((set, get) => ({
         connectedRepos: state.connectedRepos.filter((r) => r.id !== repoId),
       }));
       return true;
-    } catch (err: any) {
-      set({ error: err.message });
+    } catch (err: unknown) {
+      set({ error: getErrorMessage(err, "Failed to disconnect repository") });
       return false;
     }
   },
 
-  updateRepo: async (token: string, repoId: string, updates: import("../lib/types").UpdateRepoInput) => {
+  updateRepo: async (token: string, repoId: string, updates: UpdateRepoInput) => {
     try {
       const res = await githubApi.updateRepository(token, repoId, updates);
       const updated = res.repository;
@@ -160,8 +224,8 @@ export const useRepoStore = create<RepoState>((set, get) => ({
         connectedRepos: state.connectedRepos.map((r) => (r.id === repoId ? { ...r, ...updated } : r)),
       }));
       return updated;
-    } catch (err: any) {
-      set({ error: err.message });
+    } catch (err: unknown) {
+      set({ error: getErrorMessage(err, "Failed to update repository") });
       return null;
     }
   },
@@ -169,8 +233,8 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   ingestConnectedRepo: async (
     token: string,
     repoId: string,
-    branch?: string
-  ): Promise<any> => {
+    branch?: string,
+  ): Promise<IngestResponse | undefined> => {
     const res = await githubApi.ingestRepository(token, repoId, branch);
     await get().fetchIndexedRepos(token, true);
     return res.ingestResult;

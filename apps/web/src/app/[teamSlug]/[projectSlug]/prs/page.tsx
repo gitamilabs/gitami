@@ -21,8 +21,8 @@ function PRReviewContent() {
   const searchParams = useSearchParams();
   const projectSlug = (params?.projectSlug as string) || "";
 
-  const { token } = useAuthStore();
-  const { getActiveProject } = useProjectStore();
+  const token = useAuthStore((s) => s.token);
+  const getActiveProject = useProjectStore((s) => s.getActiveProject);
   const activeProject = getActiveProject();
 
   const [pullRequestsList, setPullRequestsList] = useState<PRData[]>([]);

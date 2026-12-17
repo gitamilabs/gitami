@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
+import { useShallow } from "zustand/react/shallow";
 import {
   ChevronRight,
   ChevronDown,
@@ -33,10 +34,28 @@ export const TopBar: React.FC<TopBarProps> = () => {
   const teamSlug = (params?.teamSlug as string) || "";
   const projectSlug = (params?.projectSlug as string) || "";
 
-  const { token, user, logout } = useAuthStore();
-  const { teams, activeTeam, fetchTeams, setActiveTeam } = useTeamStore();
-  const { projects, activeProject, fetchTeamProjects, setActiveProject, fetchProjectDetails } = useProjectStore();
-  const { getActiveBuilds } = useBuildStore();
+  const { token, user, logout } = useAuthStore(
+    useShallow((s) => ({ token: s.token, user: s.user, logout: s.logout })),
+  );
+  const { teams, activeTeam, fetchTeams, setActiveTeam } = useTeamStore(
+    useShallow((s) => ({
+      teams: s.teams,
+      activeTeam: s.activeTeam,
+      fetchTeams: s.fetchTeams,
+      setActiveTeam: s.setActiveTeam,
+    })),
+  );
+  const { projects, activeProject, fetchTeamProjects, setActiveProject, fetchProjectDetails } =
+    useProjectStore(
+      useShallow((s) => ({
+        projects: s.projects,
+        activeProject: s.activeProject,
+        fetchTeamProjects: s.fetchTeamProjects,
+        setActiveProject: s.setActiveProject,
+        fetchProjectDetails: s.fetchProjectDetails,
+      })),
+    );
+  const getActiveBuilds = useBuildStore((s) => s.getActiveBuilds);
 
   const [isTeamMenuOpen, setIsTeamMenuOpen] = useState(false);
   const [isProjectMenuOpen, setIsProjectMenuOpen] = useState(false);

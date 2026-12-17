@@ -2,11 +2,13 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useShallow } from "zustand/react/shallow";
 import { useAuthStore } from "../../store/authStore";
 import { useRepoStore } from "../../store/repoStore";
 import { useProjectStore } from "../../store/projectStore";
 import { useBuildStore } from "../../store/buildStore";
 import { prApi } from "../../lib/api";
+import { isAbortError } from "../../store/storeUtils";
 import { PRData, ConnectedRepository, Build } from "../../lib/types";
 import { formatTimeAgo } from "../../lib/utils";
 import {
@@ -27,16 +29,29 @@ interface ProjectOverviewProps {
 }
 
 export const ProjectOverview: React.FC<ProjectOverviewProps> = ({ onOpenConnectRepo }) => {
-  const { token } = useAuthStore();
+  const token = useAuthStore((s) => s.token);
   const {
     connectedRepos,
     indexedRepos,
     fetchConnectedRepos,
     fetchIndexedRepos,
     isLoading,
-  } = useRepoStore();
-  const { getActiveProject } = useProjectStore();
-  const { getActiveBuilds, builds } = useBuildStore();
+  } = useRepoStore(
+    useShallow((s) => ({
+      connectedRepos: s.connectedRepos,
+      indexedRepos: s.indexedRepos,
+      fetchConnectedRepos: s.fetchConnectedRepos,
+      fetchIndexedRepos: s.fetchIndexedRepos,
+      isLoading: s.isLoading,
+    })),
+  );
+  const getActiveProject = useProjectStore((s) => s.getActiveProject);
+  const { getActiveBuilds, builds } = useBuildStore(
+    useShallow((s) => ({
+      getActiveBuilds: s.getActiveBuilds,
+      builds: s.builds,
+    })),
+  );
 
   const [prs, setPrs] = useState<PRData[]>([]);
   const [loadingPrs, setLoadingPrs] = useState(false);
@@ -47,33 +62,37 @@ export const ProjectOverview: React.FC<ProjectOverviewProps> = ({ onOpenConnectR
 
   // Initial fetch
   useEffect(() => {
-    if (token) {
-      fetchConnectedRepos(token);
-      fetchIndexedRepos(token);
-    }
+    if (!token) return;
+    const controller = new AbortController();
+    fetchConnectedRepos(token, false, controller.signal);
+    fetchIndexedRepos(token, false, controller.signal);
+    return () => controller.abort();
   }, [token, fetchConnectedRepos, fetchIndexedRepos]);
 
-  // Load pull requests for overview
+  // Load project-scoped pull requests only once token and activeProject are ready
   useEffect(() => {
-    let isMounted = true;
+    if (!token || !activeProject?.id) return;
+
+    const controller = new AbortController();
     setLoadingPrs(true);
     prApi
-      .listPullRequests(undefined, token || undefined)
+      .listPullRequests(undefined, token, activeProject.id, controller.signal)
       .then((data) => {
-        if (isMounted) {
+        if (!controller.signal.aborted) {
           setPrs(data.pullRequests || []);
           setLoadingPrs(false);
         }
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
+        if (isAbortError(err)) return;
         console.warn("Could not fetch PRs for overview:", err);
-        if (isMounted) setLoadingPrs(false);
+        if (!controller.signal.aborted) setLoadingPrs(false);
       });
 
     return () => {
-      isMounted = false;
+      controller.abort();
     };
-  }, [token]);
+  }, [token, activeProject?.id]);
 
   // Determine repositories belonging to the active project
   const projectRepos: ConnectedRepository[] = React.useMemo(() => {

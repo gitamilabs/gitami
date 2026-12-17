@@ -42,9 +42,9 @@ export default function GraphPage() {
   const teamSlug = (params?.teamSlug as string) || "";
   const projectSlug = (params?.projectSlug as string) || "";
 
-  const { token } = useAuthStore();
-  const { getActiveProject } = useProjectStore();
-  const { startBuild } = useBuildStore();
+  const token = useAuthStore((s) => s.token);
+  const getActiveProject = useProjectStore((s) => s.getActiveProject);
+  const startBuild = useBuildStore((s) => s.startBuild);
 
   const activeProject = getActiveProject();
   const repos = activeProject?.repositories || [];

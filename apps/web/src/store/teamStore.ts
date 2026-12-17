@@ -1,13 +1,14 @@
 import { create } from "zustand";
 import { Team, UpdateTeamInput } from "../lib/types";
 import { teamsApi } from "../lib/api";
+import { getErrorMessage, isAbortError } from "./storeUtils";
 
 interface TeamState {
   teams: Team[];
   activeTeam: Team | null;
   isLoading: boolean;
   error: string | null;
-  fetchTeams: (token: string, force?: boolean) => Promise<Team[]>;
+  fetchTeams: (token: string, force?: boolean, signal?: AbortSignal) => Promise<Team[]>;
   createTeam: (token: string, name: string) => Promise<Team>;
   updateTeam: (token: string, teamSlug: string, updates: UpdateTeamInput) => Promise<Team>;
   deleteTeam: (token: string, teamSlug: string) => Promise<boolean>;
@@ -22,26 +23,30 @@ export const useTeamStore = create<TeamState>((set, get) => ({
   isLoading: false,
   error: null,
 
-  fetchTeams: async (token: string, force = false) => {
+  fetchTeams: async (token: string, force = false, signal?: AbortSignal) => {
+    if (!token) return [];
+
     // Return cached teams if already loaded and not forced
     if (!force && get().teams.length > 0) {
       return get().teams;
     }
 
     // Deduplicate in-flight requests
-    if (fetchTeamsPromise) {
+    if (!force && fetchTeamsPromise) {
       return fetchTeamsPromise;
     }
 
     fetchTeamsPromise = (async () => {
       set({ isLoading: true, error: null });
       try {
-        const data = await teamsApi.getTeams(token);
+        const data = await teamsApi.getTeams(token, signal);
         const teams = data.teams || [];
         const currentActive = get().activeTeam;
 
-        let nextActive = currentActive
-          ? teams.find((t) => t.id === currentActive.id || t.slug === currentActive.slug) || teams[0] || null
+        const nextActive = currentActive
+          ? teams.find((t) => t.id === currentActive.id || t.slug === currentActive.slug) ||
+            teams[0] ||
+            null
           : teams[0] || null;
 
         if (typeof window !== "undefined" && nextActive?.slug) {
@@ -50,8 +55,12 @@ export const useTeamStore = create<TeamState>((set, get) => ({
 
         set({ teams, activeTeam: nextActive, isLoading: false });
         return teams;
-      } catch (err: any) {
-        set({ error: err.message || "Failed to fetch teams", isLoading: false });
+      } catch (err: unknown) {
+        if (isAbortError(err)) {
+          set({ isLoading: false });
+          return get().teams;
+        }
+        set({ error: getErrorMessage(err, "Failed to fetch teams"), isLoading: false });
         return get().teams;
       } finally {
         fetchTeamsPromise = null;
@@ -72,8 +81,8 @@ export const useTeamStore = create<TeamState>((set, get) => ({
       }
       set({ teams: updated, activeTeam: created, isLoading: false });
       return created;
-    } catch (err: any) {
-      set({ error: err.message || "Failed to create team", isLoading: false });
+    } catch (err: unknown) {
+      set({ error: getErrorMessage(err, "Failed to create team"), isLoading: false });
       throw err;
     }
   },
@@ -93,8 +102,8 @@ export const useTeamStore = create<TeamState>((set, get) => ({
         isLoading: false,
       });
       return updatedTeam;
-    } catch (err: any) {
-      set({ error: err.message || "Failed to update team", isLoading: false });
+    } catch (err: unknown) {
+      set({ error: getErrorMessage(err, "Failed to update team"), isLoading: false });
       throw err;
     }
   },
@@ -111,8 +120,8 @@ export const useTeamStore = create<TeamState>((set, get) => ({
       }
       set({ teams, activeTeam: nextActive, isLoading: false });
       return true;
-    } catch (err: any) {
-      set({ error: err.message || "Failed to delete team", isLoading: false });
+    } catch (err: unknown) {
+      set({ error: getErrorMessage(err, "Failed to delete team"), isLoading: false });
       throw err;
     }
   },
@@ -135,4 +144,3 @@ export const useTeamStore = create<TeamState>((set, get) => ({
     }
   },
 }));
-
