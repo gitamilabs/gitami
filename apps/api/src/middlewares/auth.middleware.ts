@@ -1,53 +1,61 @@
-import type { Context, Next } from "hono";
-import { verifySessionToken, getUserById } from "@/modules/auth/auth.service";
+import type { MiddlewareHandler } from "hono";
 import type { User } from "@/db/schema";
+import { getUserById, verifySessionToken } from "@/modules/auth/auth.service";
+import { UnauthorizedError } from "@/utils/app-error";
 
 export interface AuthContextVariables {
   user: User;
 }
 
-/**
- * JWT authentication middleware.
- * Extracts Bearer token from Authorization header (or `token` query param),
- * verifies it, loads the user from DB, and sets it on the Hono context.
- */
-export async function authMiddleware(
-  c: Context<{ Variables: AuthContextVariables }>,
-  next: Next,
-) {
-  const authHeader =
-    c.req.header("authorization") || c.req.header("Authorization");
-
-  let token: string | null = null;
-
-  if (authHeader?.startsWith("Bearer ")) {
-    token = authHeader.substring(7).trim();
-  }
-
-  if (!token) {
-    token = c.req.query("token") || null;
-  }
-
-  if (!token) {
-    return c.json(
-      { error: "Unauthorized: Missing authentication token" },
-      401,
-    );
-  }
-
-  const userId = await verifySessionToken(token);
-  if (!userId) {
-    return c.json(
-      { error: "Unauthorized: Invalid or expired token" },
-      401,
-    );
-  }
-
-  const user = await getUserById(userId);
-  if (!user) {
-    return c.json({ error: "Unauthorized: User not found" }, 401);
-  }
-
-  c.set("user", user);
-  await next();
+export interface AuthMiddlewareDeps {
+  verifySessionToken?: (token: string) => Promise<string | null>;
+  getUserById?: (userId: string) => Promise<User | null>;
 }
+
+function extractBearerToken(authHeader: string | undefined): string | null {
+  if (!authHeader?.startsWith("Bearer ")) {
+    return null;
+  }
+
+  const token = authHeader.slice(7).trim();
+  return token.length > 0 ? token : null;
+}
+
+/**
+ * Creates a strict JWT authentication middleware that accepts only
+ * `Authorization: Bearer <token>` headers and throws `UnauthorizedError` on failure.
+ */
+export function createAuthMiddleware(
+  deps: AuthMiddlewareDeps = {},
+): MiddlewareHandler<{ Variables: AuthContextVariables }> {
+  return async (c, next) => {
+    const verifyToken = deps.verifySessionToken ?? verifySessionToken;
+    const findUserById = deps.getUserById ?? getUserById;
+
+    const authHeader =
+      c.req.header("authorization") || c.req.header("Authorization");
+    const token = extractBearerToken(authHeader);
+
+    if (!token) {
+      throw new UnauthorizedError("Missing authentication token");
+    }
+
+    const userId = await verifyToken(token);
+    if (!userId) {
+      throw new UnauthorizedError("Invalid or expired token");
+    }
+
+    const user = await findUserById(userId);
+    if (!user) {
+      throw new UnauthorizedError("User not found");
+    }
+
+    c.set("user", user);
+    await next();
+  };
+}
+
+/**
+ * Default JWT authentication middleware using production auth service dependencies.
+ */
+export const authMiddleware = createAuthMiddleware();

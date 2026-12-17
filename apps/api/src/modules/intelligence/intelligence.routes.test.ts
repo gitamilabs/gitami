@@ -78,6 +78,21 @@ mock.module(projectsServicePath, () => ({
 const { default: intelligenceRouter, verifyAndEnrichTenancy } = await import("./intelligence.routes");
 const { verifyInternalServiceToken, INTERNAL_AUTH_HEADER } = await import("../../utils/internal-auth");
 const { aiCircuitBreaker } = await import("../../utils/circuit-breaker");
+const { Hono } = await import("hono");
+const { HTTPException } = await import("hono/http-exception");
+const { createErrorHandler } = await import("@/middlewares/error.middleware");
+
+const errorHandler = createErrorHandler({
+  logger: { warn: () => {}, error: () => {} },
+});
+const testApp = new Hono();
+testApp.onError((err, c) => {
+  if (err instanceof HTTPException && err.res) {
+    return err.getResponse();
+  }
+  return errorHandler(err, c);
+});
+testApp.route("/", intelligenceRouter);
 
 describe("Secure Intelligence Gateway Routes & Tenancy", () => {
   beforeEach(() => {
@@ -105,7 +120,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
         )
       ) as any;
 
-      const res = await intelligenceRouter.request("/health");
+      const res = await testApp.request("/health");
       expect(res.status).toBe(200);
       const data = (await res.json()) as any;
       expect(data.status).toBe("ok");
@@ -139,10 +154,11 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
         if (testCase.body) {
           init.body = JSON.stringify(testCase.body);
         }
-        const res = await intelligenceRouter.request(testCase.path, init);
+        const res = await testApp.request(testCase.path, init);
         expect(res.status).toBe(401);
         const data = (await res.json()) as any;
-        expect(data.error).toContain("Unauthorized");
+        expect(data.success).toBe(false);
+        expect(data.error.code).toBe("UNAUTHORIZED");
       });
     }
   });
@@ -152,7 +168,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       mockDbRepos = {};
       mockUserProjects["user-alice"] = new Set(["project-1"]);
 
-      const res = await intelligenceRouter.request("/chat", {
+      const res = await testApp.request("/chat", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -169,7 +185,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
     it("fails closed with 403 when no repo_id or project_id is provided (no 'default' fallback)", async () => {
       mockUserProjects["user-alice"] = new Set(["project-1"]);
 
-      const res = await intelligenceRouter.request("/chat", {
+      const res = await testApp.request("/chat", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -192,7 +208,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       };
       mockUserProjects["user-alice"] = new Set(["project-alpha"]);
 
-      const res = await intelligenceRouter.request("/chat", {
+      const res = await testApp.request("/chat", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -217,7 +233,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       };
       mockUserProjects["user-bob"] = new Set(["project-beta"]);
 
-      const res = await intelligenceRouter.request("/chat", {
+      const res = await testApp.request("/chat", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -240,7 +256,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       };
       mockUserProjects["user-bob"] = new Set(["project-beta"]);
 
-      const res = await intelligenceRouter.request("/graph-report/tenant-a/repo", {
+      const res = await testApp.request("/graph-report/tenant-a/repo", {
         method: "GET",
         headers: {
           Authorization: "Bearer token-bob",
@@ -277,7 +293,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
         return Promise.resolve(new Response("Not found", { status: 404 }));
       }) as any;
 
-      const res = await intelligenceRouter.request("/chat", {
+      const res = await testApp.request("/chat", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -310,7 +326,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       };
       mockUserProjects["user-alice"] = new Set(["project-alpha"]);
 
-      const res = await intelligenceRouter.request("/chat", {
+      const res = await testApp.request("/chat", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -357,7 +373,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
           );
         }) as any;
 
-        const res = await intelligenceRouter.request(endpoint, {
+        const res = await testApp.request(endpoint, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -392,7 +408,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
         );
       }) as any;
 
-      const res = await intelligenceRouter.request("/graph-report/tenant-a/repo?branch=dev", {
+      const res = await testApp.request("/graph-report/tenant-a/repo?branch=dev", {
         method: "GET",
         headers: {
           Authorization: "Bearer token-alice",
@@ -493,7 +509,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
 
     it("attaches valid X-Gitami-Internal-Auth token to GET /repos proxy request", async () => {
       await assertInternalAuthAttached(() =>
-        intelligenceRouter.request("/repos", {
+        testApp.request("/repos", {
           method: "GET",
           headers: { Authorization: "Bearer token-alice" },
         })
@@ -502,7 +518,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
 
     it("attaches valid X-Gitami-Internal-Auth token to GET /config proxy request", async () => {
       await assertInternalAuthAttached(() =>
-        intelligenceRouter.request("/config", {
+        testApp.request("/config", {
           method: "GET",
           headers: { Authorization: "Bearer token-alice" },
         })
@@ -519,7 +535,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
 
       for (const ep of endpoints) {
         await assertInternalAuthAttached(() =>
-          intelligenceRouter.request(ep.path, {
+          testApp.request(ep.path, {
             method: ep.method,
             headers: {
               "Content-Type": "application/json",
@@ -533,7 +549,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
 
     it("attaches valid X-Gitami-Internal-Auth token to GET /graph-report proxy call", async () => {
       await assertInternalAuthAttached(() =>
-        intelligenceRouter.request("/graph-report/tenant-a/repo", {
+        testApp.request("/graph-report/tenant-a/repo", {
           method: "GET",
           headers: { Authorization: "Bearer token-alice" },
         })
@@ -543,7 +559,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
     it("attaches valid X-Gitami-Internal-Auth token to POST /chat and /chat/stream proxy calls", async () => {
       // POST /chat
       await assertInternalAuthAttached(() =>
-        intelligenceRouter.request("/chat", {
+        testApp.request("/chat", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -555,7 +571,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
 
       // POST /chat/stream
       await assertInternalAuthAttached(() =>
-        intelligenceRouter.request("/chat/stream", {
+        testApp.request("/chat/stream", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -577,7 +593,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
 
       for (const endpoint of endpoints) {
         await assertInternalAuthAttached(() =>
-          intelligenceRouter.request(endpoint, {
+          testApp.request(endpoint, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
@@ -611,7 +627,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
 
       // Make 5 requests that fail with network errors
       for (let i = 1; i <= 5; i++) {
-        const res = await intelligenceRouter.request("/chat", {
+        const res = await testApp.request("/chat", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -626,7 +642,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       expect(aiCircuitBreaker.getState()).toBe("OPEN");
 
       // 6th request must immediately fast-fail with HTTP 503 WITHOUT calling fetch
-      const fastFailRes = await intelligenceRouter.request("/chat", {
+      const fastFailRes = await testApp.request("/chat", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -649,7 +665,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       ) as any;
 
       for (let i = 0; i < 5; i++) {
-        const res = await intelligenceRouter.request("/repos", {
+        const res = await testApp.request("/repos", {
           method: "GET",
           headers: { Authorization: "Bearer token-alice" },
         });
@@ -659,7 +675,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       expect(aiCircuitBreaker.getState()).toBe("OPEN");
 
       // 6th call returns 503
-      const res = await intelligenceRouter.request("/repos", {
+      const res = await testApp.request("/repos", {
         method: "GET",
         headers: { Authorization: "Bearer token-alice" },
       });
