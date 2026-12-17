@@ -1,0 +1,2 @@
+CREATE INDEX "index_jobs_project_repo_created_idx" ON "index_jobs" USING btree ("project_id","repository_id","created_at");--> statement-breakpoint
+CREATE UNIQUE INDEX "pull_requests_repo_pr_unique" ON "pull_requests" USING btree ("repo_full_name","pr_number");
