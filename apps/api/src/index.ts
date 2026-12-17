@@ -9,6 +9,7 @@ import {
   createNotFoundHandler,
 } from "@/middlewares/error.middleware";
 import { ApiResponse } from "@/utils/api-response";
+import { attachWorkerLifecycle, jobsWorker } from "@/modules/jobs/jobs.worker";
 
 const app = new Hono();
 
@@ -61,6 +62,12 @@ app.route("/api", apiRouter);
 app.onError(createErrorHandler());
 
 app.notFound(createNotFoundHandler());
+
+// ---------------------------------------------------------------------------
+// Background Jobs Worker
+// ---------------------------------------------------------------------------
+
+attachWorkerLifecycle(jobsWorker);
 
 // ---------------------------------------------------------------------------
 // Server Export
