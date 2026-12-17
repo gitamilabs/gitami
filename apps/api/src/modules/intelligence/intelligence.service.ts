@@ -1,0 +1,289 @@
+import { eq } from "drizzle-orm";
+import { StatusCodes } from "http-status-codes";
+import { db as defaultDb } from "@/db";
+import { connectedRepositories, type User } from "@/db/schema";
+import {
+  type EnrichedTenancyPayload,
+  type IntelligenceDatabase,
+  type IntelligenceServiceDeps,
+  type ProxyJsonResult,
+  type TenancyInput,
+} from "@/modules/intelligence/intelligence.types";
+import { getProjectForUser as defaultGetProjectForUser } from "@/modules/projects/projects.service";
+import {
+  fetchAIService as defaultFetchAIService,
+  getAIServiceUrl as defaultGetAIServiceUrl,
+} from "@/utils/ai-client";
+import {
+  AppError,
+  ExternalServiceError,
+  ForbiddenError,
+  ServiceUnavailableError,
+  UnauthorizedError,
+} from "@/utils/app-error";
+import { CircuitBreakerOpenError } from "@/utils/circuit-breaker";
+
+function extractDownstreamErrorMessage(
+  data: unknown,
+  status: number,
+): string {
+  if (data && typeof data === "object") {
+    const record = data as Record<string, unknown>;
+    if (typeof record.error === "string" && record.error.trim()) {
+      return record.error;
+    }
+    if (typeof record.detail === "string" && record.detail.trim()) {
+      return record.detail;
+    }
+    if (typeof record.message === "string" && record.message.trim()) {
+      return record.message;
+    }
+  }
+  return `AI service returned ${status}`;
+}
+
+/**
+ * Service encapsulating Secure Intelligence Gateway tenancy verification,
+ * HMAC-authenticated AI service proxying, and circuit-breaker error mapping.
+ */
+export class IntelligenceService {
+  private readonly db: IntelligenceDatabase;
+  private readonly findProjectForUser: typeof defaultGetProjectForUser;
+  private readonly fetchAI: typeof defaultFetchAIService;
+  private readonly resolveAIServiceUrl: typeof defaultGetAIServiceUrl;
+  private readonly rawFetch?: typeof fetch;
+
+  constructor(deps: IntelligenceServiceDeps = {}) {
+    this.db = deps.db ?? defaultDb;
+    this.findProjectForUser = deps.getProjectForUser ?? defaultGetProjectForUser;
+    this.fetchAI = deps.fetchAIService ?? defaultFetchAIService;
+    this.resolveAIServiceUrl = deps.getAIServiceUrl ?? defaultGetAIServiceUrl;
+    this.rawFetch = deps.fetch;
+  }
+
+  /**
+   * Verifies repository tenancy and user project membership, rejecting unauthenticated
+   * callers with 401 and unauthorized or unmapped repository records with 403 Forbidden.
+   * Injects validated project_id, team_id, user_id, and root_directory into the payload.
+   */
+  async verifyAndEnrichTenancy(
+    body: TenancyInput,
+    user?: Pick<User, "id"> | null,
+  ): Promise<EnrichedTenancyPayload> {
+    if (!user || !user.id) {
+      throw new UnauthorizedError("Unauthorized: User session required");
+    }
+
+    const repoId = body?.repo_id;
+    if (!repoId || typeof repoId !== "string" || !repoId.trim()) {
+      throw new ForbiddenError(
+        "Forbidden: Missing required repository identifier (repo_id)",
+      );
+    }
+
+    const [repo] = await this.db
+      .select({
+        projectId: connectedRepositories.projectId,
+        userId: connectedRepositories.userId,
+        rootDirectory: connectedRepositories.rootDirectory,
+      })
+      .from(connectedRepositories)
+      .where(eq(connectedRepositories.fullName, repoId))
+      .limit(1);
+
+    if (!repo) {
+      throw new ForbiddenError(
+        `Forbidden: Repository "${repoId}" not found or access denied`,
+      );
+    }
+
+    if (!repo.projectId) {
+      throw new ForbiddenError(
+        `Forbidden: Repository "${repoId}" is not mapped to any project`,
+      );
+    }
+
+    if (body.project_id && body.project_id !== repo.projectId) {
+      throw new ForbiddenError(
+        "Forbidden: project_id does not match repository's assigned project",
+      );
+    }
+
+    const projectDetails = await this.findProjectForUser(
+      user as User,
+      repo.projectId,
+    );
+    if (!projectDetails) {
+      throw new ForbiddenError(
+        "Forbidden: User does not have access to this project",
+      );
+    }
+
+    return {
+      ...body,
+      repo_id: repoId,
+      project_id: projectDetails.project.id,
+      team_id: projectDetails.organization.id || repo.userId || user.id,
+      user_id: user.id,
+      root_directory: repo.rootDirectory || "",
+    };
+  }
+
+  private mapGatewayError(err: unknown): never {
+    if (err instanceof AppError) {
+      throw err;
+    }
+    if (err instanceof CircuitBreakerOpenError) {
+      throw new ServiceUnavailableError(err.message);
+    }
+    const message =
+      err instanceof Error
+        ? err.message
+        : "Downstream AI service request failed";
+    throw new ExternalServiceError(message);
+  }
+
+  private async sendAIRequest(
+    requestFn: () => Promise<Response>,
+  ): Promise<Response> {
+    let res: Response;
+    try {
+      res = await requestFn();
+    } catch (err: unknown) {
+      this.mapGatewayError(err);
+    }
+
+    if (!res.ok) {
+      const data: unknown = await res.json().catch(() => ({}));
+      throw new AppError(extractDownstreamErrorMessage(data, res.status), {
+        statusCode: res.status as StatusCodes,
+        code: "AI_SERVICE_ERROR",
+        details: data,
+      });
+    }
+
+    return res;
+  }
+
+  private async executeJsonRequest(
+    requestFn: () => Promise<Response>,
+  ): Promise<ProxyJsonResult> {
+    const res = await this.sendAIRequest(requestFn);
+    const data: unknown = await res.json().catch(() => ({}));
+    return {
+      status: res.status as StatusCodes,
+      data,
+    };
+  }
+
+  /**
+   * Probes the downstream AI service health endpoint directly without polluting
+   * functional circuit breaker state.
+   */
+  async checkHealth(): Promise<ProxyJsonResult> {
+    const fetchFn = this.rawFetch ?? globalThis.fetch;
+    return this.executeJsonRequest(() =>
+      fetchFn(`${this.resolveAIServiceUrl()}/api/health`),
+    );
+  }
+
+  /**
+   * Forwards an authenticated GET request to the downstream AI service.
+   */
+  async proxyGet(path: string): Promise<ProxyJsonResult> {
+    return this.executeJsonRequest(() => this.fetchAI(path));
+  }
+
+  /**
+   * Forwards an authenticated PUT JSON request to the downstream AI service.
+   */
+  async proxyPut(path: string, body: unknown): Promise<ProxyJsonResult> {
+    return this.executeJsonRequest(() =>
+      this.fetchAI(path, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+  }
+
+  /**
+   * Forwards an authenticated POST request (without tenancy body) to the downstream AI service.
+   */
+  async proxyPost(path: string): Promise<ProxyJsonResult> {
+    return this.executeJsonRequest(() =>
+      this.fetchAI(path, { method: "POST" }),
+    );
+  }
+
+  /**
+   * Verifies tenancy for a repository and forwards the architectural graph report query.
+   */
+  async proxyGraphReport(
+    repoId: string,
+    branch: string,
+    user: Pick<User, "id">,
+  ): Promise<ProxyJsonResult> {
+    const tenancy = await this.verifyAndEnrichTenancy({ repo_id: repoId }, user);
+    const params = new URLSearchParams({
+      branch,
+      project_id: tenancy.project_id,
+      team_id: tenancy.team_id,
+    });
+    return this.proxyGet(
+      `/api/graph-report/${encodeURIComponent(repoId)}?${params.toString()}`,
+    );
+  }
+
+  /**
+   * Verifies tenancy, enriches payload, and forwards a JSON POST request to the AI service.
+   */
+  async proxyTenancyPost(
+    path: string,
+    body: TenancyInput,
+    user: Pick<User, "id">,
+  ): Promise<ProxyJsonResult> {
+    const payload = await this.verifyAndEnrichTenancy(body, user);
+    return this.executeJsonRequest(() =>
+      this.fetchAI(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }),
+    );
+  }
+
+  /**
+   * Verifies tenancy, enriches payload, and opens an SSE streaming response from the AI service.
+   */
+  async proxyChatStream(
+    body: TenancyInput,
+    user: Pick<User, "id">,
+  ): Promise<Response> {
+    const payload = await this.verifyAndEnrichTenancy(body, user);
+    const res = await this.sendAIRequest(() =>
+      this.fetchAI("/api/chat/stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }),
+    );
+
+    if (!res.body) {
+      throw new ExternalServiceError("AI service returned empty stream body");
+    }
+
+    return res;
+  }
+}
+
+const defaultIntelligenceService = new IntelligenceService();
+
+export function verifyAndEnrichTenancy(
+  body: TenancyInput,
+  user?: Pick<User, "id"> | null,
+): Promise<EnrichedTenancyPayload> {
+  return defaultIntelligenceService.verifyAndEnrichTenancy(body, user);
+}
+
+export default defaultIntelligenceService;

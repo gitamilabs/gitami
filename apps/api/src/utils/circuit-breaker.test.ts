@@ -91,13 +91,14 @@ describe("CircuitBreaker", () => {
       try {
         await breaker.execute(action);
         expect.unreachable("Should have thrown CircuitBreakerOpenError");
-      } catch (err: any) {
+      } catch (err: unknown) {
         expect(err).toBeInstanceOf(CircuitBreakerOpenError);
-        expect(err.status).toBe(503);
-        expect(err.message).toContain("circuit breaker is OPEN");
-        const res = err.getResponse();
+        const openErr = err as CircuitBreakerOpenError;
+        expect(openErr.status).toBe(503);
+        expect(openErr.message).toContain("circuit breaker is OPEN");
+        const res = openErr.getResponse();
         expect(res.status).toBe(503);
-        const data = await res.json();
+        const data = (await res.json()) as { error: string };
         expect(data.error).toContain("circuit breaker is OPEN");
       }
 

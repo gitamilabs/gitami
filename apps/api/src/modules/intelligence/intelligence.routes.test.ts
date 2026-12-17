@@ -1,13 +1,28 @@
 process.env.DB_URL = "postgres://fake:fake@localhost:5432/fake";
 
 import { describe, it, expect, mock, beforeEach } from "bun:test";
+import { Hono } from "hono";
+import type { ErrorEnvelope, SuccessEnvelope } from "@/utils/api-response";
+
+interface MockRepoRecord {
+  id: string;
+  projectId: string | null;
+  userId: string;
+  rootDirectory: string | null;
+}
+
+interface MockDrizzleCondition {
+  queryChunks?: Array<{ value?: unknown }>;
+}
 
 // Hermetic mocks for auth, db, and project services
-const authServicePath = import.meta.resolve("../auth/auth.service");
-const dbPath = import.meta.resolve("../../db");
-const projectsServicePath = import.meta.resolve("../projects/projects.service");
+const authServicePath = import.meta.resolve("@/modules/auth/auth.service");
+const dbPath = import.meta.resolve("@/db");
+const projectsServicePath = import.meta.resolve(
+  "@/modules/projects/projects.service",
+);
 
-let mockDbRepos: Record<string, { id: string; projectId: string | null; userId: string; rootDirectory: string | null }> = {};
+let mockDbRepos: Record<string, MockRepoRecord> = {};
 let mockUserProjects: Record<string, Set<string>> = {};
 
 const authServiceMock = () => ({
@@ -34,15 +49,18 @@ mock.module(dbPath, () => ({
   db: {
     select: () => ({
       from: () => ({
-        where: (condition: any) => ({
+        where: (condition: MockDrizzleCondition) => ({
           limit: () => {
             const requestedRepoName = condition?.queryChunks?.find(
-              (c: any) =>
-                c?.value &&
-                typeof c?.value === "string" &&
-                !Array.isArray(c?.value),
+              (chunk) =>
+                chunk?.value &&
+                typeof chunk.value === "string" &&
+                !Array.isArray(chunk.value),
             )?.value;
-            if (requestedRepoName && mockDbRepos[requestedRepoName]) {
+            if (
+              typeof requestedRepoName === "string" &&
+              mockDbRepos[requestedRepoName]
+            ) {
               return Promise.resolve([mockDbRepos[requestedRepoName]]);
             }
             return Promise.resolve([]);
@@ -54,8 +72,11 @@ mock.module(dbPath, () => ({
 }));
 
 mock.module(projectsServicePath, () => ({
-  getProjectForUser: async (user: any, projectId: string) => {
-    const userAllowed = mockUserProjects[user?.id];
+  getProjectForUser: async (
+    user: { id?: string } | undefined,
+    projectId: string,
+  ) => {
+    const userAllowed = user?.id ? mockUserProjects[user.id] : undefined;
     if (userAllowed && userAllowed.has(projectId)) {
       return {
         project: {
@@ -75,60 +96,75 @@ mock.module(projectsServicePath, () => ({
 }));
 
 // Dynamically import intelligenceRouter after registering mocks
-const { default: intelligenceRouter, verifyAndEnrichTenancy } = await import("./intelligence.routes");
-const { verifyInternalServiceToken, INTERNAL_AUTH_HEADER } = await import("../../utils/internal-auth");
-const { aiCircuitBreaker } = await import("../../utils/circuit-breaker");
-const { Hono } = await import("hono");
-const { HTTPException } = await import("hono/http-exception");
+const { default: intelligenceRouter, verifyAndEnrichTenancy } = await import(
+  "@/modules/intelligence/intelligence.routes"
+);
+const { verifyInternalServiceToken, INTERNAL_AUTH_HEADER } = await import(
+  "@/utils/internal-auth"
+);
+const { aiCircuitBreaker } = await import("@/utils/circuit-breaker");
 const { createErrorHandler } = await import("@/middlewares/error.middleware");
+const { UnauthorizedError, ForbiddenError } = await import(
+  "@/utils/app-error"
+);
 
 const errorHandler = createErrorHandler({
   logger: { warn: () => {}, error: () => {} },
 });
 const testApp = new Hono();
-testApp.onError((err, c) => {
-  if (err instanceof HTTPException && err.res) {
-    return err.getResponse();
-  }
-  return errorHandler(err, c);
-});
+testApp.onError(errorHandler);
 testApp.route("/", intelligenceRouter);
+
+function mockFetch(
+  handler: (url: string, init?: RequestInit) => Promise<Response>,
+): void {
+  globalThis.fetch = mock(handler) as unknown as typeof fetch;
+}
 
 describe("Secure Intelligence Gateway Routes & Tenancy", () => {
   beforeEach(() => {
     aiCircuitBreaker.reset();
     mockDbRepos = {};
     mockUserProjects = {};
-    globalThis.fetch = mock(() =>
+    mockFetch(() =>
       Promise.resolve(
         new Response(JSON.stringify({ status: "ok" }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
-        })
-      )
-    ) as any;
+        }),
+      ),
+    );
   });
 
   describe("Slice 1: Public Health Check", () => {
     it("allows GET /health without authentication token", async () => {
-      globalThis.fetch = mock(() =>
+      mockFetch(() =>
         Promise.resolve(
           new Response(JSON.stringify({ status: "ok", service: "ai-service" }), {
             status: 200,
             headers: { "Content-Type": "application/json" },
-          })
-        )
-      ) as any;
+          }),
+        ),
+      );
 
       const res = await testApp.request("/health");
       expect(res.status).toBe(200);
-      const data = (await res.json()) as any;
-      expect(data.status).toBe("ok");
+      const body = (await res.json()) as SuccessEnvelope<{
+        status: string;
+        service: string;
+      }>;
+      expect(body.success).toBe(true);
+      expect(body.data.status).toBe("ok");
+      expect(body.data.service).toBe("ai-service");
     });
   });
 
   describe("Slice 2: Unauthenticated Access Control Across All Functional Endpoints", () => {
-    const unauthenticatedCases = [
+    const unauthenticatedCases: Array<{
+      method: string;
+      path: string;
+      body?: Record<string, unknown>;
+    }> = [
       { method: "GET", path: "/repos" },
       { method: "GET", path: "/config" },
       { method: "GET", path: "/prompts" },
@@ -156,9 +192,9 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
         }
         const res = await testApp.request(testCase.path, init);
         expect(res.status).toBe(401);
-        const data = (await res.json()) as any;
-        expect(data.success).toBe(false);
-        expect(data.error.code).toBe("UNAUTHORIZED");
+        const body = (await res.json()) as ErrorEnvelope;
+        expect(body.success).toBe(false);
+        expect(body.error.code).toBe("UNAUTHORIZED");
       });
     }
   });
@@ -178,8 +214,10 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       });
 
       expect(res.status).toBe(403);
-      const data = (await res.json()) as any;
-      expect(data.error).toContain("Forbidden");
+      const body = (await res.json()) as ErrorEnvelope;
+      expect(body.success).toBe(false);
+      expect(body.error.code).toBe("FORBIDDEN");
+      expect(body.error.message).toContain("Forbidden");
     });
 
     it("fails closed with 403 when no repo_id or project_id is provided (no 'default' fallback)", async () => {
@@ -195,8 +233,10 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       });
 
       expect(res.status).toBe(403);
-      const data = (await res.json()) as any;
-      expect(data.error).toContain("Forbidden");
+      const body = (await res.json()) as ErrorEnvelope;
+      expect(body.success).toBe(false);
+      expect(body.error.code).toBe("FORBIDDEN");
+      expect(body.error.message).toContain("Forbidden");
     });
 
     it("rejects repository unlinked to any project with 403 Forbidden", async () => {
@@ -218,8 +258,26 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       });
 
       expect(res.status).toBe(403);
-      const data = (await res.json()) as any;
-      expect(data.error).toContain("not mapped to any project");
+      const body = (await res.json()) as ErrorEnvelope;
+      expect(body.success).toBe(false);
+      expect(body.error.code).toBe("FORBIDDEN");
+      expect(body.error.message).toContain("not mapped to any project");
+    });
+
+    it("rejects malformed JSON payload with 422 ValidationError", async () => {
+      const res = await testApp.request("/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer token-alice",
+        },
+        body: "{invalid-json",
+      });
+
+      expect(res.status).toBe(422);
+      const body = (await res.json()) as ErrorEnvelope;
+      expect(body.success).toBe(false);
+      expect(body.error.code).toBe("VALIDATION_ERROR");
     });
   });
 
@@ -239,12 +297,17 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
           "Content-Type": "application/json",
           Authorization: "Bearer token-bob",
         },
-        body: JSON.stringify({ message: "read secret data", repo_id: "tenant-a/repo" }),
+        body: JSON.stringify({
+          message: "read secret data",
+          repo_id: "tenant-a/repo",
+        }),
       });
 
       expect(res.status).toBe(403);
-      const data = (await res.json()) as any;
-      expect(data.error).toContain("Forbidden");
+      const body = (await res.json()) as ErrorEnvelope;
+      expect(body.success).toBe(false);
+      expect(body.error.code).toBe("FORBIDDEN");
+      expect(body.error.message).toContain("Forbidden");
     });
 
     it("rejects GET /graph-report for unauthorized user with 403 Forbidden", async () => {
@@ -264,8 +327,10 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       });
 
       expect(res.status).toBe(403);
-      const data = (await res.json()) as any;
-      expect(data.error).toContain("Forbidden");
+      const body = (await res.json()) as ErrorEnvelope;
+      expect(body.success).toBe(false);
+      expect(body.error.code).toBe("FORBIDDEN");
+      expect(body.error.message).toContain("Forbidden");
     });
   });
 
@@ -279,19 +344,21 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       };
       mockUserProjects["user-alice"] = new Set(["project-alpha"]);
 
-      let forwardedPayload: any = null;
-      globalThis.fetch = mock((url: string, init?: any) => {
-        if (url.includes("/api/chat")) {
-          forwardedPayload = JSON.parse(init.body);
+      const captured: { payload: Record<string, unknown> | null } = {
+        payload: null,
+      };
+      mockFetch((url, init) => {
+        if (url.includes("/api/chat") && typeof init?.body === "string") {
+          captured.payload = JSON.parse(init.body) as Record<string, unknown>;
           return Promise.resolve(
             new Response(JSON.stringify({ response: "AI chat answer" }), {
               status: 200,
               headers: { "Content-Type": "application/json" },
-            })
+            }),
           );
         }
         return Promise.resolve(new Response("Not found", { status: 404 }));
-      }) as any;
+      });
 
       const res = await testApp.request("/chat", {
         method: "POST",
@@ -307,14 +374,15 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       });
 
       expect(res.status).toBe(200);
-      const data = (await res.json()) as any;
-      expect(data.response).toBe("AI chat answer");
+      const body = (await res.json()) as SuccessEnvelope<{ response: string }>;
+      expect(body.success).toBe(true);
+      expect(body.data.response).toBe("AI chat answer");
 
-      expect(forwardedPayload).not.toBeNull();
-      expect(forwardedPayload.project_id).toBe("project-alpha");
-      expect(forwardedPayload.user_id).toBe("user-alice");
-      expect(forwardedPayload.root_directory).toBe("packages/core");
-      expect(forwardedPayload.team_id).toBe("org-alpha");
+      expect(captured.payload).not.toBeNull();
+      expect(captured.payload?.project_id).toBe("project-alpha");
+      expect(captured.payload?.user_id).toBe("user-alice");
+      expect(captured.payload?.root_directory).toBe("packages/core");
+      expect(captured.payload?.team_id).toBe("org-alpha");
     });
 
     it("rejects request when supplied project_id mismatches repository project with 403", async () => {
@@ -340,8 +408,12 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       });
 
       expect(res.status).toBe(403);
-      const data = (await res.json()) as any;
-      expect(data.error).toContain("does not match repository's assigned project");
+      const body = (await res.json()) as ErrorEnvelope;
+      expect(body.success).toBe(false);
+      expect(body.error.code).toBe("FORBIDDEN");
+      expect(body.error.message).toContain(
+        "does not match repository's assigned project",
+      );
     });
 
     it("verifies and forwards payloads across curated agent endpoints", async () => {
@@ -362,16 +434,23 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       ];
 
       for (const endpoint of curatedEndpoints) {
-        let forwardedPayload: any = null;
-        globalThis.fetch = mock((_url: string, init?: any) => {
-          forwardedPayload = JSON.parse(init.body);
+        const captured: { payload: Record<string, unknown> | null } = {
+          payload: null,
+        };
+        mockFetch((_url, init) => {
+          if (typeof init?.body === "string") {
+            captured.payload = JSON.parse(init.body) as Record<
+              string,
+              unknown
+            >;
+          }
           return Promise.resolve(
-            new Response(JSON.stringify({ success: true, endpoint }), {
+            new Response(JSON.stringify({ ok: true, endpoint }), {
               status: 200,
               headers: { "Content-Type": "application/json" },
-            })
+            }),
           );
-        }) as any;
+        });
 
         const res = await testApp.request(endpoint, {
           method: "POST",
@@ -383,8 +462,14 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
         });
 
         expect(res.status).toBe(200);
-        expect(forwardedPayload.project_id).toBe("project-alpha");
-        expect(forwardedPayload.user_id).toBe("user-alice");
+        const body = (await res.json()) as SuccessEnvelope<{
+          ok: boolean;
+          endpoint: string;
+        }>;
+        expect(body.success).toBe(true);
+        expect(body.data.endpoint).toBe(endpoint);
+        expect(captured.payload?.project_id).toBe("project-alpha");
+        expect(captured.payload?.user_id).toBe("user-alice");
       }
     });
 
@@ -398,44 +483,55 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       mockUserProjects["user-alice"] = new Set(["project-alpha"]);
 
       let requestedUrl = "";
-      globalThis.fetch = mock((url: string) => {
+      mockFetch((url) => {
         requestedUrl = url;
         return Promise.resolve(
           new Response(JSON.stringify({ nodes: [], edges: [] }), {
             status: 200,
             headers: { "Content-Type": "application/json" },
-          })
+          }),
         );
-      }) as any;
-
-      const res = await testApp.request("/graph-report/tenant-a/repo?branch=dev", {
-        method: "GET",
-        headers: {
-          Authorization: "Bearer token-alice",
-        },
       });
 
+      const res = await testApp.request(
+        "/graph-report/tenant-a/repo?branch=dev",
+        {
+          method: "GET",
+          headers: {
+            Authorization: "Bearer token-alice",
+          },
+        },
+      );
+
       expect(res.status).toBe(200);
-      expect(requestedUrl).toContain("/api/graph-report/tenant-a%2Frepo?branch=dev");
+      const body = (await res.json()) as SuccessEnvelope<{
+        nodes: unknown[];
+        edges: unknown[];
+      }>;
+      expect(body.success).toBe(true);
+      expect(body.data.nodes).toEqual([]);
+      expect(requestedUrl).toContain(
+        "/api/graph-report/tenant-a%2Frepo?branch=dev",
+      );
     });
   });
 
   describe("Slice 6: Direct verifyAndEnrichTenancy Unit Seam", () => {
-    it("throws 401 when user is missing or undefined", async () => {
+    it("throws UnauthorizedError (401) when user is missing or undefined", async () => {
       await expect(
-        verifyAndEnrichTenancy({ repo_id: "any/repo" }, undefined)
-      ).rejects.toThrow();
+        verifyAndEnrichTenancy({ repo_id: "any/repo" }, undefined),
+      ).rejects.toBeInstanceOf(UnauthorizedError);
     });
 
-    it("throws 403 when repository does not exist", async () => {
+    it("throws ForbiddenError (403) when repository does not exist", async () => {
       mockDbRepos = {};
       const user = { id: "user-alice" };
       await expect(
-        verifyAndEnrichTenancy({ repo_id: "missing/repo" }, user)
-      ).rejects.toThrow();
+        verifyAndEnrichTenancy({ repo_id: "missing/repo" }, user),
+      ).rejects.toBeInstanceOf(ForbiddenError);
     });
 
-    it("throws 403 when user is not a member of project", async () => {
+    it("throws ForbiddenError (403) when user is not a member of project", async () => {
       mockDbRepos["repo/secret"] = {
         id: "repo-secret",
         projectId: "proj-secret",
@@ -446,8 +542,8 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       const user = { id: "user-alice" };
 
       await expect(
-        verifyAndEnrichTenancy({ repo_id: "repo/secret" }, user)
-      ).rejects.toThrow();
+        verifyAndEnrichTenancy({ repo_id: "repo/secret" }, user),
+      ).rejects.toBeInstanceOf(ForbiddenError);
     });
 
     it("successfully enriches tenancy when verified", async () => {
@@ -462,7 +558,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
 
       const enriched = await verifyAndEnrichTenancy(
         { repo_id: "repo/allowed", message: "hi" },
-        user
+        user,
       );
 
       expect(enriched.project_id).toBe("proj-allowed");
@@ -484,18 +580,27 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       mockUserProjects["user-alice"] = new Set(["project-alpha"]);
     });
 
-    async function assertInternalAuthAttached(action: () => Response | Promise<Response>) {
+    async function assertInternalAuthAttached(
+      action: () => Response | Promise<Response>,
+    ) {
       let forwardedHeaders: Headers | null = null;
-      globalThis.fetch = mock((_url: string, init?: any) => {
+      mockFetch((url, init) => {
         forwardedHeaders = new Headers(init?.headers);
-        const isStream = _url.includes("/stream");
+        const isStream = url.includes("/stream");
         return Promise.resolve(
-          new Response(isStream ? "data: ok\n\n" : JSON.stringify({ ok: true }), {
-            status: 200,
-            headers: { "Content-Type": isStream ? "text/event-stream" : "application/json" },
-          }),
+          new Response(
+            isStream ? "data: ok\n\n" : JSON.stringify({ ok: true }),
+            {
+              status: 200,
+              headers: {
+                "Content-Type": isStream
+                  ? "text/event-stream"
+                  : "application/json",
+              },
+            },
+          ),
         );
-      }) as any;
+      });
 
       const res = await action();
       expect(res.status).toBe(200);
@@ -512,7 +617,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
         testApp.request("/repos", {
           method: "GET",
           headers: { Authorization: "Bearer token-alice" },
-        })
+        }),
       );
     });
 
@@ -521,15 +626,23 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
         testApp.request("/config", {
           method: "GET",
           headers: { Authorization: "Bearer token-alice" },
-        })
+        }),
       );
     });
 
     it("attaches valid X-Gitami-Internal-Auth token to prompts management endpoints", async () => {
-      const endpoints: Array<{ path: string; method: string; body?: any }> = [
+      const endpoints: Array<{
+        path: string;
+        method: string;
+        body?: Record<string, unknown>;
+      }> = [
         { path: "/prompts", method: "GET" },
         { path: "/prompts/system", method: "GET" },
-        { path: "/prompts/system", method: "PUT", body: { content: "new prompt" } },
+        {
+          path: "/prompts/system",
+          method: "PUT",
+          body: { content: "new prompt" },
+        },
         { path: "/prompts/system/reset", method: "POST" },
       ];
 
@@ -542,7 +655,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
               Authorization: "Bearer token-alice",
             },
             body: ep.body ? JSON.stringify(ep.body) : undefined,
-          })
+          }),
         );
       }
     });
@@ -552,7 +665,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
         testApp.request("/graph-report/tenant-a/repo", {
           method: "GET",
           headers: { Authorization: "Bearer token-alice" },
-        })
+        }),
       );
     });
 
@@ -565,8 +678,11 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
             "Content-Type": "application/json",
             Authorization: "Bearer token-alice",
           },
-          body: JSON.stringify({ message: "hello", repo_id: "tenant-a/repo" }),
-        })
+          body: JSON.stringify({
+            message: "hello",
+            repo_id: "tenant-a/repo",
+          }),
+        }),
       );
 
       // POST /chat/stream
@@ -577,8 +693,11 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
             "Content-Type": "application/json",
             Authorization: "Bearer token-alice",
           },
-          body: JSON.stringify({ message: "hello", repo_id: "tenant-a/repo" }),
-        })
+          body: JSON.stringify({
+            message: "hello",
+            repo_id: "tenant-a/repo",
+          }),
+        }),
       );
     });
 
@@ -599,8 +718,11 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
               "Content-Type": "application/json",
               Authorization: "Bearer token-alice",
             },
-            body: JSON.stringify({ repo_id: "tenant-a/repo", query: "investigate" }),
-          })
+            body: JSON.stringify({
+              repo_id: "tenant-a/repo",
+              query: "investigate",
+            }),
+          }),
         );
       }
     });
@@ -620,10 +742,12 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
 
     it("trips circuit breaker to OPEN after 5 consecutive downstream network failures and fast-fails with 503", async () => {
       let fetchAttemptCount = 0;
-      globalThis.fetch = mock(() => {
+      mockFetch(() => {
         fetchAttemptCount++;
-        return Promise.reject(new Error("Downstream connection refused (ECONNREFUSED)"));
-      }) as any;
+        return Promise.reject(
+          new Error("Downstream connection refused (ECONNREFUSED)"),
+        );
+      });
 
       // Make 5 requests that fail with network errors
       for (let i = 1; i <= 5; i++) {
@@ -633,9 +757,15 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
             "Content-Type": "application/json",
             Authorization: "Bearer token-alice",
           },
-          body: JSON.stringify({ message: `msg ${i}`, repo_id: "tenant-a/repo" }),
+          body: JSON.stringify({
+            message: `msg ${i}`,
+            repo_id: "tenant-a/repo",
+          }),
         });
         expect(res.status).toBe(502);
+        const body = (await res.json()) as ErrorEnvelope;
+        expect(body.success).toBe(false);
+        expect(body.error.code).toBe("EXTERNAL_SERVICE_ERROR");
       }
 
       expect(fetchAttemptCount).toBe(5);
@@ -652,17 +782,17 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       });
 
       expect(fastFailRes.status).toBe(503);
-      const data = (await fastFailRes.json()) as any;
-      expect(data.error).toContain("circuit breaker is OPEN");
+      const body = (await fastFailRes.json()) as ErrorEnvelope;
+      expect(body.success).toBe(false);
+      expect(body.error.code).toBe("SERVICE_UNAVAILABLE");
+      expect(body.error.message).toContain("circuit breaker is OPEN");
 
       // Fetch count should STILL be 5 (network call was bypassed)
       expect(fetchAttemptCount).toBe(5);
     });
 
     it("guards GET proxy endpoints like /repos with circuit breaker fast-failing with 503", async () => {
-      globalThis.fetch = mock(() =>
-        Promise.reject(new Error("AI service timeout"))
-      ) as any;
+      mockFetch(() => Promise.reject(new Error("AI service timeout")));
 
       for (let i = 0; i < 5; i++) {
         const res = await testApp.request("/repos", {
@@ -680,8 +810,10 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
         headers: { Authorization: "Bearer token-alice" },
       });
       expect(res.status).toBe(503);
-      const data = (await res.json()) as any;
-      expect(data.error).toContain("circuit breaker is OPEN");
+      const body = (await res.json()) as ErrorEnvelope;
+      expect(body.success).toBe(false);
+      expect(body.error.code).toBe("SERVICE_UNAVAILABLE");
+      expect(body.error.message).toContain("circuit breaker is OPEN");
     });
   });
 });

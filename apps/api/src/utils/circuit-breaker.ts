@@ -1,6 +1,6 @@
 export type CircuitBreakerState = "CLOSED" | "OPEN" | "HALF_OPEN";
 
-export interface CircuitBreakerOptions<T = any> {
+export interface CircuitBreakerOptions<T = unknown> {
   failureThreshold?: number;
   recoveryTimeoutMs?: number;
   now?: () => number;
@@ -22,7 +22,7 @@ export class CircuitBreakerOpenError extends Error {
   }
 }
 
-export class CircuitBreaker<T = any> {
+export class CircuitBreaker<T = unknown> {
   private state: CircuitBreakerState = "CLOSED";
   private failureCount = 0;
   private readonly failureThreshold: number;
@@ -88,7 +88,9 @@ export class CircuitBreaker<T = any> {
 
     try {
       const result = await action();
-      const isFailed = this.isFailure ? this.isFailure(null, result as any) : false;
+      const isFailed = this.isFailure
+        ? this.isFailure(null, result as unknown as T)
+        : false;
       if (isFailed) {
         this.recordFailure();
       } else {

@@ -129,8 +129,9 @@ export async function verifyInternalServiceToken(
     }
 
     return { valid: true };
-  } catch (err: any) {
-    return { valid: false, reason: `Verification error: ${err?.message || "Unknown error"}` };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Unknown error";
+    return { valid: false, reason: `Verification error: ${message}` };
   }
 }
 

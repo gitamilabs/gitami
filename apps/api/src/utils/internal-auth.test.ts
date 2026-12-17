@@ -175,10 +175,12 @@ describe("Internal Service Authentication & HMAC Signing", () => {
     it("attaches X-Gitami-Internal-Auth header to outgoing fetch requests", async () => {
       let interceptedHeaders: Headers | null = null;
       const originalFetch = globalThis.fetch;
-      globalThis.fetch = mock((_url: any, init?: any) => {
-        interceptedHeaders = new Headers(init?.headers);
-        return Promise.resolve(new Response(JSON.stringify({ ok: true })));
-      }) as any;
+      globalThis.fetch = mock(
+        (_url: string | URL | Request, init?: RequestInit) => {
+          interceptedHeaders = new Headers(init?.headers);
+          return Promise.resolve(new Response(JSON.stringify({ ok: true })));
+        },
+      ) as unknown as typeof fetch;
 
       try {
         const response = await fetchWithInternalAuth("http://localhost:8000/api/repos", {
