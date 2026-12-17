@@ -2,11 +2,12 @@
 
 import tempfile
 from pathlib import Path
+
 from src.vector.cache import VectorCacheManager
 
 
-def test_cache_key_generation():
-    mgr = VectorCacheManager(cache_dir=Path("./tmp_test_cache"))
+def test_cache_key_generation(tmp_path: Path):
+    mgr = VectorCacheManager(cache_dir=tmp_path)
     key1 = mgr.compute_cache_key("owner/repo", "main", "abc12345", "fast")
     key2 = mgr.compute_cache_key("owner/repo", "main", "abc12345", "fast")
     key_rich = mgr.compute_cache_key("owner/repo", "main", "abc12345", "rich")

@@ -317,21 +317,6 @@ def serve(host: str, port: Optional[int], reload: bool):
 
 
 @main.command()
-@click.option("--repo-dir", required=True, type=click.Path(exists=True), help="Path to target codebase.")
-@click.option("--output", default="kb_graph.html", help="Output HTML file path.")
-def visualize(repo_dir: str, output: str):
-    """Generate an interactive HTML visual graph of the vectorless Knowledge Base."""
-    from src.parsing.parser import CodeParser
-    from src.visualize import generate_graph_html
-
-    parser = CodeParser()
-    results = parser.parse_directory(Path(repo_dir))
-    out_path = generate_graph_html(results, output_path=output)
-
-    click.echo(f"Successfully generated interactive Knowledge Base graph at: {out_path.resolve()}")
-
-
-@main.command()
 @click.option("--repo-id", required=True, help="Target repository ID to clean.")
 @click.option("--branch", help="Optional target branch to clean.")
 def reset(repo_id: str, branch: Optional[str]):

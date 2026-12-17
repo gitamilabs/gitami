@@ -537,7 +537,3 @@ class DualLLMClient:
 
         # Smart Fallback if LLM parsing fails: default to hybrid_search
         return [{"tool_name": "hybrid_search", "args": {"query": user_query}}]
-
-
-# Alias for backward compatibility
-HybridLLMClient = DualLLMClient

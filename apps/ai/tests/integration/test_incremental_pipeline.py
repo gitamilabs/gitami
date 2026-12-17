@@ -1,9 +1,10 @@
-import tempfile
 import asyncio
+import os
+import tempfile
 from pathlib import Path
-from git import Repo
-import pytest
 
+import pytest
+from git import Repo
 from src.graph.client import Neo4jClient
 from src.indexer.contracts import IndexJobStatus, IndexStateStatus
 from src.indexer.pipeline import RepositoryIndexer
@@ -65,6 +66,11 @@ async def export_normalized_graph(client: Neo4jClient, repo_id: str):
     return normalized_nodes, normalized_rels
 
 
+@pytest.mark.integration
+@pytest.mark.skipif(
+    not os.environ.get("NEO4J_URI"),
+    reason="NEO4J_URI not set; skipping live Neo4j integration test",
+)
 @pytest.mark.asyncio
 async def test_incremental_vs_full_equivalence():
     """
@@ -72,6 +78,10 @@ async def test_incremental_vs_full_equivalence():
     Graph(Full Index at C) == Graph(Full Index at A -> Inc A->B -> Inc B->C)
     """
     client = Neo4jClient()
+    try:
+        await asyncio.wait_for(client.verify_connectivity(), timeout=2.0)
+    except Exception:
+        pytest.skip("Neo4j database is not running, skipping live incremental pipeline integration test")
     await client.connect()
 
     repo_id_full = "test_equiv_full_c"

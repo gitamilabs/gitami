@@ -1,21 +1,22 @@
 import asyncio
+import os
 import tempfile
 from pathlib import Path
-from git import Repo
-import pytest
 
-from src.graph.client import Neo4jClient
-from src.vector.client import VectorKBClient
-from src.indexer.pipeline import RepositoryIndexer
+import pytest
+from git import Repo
 from src.context import (
-    ContextEngine,
-    ContextRequest,
-    ContextItemType,
     AuthorizationError,
+    ContextEngine,
+    ContextItemType,
+    ContextRequest,
     StaticAuthResolver,
 )
 from src.context.authorization import ContextAuthorizer
-from src.web.app import app, ContextApiRequest, retrieve_project_context
+from src.graph.client import Neo4jClient
+from src.indexer.pipeline import RepositoryIndexer
+from src.vector.client import VectorKBClient
+from src.web.app import ContextApiRequest, retrieve_project_context
 
 
 async def clear_repo_graph(client: Neo4jClient, repo_id: str):
@@ -23,6 +24,11 @@ async def clear_repo_graph(client: Neo4jClient, repo_id: str):
     await client.execute_query(query, {"repo_id": repo_id})
 
 
+@pytest.mark.integration
+@pytest.mark.skipif(
+    not os.environ.get("NEO4J_URI"),
+    reason="NEO4J_URI not set; skipping live Neo4j integration test",
+)
 @pytest.mark.asyncio
 async def test_context_engine_end_to_end_integration():
     """

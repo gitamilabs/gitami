@@ -1,7 +1,8 @@
-import pytest
 from unittest.mock import AsyncMock
-from src.graph.writer import upsert_symbols, delete_repo_data
-from src.graph.reader import get_all_symbols, get_symbol
+
+import pytest
+from src.graph.reader import get_all_symbols
+from src.graph.writer import delete_repo_data, upsert_symbols
 from src.parsing.models import SymbolNode
 
 
@@ -29,8 +30,13 @@ async def test_multi_repo_isolation_logic():
                 del db[k]
             return []
 
-        elif "MATCH (s:Symbol {repo_id: $repo_id, branch: $branch})" in query:
-            res = [v for k, v in db.items() if k[0] == repo_id and k[1] == branch]
+        elif "MATCH (s:Symbol)" in query and "RETURN properties(s) AS symbol" in query:
+            res = [
+                v
+                for k, v in db.items()
+                if k[0].lower() == (repo_id or "").lower()
+                and (not branch or k[1] == branch)
+            ]
             return [{"symbol": r} for r in res]
 
         return []
