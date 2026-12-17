@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useCallback } from "react";
 import { ToolStep } from "../../lib/types";
 import { ReasoningItem } from "../../store/chatStore";
 import {
@@ -25,7 +25,82 @@ interface ThinkingProcessProps {
   latencyMs?: number;
 }
 
-export const ThinkingProcess: React.FC<ThinkingProcessProps> = ({
+interface ToolStepDetailsProps {
+  tool: ToolStep;
+  copiedId: string | null;
+  onCopy: (id: string, text: string, e: React.MouseEvent) => void;
+}
+
+const ToolStepDetails = React.memo<ToolStepDetailsProps>(({ tool, copiedId, onCopy }) => {
+  const formattedArgs = useMemo(
+    () => (tool.args && Object.keys(tool.args).length > 0 ? JSON.stringify(tool.args, null, 2) : null),
+    [tool.args]
+  );
+
+  const formattedOutput = useMemo(() => {
+    if (!tool.raw_output) return null;
+    return typeof tool.raw_output === "string"
+      ? tool.raw_output
+      : JSON.stringify(tool.raw_output, null, 2);
+  }, [tool.raw_output]);
+
+  return (
+    <div className="mt-1.5 p-2.5 rounded-lg bg-black/50 border border-white/[0.05] space-y-2 text-[11px] font-mono animate-fade-in">
+      {tool.summary && (
+        <p className="text-zinc-400 text-xs font-sans pb-1 border-b border-white/[0.04]">
+          {tool.summary}
+        </p>
+      )}
+
+      {formattedArgs && (
+        <div>
+          <div className="flex items-center justify-between text-zinc-500 text-[10px] pb-1">
+            <span>ARGUMENTS</span>
+            <button
+              type="button"
+              onClick={(e) => onCopy(`args-${tool.id}`, formattedArgs, e)}
+              className="hover:text-zinc-300 p-0.5 cursor-pointer"
+            >
+              {copiedId === `args-${tool.id}` ? (
+                <Check className="w-3 h-3 text-emerald-400" />
+              ) : (
+                <Copy className="w-3 h-3" />
+              )}
+            </button>
+          </div>
+          <pre className="p-2 rounded bg-black/60 border border-white/[0.04] text-zinc-400 overflow-x-auto text-[10px]">
+            {formattedArgs}
+          </pre>
+        </div>
+      )}
+
+      {formattedOutput && (
+        <div>
+          <div className="flex items-center justify-between text-zinc-500 text-[10px] pb-1">
+            <span>OUTPUT</span>
+            <button
+              type="button"
+              onClick={(e) => onCopy(`raw-${tool.id}`, formattedOutput, e)}
+              className="hover:text-zinc-300 p-0.5 cursor-pointer"
+            >
+              {copiedId === `raw-${tool.id}` ? (
+                <Check className="w-3 h-3 text-emerald-400" />
+              ) : (
+                <Copy className="w-3 h-3" />
+              )}
+            </button>
+          </div>
+          <pre className="p-2 rounded bg-black/60 border border-white/[0.04] text-zinc-400 overflow-x-auto text-[10px] max-h-48 overflow-y-auto">
+            {formattedOutput}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+});
+ToolStepDetails.displayName = "ToolStepDetails";
+
+export const ThinkingProcess = React.memo<ThinkingProcessProps>(({
   thoughts = [],
   toolSteps = [],
   reasoningTimeline = [],
@@ -90,12 +165,12 @@ export const ThinkingProcess: React.FC<ThinkingProcessProps> = ({
     }
   };
 
-  const handleCopy = (id: string, text: string, e: React.MouseEvent) => {
+  const handleCopy = useCallback((id: string, text: string, e: React.MouseEvent) => {
     e.stopPropagation();
     navigator.clipboard.writeText(text);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
-  };
+  }, []);
 
   const formatSeconds = (ms: number) => {
     if (ms <= 0) return "";
@@ -241,69 +316,7 @@ export const ThinkingProcess: React.FC<ThinkingProcessProps> = ({
 
                       {/* Expanded tool details */}
                       {isItemExpanded && tool && (
-                        <div className="mt-1.5 p-2.5 rounded-lg bg-black/50 border border-white/[0.05] space-y-2 text-[11px] font-mono animate-fade-in">
-                          {tool.summary && (
-                            <p className="text-zinc-400 text-xs font-sans pb-1 border-b border-white/[0.04]">
-                              {tool.summary}
-                            </p>
-                          )}
-
-                          {tool.args && Object.keys(tool.args).length > 0 && (
-                            <div>
-                              <div className="flex items-center justify-between text-zinc-500 text-[10px] pb-1">
-                                <span>ARGUMENTS</span>
-                                <button
-                                  type="button"
-                                  onClick={(e) =>
-                                    handleCopy(`args-${tool.id}`, JSON.stringify(tool.args, null, 2), e)
-                                  }
-                                  className="hover:text-zinc-300 p-0.5 cursor-pointer"
-                                >
-                                  {copiedId === `args-${tool.id}` ? (
-                                    <Check className="w-3 h-3 text-emerald-400" />
-                                  ) : (
-                                    <Copy className="w-3 h-3" />
-                                  )}
-                                </button>
-                              </div>
-                              <pre className="p-2 rounded bg-black/60 border border-white/[0.04] text-zinc-400 overflow-x-auto text-[10px]">
-                                {JSON.stringify(tool.args, null, 2)}
-                              </pre>
-                            </div>
-                          )}
-
-                          {Boolean(tool.raw_output) && (
-                            <div>
-                              <div className="flex items-center justify-between text-zinc-500 text-[10px] pb-1">
-                                <span>OUTPUT</span>
-                                <button
-                                  type="button"
-                                  onClick={(e) =>
-                                    handleCopy(
-                                      `raw-${tool.id}`,
-                                      typeof tool.raw_output === "string"
-                                        ? tool.raw_output
-                                        : JSON.stringify(tool.raw_output, null, 2),
-                                      e
-                                    )
-                                  }
-                                  className="hover:text-zinc-300 p-0.5 cursor-pointer"
-                                >
-                                  {copiedId === `raw-${tool.id}` ? (
-                                    <Check className="w-3 h-3 text-emerald-400" />
-                                  ) : (
-                                    <Copy className="w-3 h-3" />
-                                  )}
-                                </button>
-                              </div>
-                              <pre className="p-2 rounded bg-black/60 border border-white/[0.04] text-zinc-400 overflow-x-auto text-[10px] max-h-48 overflow-y-auto">
-                                {typeof tool.raw_output === "string"
-                                  ? tool.raw_output
-                                  : JSON.stringify(tool.raw_output, null, 2)}
-                              </pre>
-                            </div>
-                          )}
-                        </div>
+                        <ToolStepDetails tool={tool} copiedId={copiedId} onCopy={handleCopy} />
                       )}
                     </div>
                   )}
@@ -315,4 +328,5 @@ export const ThinkingProcess: React.FC<ThinkingProcessProps> = ({
       )}
     </div>
   );
-};
+});
+ThinkingProcess.displayName = "ThinkingProcess";

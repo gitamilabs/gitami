@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { DisplayMessage } from "../../store/chatStore";
 import { ThinkingProcess } from "./ThinkingProcess";
@@ -25,7 +25,7 @@ interface MessageBubbleProps {
   repoId?: string;
 }
 
-const CodeBlock: React.FC<{ language: string; code: string }> = ({ language, code }) => {
+const CodeBlock = React.memo<{ language: string; code: string }>(({ language, code }) => {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
@@ -61,9 +61,60 @@ const CodeBlock: React.FC<{ language: string; code: string }> = ({ language, cod
       </div>
     </div>
   );
+});
+CodeBlock.displayName = "CodeBlock";
+
+const REMARK_PLUGINS = [remarkGfm];
+
+const MARKDOWN_COMPONENTS: Components = {
+  code({ className, children, ...props }) {
+    const match = /language-(\w+)/.exec(className || "");
+    const codeString = String(children).replace(/\n$/, "");
+    const isMulti = codeString.includes("\n") || Boolean(match);
+
+    if (isMulti) {
+      return <CodeBlock language={match?.[1] ?? ""} code={codeString} />;
+    }
+    return (
+      <code
+        className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] font-mono text-[11px] text-zinc-200"
+        {...props}
+      >
+        {children}
+      </code>
+    );
+  },
+  p({ children }) {
+    return <p className="mb-2.5 last:mb-0 leading-relaxed">{children}</p>;
+  },
+  ul({ children }) {
+    return <ul className="list-disc pl-5 mb-2.5 space-y-1">{children}</ul>;
+  },
+  ol({ children }) {
+    return <ol className="list-decimal pl-5 mb-2.5 space-y-1">{children}</ol>;
+  },
+  li({ children }) {
+    return <li className="leading-relaxed">{children}</li>;
+  },
+  h1({ children }) {
+    return <h1 className="text-base font-semibold text-white mt-4 mb-2">{children}</h1>;
+  },
+  h2({ children }) {
+    return <h2 className="text-sm font-semibold text-white mt-3 mb-1.5">{children}</h2>;
+  },
+  h3({ children }) {
+    return <h3 className="text-xs font-semibold text-zinc-200 mt-2.5 mb-1">{children}</h3>;
+  },
+  blockquote({ children }) {
+    return (
+      <blockquote className="border-l-2 border-white/20 pl-3 my-2 text-zinc-400 italic">
+        {children}
+      </blockquote>
+    );
+  },
 };
 
-export const MessageBubble: React.FC<MessageBubbleProps> = ({
+export const MessageBubble = React.memo<MessageBubbleProps>(({
   message,
   teamSlug,
   projectSlug,
@@ -121,54 +172,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 {message.content ? (
                   <div className="prose-custom text-xs sm:text-sm leading-relaxed text-zinc-200">
                     <ReactMarkdown
-                      remarkPlugins={[remarkGfm]}
-                      components={{
-                        code({ node, className, children, ...props }: any) {
-                          const match = /language-(\w+)/.exec(className || "");
-                          const codeString = String(children).replace(/\n$/, "");
-                          const isMulti = codeString.includes("\n") || Boolean(match);
-
-                          if (isMulti) {
-                            return <CodeBlock language={match?.[1] ?? ""} code={codeString} />;
-                          }
-                          return (
-                            <code
-                              className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] font-mono text-[11px] text-zinc-200"
-                              {...props}
-                            >
-                              {children}
-                            </code>
-                          );
-                        },
-                        p({ children }: any) {
-                          return <p className="mb-2.5 last:mb-0 leading-relaxed">{children}</p>;
-                        },
-                        ul({ children }: any) {
-                          return <ul className="list-disc pl-5 mb-2.5 space-y-1">{children}</ul>;
-                        },
-                        ol({ children }: any) {
-                          return <ol className="list-decimal pl-5 mb-2.5 space-y-1">{children}</ol>;
-                        },
-                        li({ children }: any) {
-                          return <li className="leading-relaxed">{children}</li>;
-                        },
-                        h1({ children }: any) {
-                          return <h1 className="text-base font-semibold text-white mt-4 mb-2">{children}</h1>;
-                        },
-                        h2({ children }: any) {
-                          return <h2 className="text-sm font-semibold text-white mt-3 mb-1.5">{children}</h2>;
-                        },
-                        h3({ children }: any) {
-                          return <h3 className="text-xs font-semibold text-zinc-200 mt-2.5 mb-1">{children}</h3>;
-                        },
-                        blockquote({ children }: any) {
-                          return (
-                            <blockquote className="border-l-2 border-white/20 pl-3 my-2 text-zinc-400 italic">
-                              {children}
-                            </blockquote>
-                          );
-                        },
-                      }}
+                      remarkPlugins={REMARK_PLUGINS}
+                      components={MARKDOWN_COMPONENTS}
                     >
                       {message.content}
                     </ReactMarkdown>
@@ -260,4 +265,5 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       )}
     </div>
   );
-};
+});
+MessageBubble.displayName = "MessageBubble";

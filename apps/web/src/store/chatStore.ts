@@ -54,8 +54,10 @@ interface ChatState {
   activeThreadId: string | null;
   messages: DisplayMessage[];
   isStreaming: boolean;
+  streamingMessageId: string | null;
   activeThoughts: string[];
   activeToolSteps: ToolStep[];
+  activeReasoningTimeline: ReasoningItem[];
   activeCitations: Citation[];
   activeAnswerDelta: string;
   currentLatency: number;
@@ -86,11 +88,25 @@ function getStoredThreads(projectId: string): ChatThread[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = localStorage.getItem(`gitami_chat_threads_${projectId}`);
-    return raw ? JSON.parse(raw) : [];
+    return raw ? (JSON.parse(raw) as ChatThread[]) : [];
   } catch {
     return [];
   }
 }
+
+let activeStreamCleanup: (() => void) | null = null;
+
+const INITIAL_STREAMING_STATE = {
+  isStreaming: false,
+  streamingMessageId: null as string | null,
+  activeThoughts: [] as string[],
+  activeToolSteps: [] as ToolStep[],
+  activeReasoningTimeline: [] as ReasoningItem[],
+  activeCitations: [] as Citation[],
+  activeAnswerDelta: "",
+  currentLatency: 0,
+  abortController: null as AbortController | null,
+};
 
 function persistThreads(projectId: string, threads: ChatThread[]) {
   if (typeof window === "undefined" || !projectId) return;
@@ -109,14 +125,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   threads: [],
   activeThreadId: null,
   messages: [DEFAULT_WELCOME_MESSAGE],
-  isStreaming: false,
-  activeThoughts: [],
-  activeToolSteps: [],
-  activeCitations: [],
-  activeAnswerDelta: "",
-  currentLatency: 0,
+  ...INITIAL_STREAMING_STATE,
   error: null,
-  abortController: null,
   aiConfig: null,
 
   initProject: (
@@ -193,10 +203,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       threads: updated,
       activeThreadId: newId,
       messages: [DEFAULT_WELCOME_MESSAGE],
-      activeThoughts: [],
-      activeToolSteps: [],
-      activeCitations: [],
-      activeAnswerDelta: "",
+      ...INITIAL_STREAMING_STATE,
       error: null,
     });
   },
@@ -211,10 +218,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         selectedRepo: target.repoId || get().selectedRepo,
         selectedBranch: target.branch || get().selectedBranch,
         rootDirectory: target.rootDirectory ?? get().rootDirectory,
-        activeThoughts: [],
-        activeToolSteps: [],
-        activeCitations: [],
-        activeAnswerDelta: "",
+        ...INITIAL_STREAMING_STATE,
         error: null,
       });
     }
@@ -292,10 +296,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const updatedMessages = [DEFAULT_WELCOME_MESSAGE];
     set({
       messages: updatedMessages,
-      activeThoughts: [],
-      activeToolSteps: [],
-      activeCitations: [],
-      activeAnswerDelta: "",
+      ...INITIAL_STREAMING_STATE,
       error: null,
     });
     if (activeThreadId && currentProjectId) {
@@ -332,7 +333,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (abortController) {
       abortController.abort();
     }
-    set({ isStreaming: false, abortController: null });
+    if (activeStreamCleanup) {
+      activeStreamCleanup();
+      activeStreamCleanup = null;
+    } else {
+      set({ isStreaming: false, abortController: null, streamingMessageId: null });
+    }
   },
 
   sendMessage: async (text: string) => {
@@ -361,19 +367,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     };
 
     const assistantPlaceholderId = `assistant-${Date.now()}`;
-    const initialAssistantMsg: DisplayMessage = {
-      id: assistantPlaceholderId,
-      role: "assistant",
-      content: "",
-      timestamp: new Date().toISOString(),
-      toolSteps: [],
-      citations: [],
-      thoughts: [],
-      isStreaming: true,
-    };
-
     const controller = new AbortController();
-    const updatedMessages = [...messages, userMessage, initialAssistantMsg];
+    const updatedMessages = [...messages, userMessage];
 
     // Determine thread title if this is the first user message
     let threadTitle = threads.find((t) => t.id === activeThreadId)?.title;
@@ -383,12 +378,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     set({
       messages: updatedMessages,
+      ...INITIAL_STREAMING_STATE,
       isStreaming: true,
-      activeThoughts: [],
-      activeToolSteps: [],
-      activeCitations: [],
-      activeAnswerDelta: "",
-      currentLatency: 0,
+      streamingMessageId: assistantPlaceholderId,
       error: null,
       abortController: controller,
     });
@@ -399,11 +391,52 @@ export const useChatStore = create<ChatState>((set, get) => ({
       .map((m) => ({ role: m.role, content: m.content }));
 
     let answerAccumulator = "";
+    let pendingDelta = "";
+    let scheduledFlushId: number | null = null;
+    let scheduledViaTimeout = false;
+    let finalized = false;
+
     const thoughtsAccumulator: string[] = [];
     const toolStepsAccumulator: ToolStep[] = [];
     const reasoningTimelineAccumulator: ReasoningItem[] = [];
     let citationsAccumulator: Citation[] = [];
     let latencyAccumulator = 0;
+
+    const cancelScheduledFlush = () => {
+      if (scheduledFlushId === null) return;
+      if (!scheduledViaTimeout && typeof globalThis.cancelAnimationFrame === "function") {
+        globalThis.cancelAnimationFrame(scheduledFlushId);
+      } else {
+        globalThis.clearTimeout(scheduledFlushId);
+      }
+      scheduledFlushId = null;
+    };
+
+    const flushDelta = (updateStore: boolean) => {
+      if (!pendingDelta) return;
+      answerAccumulator += pendingDelta;
+      pendingDelta = "";
+      if (updateStore) {
+        set({ activeAnswerDelta: answerAccumulator });
+      }
+    };
+
+    const scheduleFlush = () => {
+      if (scheduledFlushId !== null) return;
+      if (typeof globalThis.requestAnimationFrame === "function") {
+        scheduledViaTimeout = false;
+        scheduledFlushId = globalThis.requestAnimationFrame(() => {
+          scheduledFlushId = null;
+          flushDelta(true);
+        });
+      } else {
+        scheduledViaTimeout = true;
+        scheduledFlushId = globalThis.setTimeout(() => {
+          scheduledFlushId = null;
+          flushDelta(true);
+        }, 16) as unknown as number;
+      }
+    };
 
     const syncThreadMessages = (msgs: DisplayMessage[]) => {
       if (activeThreadId && currentProjectId) {
@@ -422,6 +455,46 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
     };
 
+    const finalizeStream = (options: {
+      resolveContent: () => string;
+      error?: string | null;
+    }) => {
+      if (finalized) return;
+      finalized = true;
+      activeStreamCleanup = null;
+
+      cancelScheduledFlush();
+      flushDelta(false);
+
+      const finalAssistantMsg: DisplayMessage = {
+        id: assistantPlaceholderId,
+        role: "assistant",
+        content: options.resolveContent(),
+        timestamp: new Date().toISOString(),
+        thoughts: [...thoughtsAccumulator],
+        toolSteps: [...toolStepsAccumulator],
+        reasoningTimeline: [...reasoningTimelineAccumulator],
+        citations: [...citationsAccumulator],
+        latencyMs: latencyAccumulator,
+        isStreaming: false,
+      };
+
+      const finalMsgs = [...get().messages, finalAssistantMsg];
+      set({
+        ...INITIAL_STREAMING_STATE,
+        ...(options.error !== undefined ? { error: options.error } : {}),
+        messages: finalMsgs,
+      });
+
+      syncThreadMessages(finalMsgs);
+    };
+
+    activeStreamCleanup = () => {
+      finalizeStream({
+        resolveContent: () => answerAccumulator || "Generation stopped.",
+      });
+    };
+
     const handleEvent = (event: SSEEvent) => {
       switch (event.type) {
         case "thought": {
@@ -432,7 +505,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
             text: event.content,
             stepIndex: event.step_index,
           });
-          set({ activeThoughts: [...thoughtsAccumulator] });
+          set({
+            activeThoughts: [...thoughtsAccumulator],
+            activeReasoningTimeline: [...reasoningTimelineAccumulator],
+          });
           break;
         }
 
@@ -475,7 +551,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
               stepIndex: event.step_index,
             });
           }
-          set({ activeToolSteps: [...toolStepsAccumulator] });
+          set({
+            activeToolSteps: [...toolStepsAccumulator],
+            activeReasoningTimeline: [...reasoningTimelineAccumulator],
+          });
           break;
         }
 
@@ -522,13 +601,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
               stepIndex: event.step_index,
             });
           }
-          set({ activeToolSteps: [...toolStepsAccumulator] });
+          set({
+            activeToolSteps: [...toolStepsAccumulator],
+            activeReasoningTimeline: [...reasoningTimelineAccumulator],
+          });
           break;
         }
 
         case "answer_delta": {
-          answerAccumulator += event.delta;
-          set({ activeAnswerDelta: answerAccumulator });
+          pendingDelta += event.delta;
+          scheduleFlush();
           break;
         }
 
@@ -539,88 +621,37 @@ export const useChatStore = create<ChatState>((set, get) => ({
         }
 
         case "done": {
+          cancelScheduledFlush();
+          flushDelta(true);
           latencyAccumulator = event.total_latency_ms;
           set({ currentLatency: latencyAccumulator });
           break;
         }
 
         case "error": {
+          cancelScheduledFlush();
+          flushDelta(true);
           set({ error: event.message });
           break;
         }
       }
-
-      // Update in-flight message
-      const nextMsgs = get().messages.map((m) =>
-        m.id === assistantPlaceholderId
-          ? {
-              ...m,
-              content: answerAccumulator,
-              thoughts: [...thoughtsAccumulator],
-              toolSteps: [...toolStepsAccumulator],
-              reasoningTimeline: [...reasoningTimelineAccumulator],
-              citations: [...citationsAccumulator],
-              latencyMs: latencyAccumulator,
-              isStreaming: true,
-            }
-          : m
-      );
-      set({ messages: nextMsgs });
     };
 
     const handleError = (err: Error) => {
       console.error("Streaming error:", err);
-      const fallbackContent =
-        answerAccumulator ||
-        `⚠️ Request encountered an error: ${err.message}. Please verify the AI Service connection.`;
-
-      const finalMsgs = get().messages.map((m) =>
-        m.id === assistantPlaceholderId
-          ? {
-              ...m,
-              content: fallbackContent,
-              thoughts: thoughtsAccumulator,
-              toolSteps: toolStepsAccumulator,
-              reasoningTimeline: reasoningTimelineAccumulator,
-              citations: citationsAccumulator,
-              isStreaming: false,
-            }
-          : m
-      );
-
-      set({
-        isStreaming: false,
+      finalizeStream({
+        resolveContent: () =>
+          answerAccumulator ||
+          `⚠️ Request encountered an error: ${err.message}. Please verify the AI Service connection.`,
         error: err.message,
-        abortController: null,
-        messages: finalMsgs,
       });
-
-      syncThreadMessages(finalMsgs);
     };
 
     const handleComplete = () => {
-      const finalMsgs = get().messages.map((m) =>
-        m.id === assistantPlaceholderId
-          ? {
-              ...m,
-              content: answerAccumulator || "I have analyzed the codebase and completed the query.",
-              thoughts: thoughtsAccumulator,
-              toolSteps: toolStepsAccumulator,
-              reasoningTimeline: reasoningTimelineAccumulator,
-              citations: citationsAccumulator,
-              latencyMs: latencyAccumulator,
-              isStreaming: false,
-            }
-          : m
-      );
-
-      set({
-        isStreaming: false,
-        abortController: null,
-        messages: finalMsgs,
+      finalizeStream({
+        resolveContent: () =>
+          answerAccumulator || "I have analyzed the codebase and completed the query.",
       });
-
-      syncThreadMessages(finalMsgs);
     };
 
     await aiApi.streamChat(

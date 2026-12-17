@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { ToolStep } from "../../lib/types";
 import { getToolBadgeStyle, formatLatency } from "../../lib/utils";
 import {
@@ -23,11 +23,23 @@ interface ToolStepAccordionProps {
   step: ToolStep;
 }
 
-export const ToolStepAccordion: React.FC<ToolStepAccordionProps> = ({ step }) => {
+export const ToolStepAccordion = React.memo<ToolStepAccordionProps>(({ step }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [copiedArgs, setCopiedArgs] = useState(false);
   const [copiedOutput, setCopiedOutput] = useState(false);
   const badgeStyle = getToolBadgeStyle(step.tool_name);
+
+  const formattedArgs = useMemo(
+    () => (step.args && Object.keys(step.args).length > 0 ? JSON.stringify(step.args, null, 2) : null),
+    [step.args]
+  );
+
+  const formattedOutput = useMemo(() => {
+    if (!step.raw_output) return null;
+    return typeof step.raw_output === "string"
+      ? step.raw_output
+      : JSON.stringify(step.raw_output, null, 2);
+  }, [step.raw_output]);
 
   const getToolIcon = (name: string) => {
     switch (name) {
@@ -50,18 +62,16 @@ export const ToolStepAccordion: React.FC<ToolStepAccordionProps> = ({ step }) =>
 
   const handleCopyArgs = (e: React.MouseEvent) => {
     e.stopPropagation();
-    navigator.clipboard.writeText(JSON.stringify(step.args, null, 2));
+    if (!formattedArgs) return;
+    navigator.clipboard.writeText(formattedArgs);
     setCopiedArgs(true);
     setTimeout(() => setCopiedArgs(false), 2000);
   };
 
   const handleCopyOutput = (e: React.MouseEvent) => {
     e.stopPropagation();
-    navigator.clipboard.writeText(
-      typeof step.raw_output === "string"
-        ? step.raw_output
-        : JSON.stringify(step.raw_output, null, 2)
-    );
+    if (!formattedOutput) return;
+    navigator.clipboard.writeText(formattedOutput);
     setCopiedOutput(true);
     setTimeout(() => setCopiedOutput(false), 2000);
   };
@@ -120,7 +130,7 @@ export const ToolStepAccordion: React.FC<ToolStepAccordionProps> = ({ step }) =>
 
       {isOpen && (
         <div className="p-3.5 border-t border-white/[0.06] bg-[#11131a] text-xs space-y-3 font-mono animate-fade-in">
-          {step.args && Object.keys(step.args).length > 0 && (
+          {formattedArgs && (
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <p className="text-[10px] font-bold uppercase text-zinc-400">
@@ -135,12 +145,12 @@ export const ToolStepAccordion: React.FC<ToolStepAccordionProps> = ({ step }) =>
                 </button>
               </div>
               <pre className="p-2.5 rounded-xl bg-[#0c0d12] border border-white/[0.06] font-mono text-[11px] text-indigo-300 overflow-x-auto">
-                {JSON.stringify(step.args, null, 2)}
+                {formattedArgs}
               </pre>
             </div>
           )}
 
-          {Boolean(step.raw_output) && (
+          {formattedOutput && (
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <p className="text-[10px] font-bold uppercase text-zinc-400">
@@ -155,9 +165,7 @@ export const ToolStepAccordion: React.FC<ToolStepAccordionProps> = ({ step }) =>
                 </button>
               </div>
               <pre className="p-2.5 rounded-xl bg-[#0c0d12] border border-white/[0.06] font-mono text-[11px] text-zinc-300 overflow-x-auto max-h-60">
-                {typeof step.raw_output === "string"
-                  ? step.raw_output
-                  : JSON.stringify(step.raw_output, null, 2)}
+                {formattedOutput}
               </pre>
             </div>
           )}
@@ -165,5 +173,6 @@ export const ToolStepAccordion: React.FC<ToolStepAccordionProps> = ({ step }) =>
       )}
     </div>
   );
-};
+});
+ToolStepAccordion.displayName = "ToolStepAccordion";
 

@@ -2,7 +2,8 @@
 
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { useParams } from "next/navigation";
-import { useChatStore } from "../../store/chatStore";
+import { useShallow } from "zustand/react/shallow";
+import { useChatStore, type DisplayMessage } from "../../store/chatStore";
 import { useProjectStore } from "../../store/projectStore";
 import { useAuthStore } from "../../store/authStore";
 import { MessageBubble } from "./MessageBubble";
@@ -22,6 +23,71 @@ import {
   ChevronDown,
   History,
 } from "lucide-react";
+
+const ActiveStreamingBubble: React.FC<{
+  teamSlug: string;
+  projectSlug: string;
+  repoId: string;
+}> = React.memo(({ teamSlug, projectSlug, repoId }) => {
+  const {
+    isStreaming,
+    streamingMessageId,
+    activeAnswerDelta,
+    activeThoughts,
+    activeToolSteps,
+    activeReasoningTimeline,
+    activeCitations,
+    currentLatency,
+  } = useChatStore(
+    useShallow((s) => ({
+      isStreaming: s.isStreaming,
+      streamingMessageId: s.streamingMessageId,
+      activeAnswerDelta: s.activeAnswerDelta,
+      activeThoughts: s.activeThoughts,
+      activeToolSteps: s.activeToolSteps,
+      activeReasoningTimeline: s.activeReasoningTimeline,
+      activeCitations: s.activeCitations,
+      currentLatency: s.currentLatency,
+    }))
+  );
+
+  const streamingMessage = useMemo<DisplayMessage | null>(() => {
+    if (!isStreaming) return null;
+    return {
+      id: streamingMessageId || "streaming-assistant",
+      role: "assistant",
+      content: activeAnswerDelta,
+      timestamp: "",
+      thoughts: activeThoughts,
+      toolSteps: activeToolSteps,
+      reasoningTimeline: activeReasoningTimeline,
+      citations: activeCitations,
+      latencyMs: currentLatency,
+      isStreaming: true,
+    };
+  }, [
+    isStreaming,
+    streamingMessageId,
+    activeAnswerDelta,
+    activeThoughts,
+    activeToolSteps,
+    activeReasoningTimeline,
+    activeCitations,
+    currentLatency,
+  ]);
+
+  if (!streamingMessage) return null;
+
+  return (
+    <MessageBubble
+      message={streamingMessage}
+      teamSlug={teamSlug}
+      projectSlug={projectSlug}
+      repoId={repoId}
+    />
+  );
+});
+ActiveStreamingBubble.displayName = "ActiveStreamingBubble";
 
 export const ChatWindow: React.FC = () => {
   const params = useParams();
@@ -48,7 +114,25 @@ export const ChatWindow: React.FC = () => {
     createNewThread,
     switchThread,
     deleteThread,
-  } = useChatStore();
+  } = useChatStore(
+    useShallow((s) => ({
+      messages: s.messages,
+      isStreaming: s.isStreaming,
+      sendMessage: s.sendMessage,
+      stopStreaming: s.stopStreaming,
+      clearMessages: s.clearMessages,
+      error: s.error,
+      fetchAIConfig: s.fetchAIConfig,
+      selectedRepo: s.selectedRepo,
+      rootDirectory: s.rootDirectory,
+      threads: s.threads,
+      activeThreadId: s.activeThreadId,
+      initProject: s.initProject,
+      createNewThread: s.createNewThread,
+      switchThread: s.switchThread,
+      deleteThread: s.deleteThread,
+    }))
+  );
 
   const [input, setInput] = useState("");
   const [isThreadsOpen, setIsThreadsOpen] = useState(false);
@@ -284,15 +368,22 @@ export const ChatWindow: React.FC = () => {
               </div>
             </div>
           ) : (
-            messages.map((message) => (
-              <MessageBubble
-                key={message.id}
-                message={message}
+            <>
+              {messages.map((message) => (
+                <MessageBubble
+                  key={message.id}
+                  message={message}
+                  teamSlug={teamSlug}
+                  projectSlug={projectSlug}
+                  repoId={selectedRepo}
+                />
+              ))}
+              <ActiveStreamingBubble
                 teamSlug={teamSlug}
                 projectSlug={projectSlug}
                 repoId={selectedRepo}
               />
-            ))
+            </>
           )}
 
           {error && (
