@@ -203,8 +203,9 @@ def test_chat_query_endpoint_hermetic():
          patch("src.web.routes.chat.DualLLMClient") as mock_llm_cls:
 
         mock_llm_instance = MagicMock()
-        mock_llm_instance.plan_tool_calls = AsyncMock(return_value=[
-            {"tool_name": "retrieve_context", "args": {"query": "how to auth"}}
+        mock_llm_instance.call_orchestrator_json = AsyncMock(side_effect=[
+            '{"thought": "Retrieving context", "action": "call_tool", "tool_name": "retrieve_context", "tool_args": {"query": "how to auth"}}',
+            '{"thought": "Done", "action": "final_answer", "answer": "Synthesized answer [1]"}',
         ])
         mock_llm_instance.run_orchestrator = AsyncMock(return_value="Synthesized answer [1]")
         mock_llm_cls.return_value = mock_llm_instance
@@ -214,7 +215,7 @@ def test_chat_query_endpoint_hermetic():
 
         from src.context.contracts import ContextResult, ContextItem, ContextItemType, ContextSource, RetrievalMetadata
 
-        with patch("src.web.routes.chat.get_governed_engine") as mock_get_engine:
+        with patch("src.context.get_governed_engine") as mock_get_engine:
             mock_engine = MagicMock()
             real_result = ContextResult(
                 query="how to auth",

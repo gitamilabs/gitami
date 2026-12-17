@@ -1,11 +1,12 @@
-import time
+import asyncio
 import json
 import logging
-import asyncio
-from typing import AsyncGenerator, List, Dict, Any, Optional
-from src.prompts import get_prompt
+import time
+from typing import Any, AsyncGenerator, Dict, List, Optional
+
 from src.agents.llm_client import DualLLMClient
 from src.mcp.tools import execute_tool_by_name
+from src.prompts import get_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +32,66 @@ class AutonomousAgentLoop:
     def __init__(self, llm_client: DualLLMClient):
         self.llm_client = llm_client
 
+    async def run(
+        self,
+        user_query: str,
+        repo_id: str,
+        branch: str,
+        graph_client: Any,
+        vector_client: Any,
+        history: Optional[List[Dict[str, str]]] = None,
+        max_steps: int = 3,
+        root_directory: Optional[str] = None,
+        project_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Executes the ReAct loop and aggregates structured events into a response
+        dictionary for synchronous chat callers.
+        """
+        answer_parts: List[str] = []
+        citations: List[Dict[str, Any]] = []
+        tool_steps: List[Dict[str, Any]] = []
+        total_latency_ms = 0.0
+
+        async for event in self._run_events(
+            user_query=user_query,
+            repo_id=repo_id,
+            branch=branch,
+            graph_client=graph_client,
+            vector_client=vector_client,
+            history=history,
+            max_steps=max_steps,
+            root_directory=root_directory,
+            project_id=project_id,
+        ):
+            etype = event.get("type")
+            if etype == "tool_end":
+                tool_steps.append({
+                    "id": event.get("step_id", f"step_{len(tool_steps) + 1}"),
+                    "tool_name": event.get("tool_name", "unknown"),
+                    "title": event.get("title", ""),
+                    "status": event.get("status", "completed"),
+                    "latency_ms": float(event.get("latency_ms", 0.0)),
+                    "args": event.get("args", {}),
+                    "summary": event.get("summary", ""),
+                    "raw_output": event.get("raw_output", {}),
+                })
+            elif etype == "answer_delta":
+                delta = event.get("delta", "")
+                if delta:
+                    answer_parts.append(delta)
+            elif etype == "citations":
+                citations = event.get("citations", [])
+            elif etype == "done":
+                total_latency_ms = float(event.get("total_latency_ms", 0.0))
+
+        return {
+            "answer": "".join(answer_parts),
+            "citations": citations,
+            "tool_steps": tool_steps,
+            "total_latency_ms": total_latency_ms,
+        }
+
     async def run_stream(
         self,
         user_query: str,
@@ -41,37 +102,62 @@ class AutonomousAgentLoop:
         history: Optional[List[Dict[str, str]]] = None,
         max_steps: int = 3,
         root_directory: Optional[str] = None,
+        project_id: Optional[str] = None,
     ) -> AsyncGenerator[str, None]:
         """
         Runs the ReAct loop and yields Server-Sent Events (SSE) formatted strings.
-        Event JSON structure:
-        - {"type": "thought", "step_index": 1, "content": "..."}
-        - {"type": "tool_start", "step_id": "...", "tool_name": "...", "title": "...", "args": {...}}
-        - {"type": "tool_end", "step_id": "...", "tool_name": "...", "status": "completed", "latency_ms": 120, "summary": "...", "raw_output": {...}}
-        - {"type": "answer_delta", "delta": "..."}
-        - {"type": "citations", "citations": [...]}
-        - {"type": "done", "total_latency_ms": 1234}
+        """
+        async for event in self._run_events(
+            user_query=user_query,
+            repo_id=repo_id,
+            branch=branch,
+            graph_client=graph_client,
+            vector_client=vector_client,
+            history=history,
+            max_steps=max_steps,
+            root_directory=root_directory,
+            project_id=project_id,
+        ):
+            if event.get("type") == "ping":
+                yield ": ping\n\n"
+            else:
+                yield f"data: {json.dumps(event)}\n\n"
+
+    async def _run_events(
+        self,
+        user_query: str,
+        repo_id: str,
+        branch: str,
+        graph_client: Any,
+        vector_client: Any,
+        history: Optional[List[Dict[str, str]]] = None,
+        max_steps: int = 3,
+        root_directory: Optional[str] = None,
+        project_id: Optional[str] = None,
+    ) -> AsyncGenerator[Dict[str, Any], None]:
+        """
+        Core ReAct loop yielding structured event dicts (consumed by both run() and run_stream()).
         """
         loop_start = time.perf_counter()
         observations: List[Dict[str, Any]] = []
         citations: List[Dict[str, Any]] = []
         citation_counter = 1
 
-        def format_sse(data: Dict[str, Any]) -> str:
-            return f"data: {json.dumps(data)}\n\n"
-
         # Keep connection alive while starting up
-        yield ": ping\n\n"
+        yield {"type": "ping"}
 
         history_context = _format_conversation_history(history)
 
         # Pre-fetch high-confidence governed context via ContextEngine
+        effective_project = project_id or repo_id
         initial_context_str = ""
         try:
             from src.context import ContextRequest, get_governed_engine
-            engine = get_governed_engine(repo_id, graph_client, vector_client)
+            engine = get_governed_engine(
+                repo_id, graph_client, vector_client, project_id=effective_project
+            )
             ctx_res = await engine.retrieve(ContextRequest(
-                project_id=repo_id,
+                project_id=effective_project,
                 query=user_query,
                 repository_ids=[repo_id],
                 branch=branch,
@@ -84,12 +170,19 @@ class AutonomousAgentLoop:
                     snippet = item.content[:300]
                     ctx_parts.append(f"- [{item.type.value}] {item.title}: {snippet}")
                     if item.file_path:
+                        src_kind = (
+                            item.source.kind
+                            if hasattr(item.source, "kind")
+                            else str(item.source)
+                        )
                         citations.append({
                             "id": citation_counter,
                             "file_path": item.file_path,
                             "symbol": item.symbol,
                             "lines": item.line_range,
                             "snippet": snippet,
+                            "source_type": src_kind,
+                            "distance": round(1.0 - item.score, 4) if item.score else None,
                         })
                         citation_counter += 1
                 if ctx_parts:
@@ -99,7 +192,7 @@ class AutonomousAgentLoop:
 
         for step_idx in range(1, max_steps + 1):
             # Keep connection warm while LLM generates
-            yield ": ping\n\n"
+            yield {"type": "ping"}
 
             # Formulate conversation prompt history for LLM
             history_str = ""
@@ -139,15 +232,15 @@ class AutonomousAgentLoop:
                         await asyncio.wait_for(asyncio.shield(llm_task), timeout=2.5)
                     except asyncio.TimeoutError:
                         if not llm_task.done():
-                            yield ": ping\n\n"
+                            yield {"type": "ping"}
                 llm_response_text = await llm_task
             except Exception as e:
                 logger.warning(f"LLM reasoning turn error: {e}")
-                yield format_sse({
+                yield {
                     "type": "thought",
                     "step_index": step_idx,
                     "content": f"LLM reasoning turn encountered an issue ({str(e)}), retrying tool execution..."
-                })
+                }
 
             # Parse JSON action
             decision = self._parse_llm_json(llm_response_text)
@@ -155,11 +248,11 @@ class AutonomousAgentLoop:
             action = decision.get("action", "call_tool")
 
             # Stream thought event to frontend
-            yield format_sse({
+            yield {
                 "type": "thought",
                 "step_index": step_idx,
                 "content": thought,
-            })
+            }
 
             if action == "final_answer":
                 answer_text = decision.get("answer", "")
@@ -169,11 +262,11 @@ class AutonomousAgentLoop:
                     answer_text = "I have reviewed the repository context and completed your request."
 
                 # Stream answer delta and citations
-                yield format_sse({"type": "answer_delta", "delta": answer_text})
-                yield format_sse({"type": "citations", "citations": citations})
-                
+                yield {"type": "answer_delta", "delta": answer_text}
+                yield {"type": "citations", "citations": citations}
+
                 total_latency = round((time.perf_counter() - loop_start) * 1000.0, 2)
-                yield format_sse({"type": "done", "total_latency_ms": total_latency})
+                yield {"type": "done", "total_latency_ms": total_latency}
                 return
 
             # Otherwise, execute requested tool call
@@ -183,14 +276,14 @@ class AutonomousAgentLoop:
             title = self._get_tool_title(tool_name)
 
             # Stream tool_start event
-            yield format_sse({
+            yield {
                 "type": "tool_start",
                 "step_id": step_id,
                 "step_index": step_idx,
                 "tool_name": tool_name,
                 "title": title,
                 "args": tool_args,
-            })
+            }
 
             # Execute tool dynamically
             t0 = time.perf_counter()
@@ -201,6 +294,7 @@ class AutonomousAgentLoop:
                 vector_client=vector_client,
                 repo_id=repo_id,
                 branch=branch,
+                project_id=project_id,
             )
             t_latency = round((time.perf_counter() - t0) * 1000.0, 2)
 
@@ -220,18 +314,19 @@ class AutonomousAgentLoop:
             citations.extend(step_citations)
 
             # Yield tool_end event
-            yield format_sse({
+            tool_status = "failed" if isinstance(parsed_raw, dict) and parsed_raw.get("error") else "completed"
+            yield {
                 "type": "tool_end",
                 "step_id": step_id,
                 "step_index": step_idx,
                 "tool_name": tool_name,
                 "title": title,
-                "status": "completed",
+                "status": tool_status,
                 "latency_ms": t_latency,
                 "args": tool_args,
                 "summary": summary,
                 "raw_output": parsed_raw,
-            })
+            }
 
             # Record observation in loop context
             observations.append({
@@ -271,21 +366,19 @@ class AutonomousAgentLoop:
                 await asyncio.wait_for(asyncio.shield(synth_task), timeout=2.5)
             except asyncio.TimeoutError:
                 if not synth_task.done():
-                    yield ": ping\n\n"
+                    yield {"type": "ping"}
         final_answer = await synth_task
-        yield format_sse({"type": "answer_delta", "delta": final_answer})
-        yield format_sse({"type": "citations", "citations": citations})
+        yield {"type": "answer_delta", "delta": final_answer}
+        yield {"type": "citations", "citations": citations}
 
         total_latency = round((time.perf_counter() - loop_start) * 1000.0, 2)
-        yield format_sse({"type": "done", "total_latency_ms": total_latency})
+        yield {"type": "done", "total_latency_ms": total_latency}
 
     async def _call_llm_json(self, prompt: str, system_prompt: str) -> str:
         """Helper to invoke Orchestrator LLM with JSON format expectation."""
         return await self.llm_client.call_orchestrator_json(prompt, system_prompt)
 
     def _parse_llm_json(self, text: str) -> Dict[str, Any]:
-        if not text:
-            return {"action": "call_tool", "tool_name": "hybrid_search", "thought": "Executing default hybrid search..."}
         if not text:
             return {"action": "call_tool", "tool_name": "hybrid_search", "thought": "Executing default hybrid search..."}
         try:
@@ -307,6 +400,9 @@ class AutonomousAgentLoop:
 
     def _get_tool_title(self, tool_name: str) -> str:
         titles = {
+            "retrieve_context": "Governed Context Engine",
+            "get_governed_context": "Governed Context Engine",
+            "context_engine": "Governed Context Engine",
             "hybrid_search": "Unified Vector & Neo4j Graph Search",
             "vector_search": "ChromaDB Semantic Vector Search",
             "get_symbol_details": "Neo4j Symbol & Call Graph Analysis",
@@ -324,7 +420,31 @@ class AutonomousAgentLoop:
         citations = []
         c_id = start_citation_id
 
-        if tool_name == "vector_search":
+        if tool_name in ("retrieve_context", "get_governed_context", "context_engine"):
+            items = parsed_raw.get("items", [])
+            for itm in items:
+                src = itm.get("source", {}) if isinstance(itm, dict) else {}
+                meta = itm.get("metadata", {}) if isinstance(itm, dict) else {}
+                content = itm.get("content", "") if isinstance(itm, dict) else ""
+                file_path = src.get("file_path") or meta.get("file_path") or itm.get("title", "repository")
+                symbol = meta.get("symbol") or meta.get("name") or src.get("entity_uid")
+                start_l = src.get("start_line")
+                end_l = src.get("end_line")
+                lines_str = f"{start_l}-{end_l}" if start_l and end_l else meta.get("line_range")
+                score = itm.get("relevance_score", 0.0) if isinstance(itm, dict) else 0.0
+                citations.append({
+                    "id": c_id,
+                    "file_path": file_path,
+                    "symbol": symbol,
+                    "lines": lines_str,
+                    "snippet": content[:300] + ("..." if len(content) > 300 else ""),
+                    "source_type": src.get("kind", "graph"),
+                    "distance": round(1.0 - float(score), 4) if score else None,
+                })
+                c_id += 1
+            return f"Retrieved {len(items)} governed item(s) across graph, vector, and source.", citations
+
+        elif tool_name == "vector_search":
             hits = parsed_raw.get("results", [])
             for h in hits:
                 meta = h.get("metadata", {})

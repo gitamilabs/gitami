@@ -1,8 +1,7 @@
 import json
 import logging
-import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from src.agents.llm_client import DualLLMClient
 from src.context import ContextEngine, ContextRequest, get_governed_engine
@@ -35,7 +34,7 @@ def clean_json_text(text: str) -> str:
     return cleaned.strip()
 
 
-def parse_llm_json(raw_text: str, fallback_factory: Optional[callable] = None) -> Any:
+def parse_llm_json(raw_text: str, fallback_factory: Optional[Callable[[], Any]] = None) -> Any:
     """Safely extracts JSON from an LLM response string."""
     if not raw_text:
         return fallback_factory() if fallback_factory else {}
@@ -65,9 +64,13 @@ class BaseAgent:
         self.graph_client = graph_client or Neo4jClient()
         self.vector_client = vector_client or VectorKBClient()
 
-    def get_context_engine(self, repo_id: str) -> ContextEngine:
+    def get_context_engine(
+        self, repo_id: str, project_id: Optional[str] = None
+    ) -> ContextEngine:
         """Constructs an authorized ContextEngine instance for the target repository."""
-        return get_governed_engine(repo_id, self.graph_client, self.vector_client)
+        return get_governed_engine(
+            repo_id, self.graph_client, self.vector_client, project_id=project_id
+        )
 
     async def fetch_governed_context(
         self,
@@ -76,12 +79,14 @@ class BaseAgent:
         branch: str = "main",
         max_items: int = 4,
         max_tokens: int = 2500,
+        project_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """Retrieves governed, scored context items from the unified intelligence layer."""
-        engine = self.get_context_engine(repo_id)
+        effective_project = project_id or repo_id
+        engine = self.get_context_engine(repo_id, project_id=effective_project)
         try:
             req = ContextRequest(
-                project_id=repo_id,
+                project_id=effective_project,
                 query=query,
                 repository_ids=[repo_id],
                 branch=branch,

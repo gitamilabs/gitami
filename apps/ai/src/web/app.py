@@ -12,7 +12,6 @@ from src.web.deps import (
     get_shared_vector_client,
 )
 from src.web.routes import all_routers
-from src.web.routes.chat import _compress_retrieved_context, _execute_single_tool
 from src.web.routes.context import retrieve_project_context
 from src.web.schemas import (
     ChatMessage,
@@ -70,8 +69,6 @@ __all__ = [
     "app",
     "get_shared_graph_client",
     "get_shared_vector_client",
-    "_execute_single_tool",
-    "_compress_retrieved_context",
     "retrieve_project_context",
     "ChatMessage",
     "ChatRequest",

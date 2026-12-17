@@ -137,6 +137,127 @@ async def get_all_symbols(client: Neo4jClient, repo_id: str, branch: str) -> Lis
     return [r["symbol"] for r in records if "symbol" in r]
 
 
+async def get_repo_structure(
+    client: Neo4jClient, repo_id: str, branch: str = "main"
+) -> List[Dict[str, Any]]:
+    """Retrieve file and symbol hierarchy records for a repository."""
+    sym_pred = symbol_label_predicate("s")
+    query = f"""
+    MATCH (f:File)
+    WHERE (f.repo_id = $repo_id OR toLower(f.repo_id) = toLower($repo_id))
+      AND ($branch IS NULL OR $branch = '' OR f.branch = $branch OR f.branch IS NULL)
+    WITH f.file_path AS file_path, head(collect(f)) AS f
+    OPTIONAL MATCH (f)-[:DEFINES]->(s)
+    WHERE s IS NULL OR ({sym_pred})
+    WITH file_path, f, collect(CASE WHEN s IS NOT NULL AND s.name IS NOT NULL THEN {{
+        name: s.name,
+        kind: coalesce(s.kind, split(coalesce(s.uid, ''), ':')[0], 'symbol'),
+        qname: coalesce(s.qualified_name, s.name)
+    }} END) AS raw_symbols
+    RETURN file_path, f.language AS language, [sym IN raw_symbols WHERE sym IS NOT NULL] AS symbols
+    ORDER BY file_path
+    """
+    return await client.execute_query(query, {"repo_id": repo_id, "branch": branch})
+
+
+async def get_file_symbol_details(
+    client: Neo4jClient, repo_id: str, branch: str, file_query: str
+) -> List[Dict[str, Any]]:
+    """Retrieve symbols defined in a matching file along with their callers and callees."""
+    sym_pred = symbol_label_predicate("s")
+    caller_pred = symbol_label_predicate("caller")
+    callee_pred = symbol_label_predicate("callee")
+    query = f"""
+    MATCH (f:File)
+    WHERE (f.repo_id = $repo_id OR toLower(f.repo_id) = toLower($repo_id))
+      AND ($branch IS NULL OR $branch = '' OR f.branch = $branch OR f.branch IS NULL)
+      AND (f.file_path = $qname
+           OR toLower(f.file_path) ENDS WITH toLower('/' + $qname)
+           OR toLower(f.file_path) CONTAINS toLower($qname))
+    MATCH (f)-[:DEFINES]->(s)
+    WHERE {sym_pred}
+    OPTIONAL MATCH (caller)-[:CALLS]->(s)
+    WHERE caller IS NULL OR ({caller_pred})
+    OPTIONAL MATCH (s)-[:CALLS]->(callee)
+    WHERE callee IS NULL OR ({callee_pred})
+    RETURN f.file_path AS file_path,
+           s.name AS symbol,
+           coalesce(s.kind, split(coalesce(s.uid, ''), ':')[0], 'symbol') AS kind,
+           s.signature AS signature,
+           collect(DISTINCT caller.name) AS callers,
+           collect(DISTINCT callee.name) AS callees
+    """
+    return await client.execute_query(
+        query, {"repo_id": repo_id, "branch": branch, "qname": file_query}
+    )
+
+
+async def get_file_dependencies(
+    client: Neo4jClient, repo_id: str, branch: str, file_path: str
+) -> List[Dict[str, Any]]:
+    """Retrieve incoming/outgoing file dependencies and external packages for a file."""
+    sym_pred = symbol_label_predicate("sym")
+    sym2_pred = symbol_label_predicate("sym2")
+    query = f"""
+    MATCH (f:File)
+    WHERE (f.repo_id = $repo_id OR toLower(f.repo_id) = toLower($repo_id))
+      AND ($branch IS NULL OR $branch = '' OR f.branch = $branch OR f.branch IS NULL)
+      AND (f.file_path = $fp
+           OR toLower(f.file_path) ENDS WITH toLower('/' + $fp)
+           OR toLower(f.file_path) CONTAINS toLower($fp))
+
+    OPTIONAL MATCH (other:File)-[:DEPENDS_ON_FILE]->(f)
+    WHERE (other.repo_id = $repo_id OR toLower(other.repo_id) = toLower($repo_id))
+    OPTIONAL MATCH (other2:File)-[:IMPORTS]->(sym)<-[:DEFINES]-(f)
+    WHERE (other2.repo_id = $repo_id OR toLower(other2.repo_id) = toLower($repo_id))
+      AND ({sym_pred})
+
+    OPTIONAL MATCH (f)-[:DEPENDS_ON_FILE]->(target:File)
+    WHERE (target.repo_id = $repo_id OR toLower(target.repo_id) = toLower($repo_id))
+    OPTIONAL MATCH (f)-[:IMPORTS]->(sym2)<-[:DEFINES]-(target2:File)
+    WHERE (target2.repo_id = $repo_id OR toLower(target2.repo_id) = toLower($repo_id))
+      AND ({sym2_pred})
+
+    OPTIONAL MATCH (f)-[:DEPENDS_ON]->(pkg:Package)
+    WHERE (pkg.repo_id = $repo_id OR toLower(pkg.repo_id) = toLower($repo_id))
+
+    RETURN f.file_path AS file_path,
+           collect(DISTINCT coalesce(other.file_path, other2.file_path)) AS imported_by_files,
+           collect(DISTINCT coalesce(target.file_path, target2.file_path)) AS imports_files,
+           collect(DISTINCT pkg.name) AS external_packages
+    LIMIT 5
+    """
+    return await client.execute_query(
+        query, {"repo_id": repo_id, "branch": branch, "fp": file_path}
+    )
+
+
+async def search_symbols(
+    client: Neo4jClient,
+    repo_id: str,
+    branch: str,
+    query_str: str,
+    limit: int = 20,
+) -> List[Dict[str, Any]]:
+    """Fuzzy search symbol nodes matching query_str within repo_id and branch."""
+    sym_pred = symbol_label_predicate("s")
+    query = f"""
+    MATCH (s)
+    WHERE {sym_pred}
+      AND (s.repo_id = $repo_id OR toLower(s.repo_id) = toLower($repo_id))
+      AND ($branch IS NULL OR $branch = '' OR s.branch = $branch OR s.branch IS NULL)
+      AND (toLower(s.name) CONTAINS toLower($query_str)
+           OR toLower(s.qualified_name) CONTAINS toLower($query_str)
+           OR toLower(s.file_path) CONTAINS toLower($query_str))
+    RETURN properties(s) AS symbol
+    LIMIT $limit
+    """
+    records = await client.execute_query(
+        query, {"repo_id": repo_id, "branch": branch, "query_str": query_str, "limit": limit}
+    )
+    return [r["symbol"] for r in records if "symbol" in r]
+
+
 async def _resolve_canonical_repo(
     client: Neo4jClient,
     repo_id: str,

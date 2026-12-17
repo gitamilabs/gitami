@@ -2,17 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set
 
-from src.context.authorization import AuthorizationError, ContextAuthorizer, StaticAuthResolver
+from src.context.authorization import ContextAuthorizer, StaticAuthResolver
 from src.context.budgeting import ContextBudget, ContextBudgeter
 from src.context.contracts import (
-    AuthorizedScope,
     ContextItem,
-    ContextItemType,
     ContextRequest,
     ContextResult,
     ContextSource,
@@ -120,6 +117,7 @@ class ContextEngine:
                     scope=scope,
                     limit=request.max_items,
                     repo_status=request.repo_status,
+                    content_type=request.content_type,
                 )
             )
             task_names.append("semantic")

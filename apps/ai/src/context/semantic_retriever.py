@@ -1,18 +1,33 @@
 from __future__ import annotations
 
+import asyncio
 import logging
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from src.context.contracts import (
     AuthorizedScope,
     ContextItem,
     ContextItemType,
-    ContextSource,
 )
 from src.context.provenance import create_source
 from src.vector.client import VectorKBClient
 
 logger = logging.getLogger(__name__)
+
+
+def _normalize_content_type(content_type: Optional[str]) -> Optional[str]:
+    if not content_type:
+        return None
+    ct_lower = content_type.lower()
+    if "code" in ct_lower:
+        return "code"
+    if "pr" in ct_lower or "pull" in ct_lower:
+        return "pr"
+    if "commit" in ct_lower:
+        return "commit"
+    if "issue" in ct_lower:
+        return "issue"
+    return content_type
 
 
 class SemanticRetriever:
@@ -30,26 +45,41 @@ class SemanticRetriever:
         scope: AuthorizedScope,
         limit: int = 10,
         repo_status: Optional[str] = None,
+        content_type: Optional[str] = None,
     ) -> List[ContextItem]:
         if not scope.allowed_repo_ids:
             return []
 
         items: List[ContextItem] = []
         n_per_repo = max(2, limit // max(len(scope.allowed_repo_ids), 1))
+        normalized_ct = _normalize_content_type(content_type)
 
         for repo_id in scope.allowed_repo_ids:
             try:
-                # Query with where filter on repo and project_id
-                where_filter = {"repo": repo_id}
+                base_filter: Dict[str, Any] = {"repo": repo_id}
                 if scope.project_id and scope.project_id != "default":
-                    where_filter["project_id"] = scope.project_id
+                    base_filter["project_id"] = scope.project_id
 
-                res = self.client.query(
+                where_filter = dict(base_filter)
+                if normalized_ct:
+                    where_filter["content_type"] = normalized_ct
+
+                res = await asyncio.to_thread(
+                    self.client.query,
                     query_texts=[query],
                     n_results=n_per_repo,
                     where=where_filter,
                     project_id=scope.project_id,
                 )
+                has_docs = bool(res and res.get("documents") and len(res["documents"]) > 0 and res["documents"][0])
+                if not has_docs and normalized_ct:
+                    res = await asyncio.to_thread(
+                        self.client.query,
+                        query_texts=[query],
+                        n_results=n_per_repo,
+                        where=base_filter,
+                        project_id=scope.project_id,
+                    )
             except Exception as e:
                 logger.warning(f"Vector search failed for repo '{repo_id}': {e}")
                 continue
