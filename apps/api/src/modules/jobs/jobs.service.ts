@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { StatusCodes } from "http-status-codes";
 import { db } from "@/db";
-import { backgroundJobs, type BackgroundJob } from "@/db/schema";
+import { backgroundJobs, indexJobs, type BackgroundJob } from "@/db/schema";
 import { jobPayloadSchemas } from "@/modules/jobs/jobs.schema";
 import type {
   EnqueueJobOptions,
@@ -93,7 +93,7 @@ export class JobsService {
     const now = this.now();
     const leaseExpiresAt = new Date(now.getTime() + leaseMs);
 
-    await this.db.execute(sql`
+    const expiredFailedResult = await this.db.execute(sql`
       UPDATE background_jobs
       SET status = 'FAILED',
           locked_by = NULL,
@@ -108,7 +108,21 @@ export class JobsService {
           AND attempts >= max_attempts
         FOR UPDATE SKIP LOCKED
       )
+      RETURNING type, payload, last_error
     `);
+
+    for (const row of extractExecuteRows(expiredFailedResult)) {
+      await this.reconcileExhaustedIndexJob(
+        String(row.type),
+        row.payload,
+        String(
+          row.lastError ??
+            row.last_error ??
+            "Lease expired after reaching maximum attempts",
+        ),
+        now,
+      );
+    }
 
     const result = await this.db.execute(sql`
       WITH candidate AS (
@@ -233,7 +247,46 @@ export class JobsService {
       .where(ownedRunningCondition(jobId, workerId))
       .returning();
 
+    if (isExhausted && updated) {
+      await this.reconcileExhaustedIndexJob(
+        updated.type,
+        updated.payload,
+        errorMessage,
+        now,
+      );
+    }
+
     return updated ? toTypedJob(updated) : null;
+  }
+
+  private async reconcileExhaustedIndexJob(
+    type: string,
+    payload: unknown,
+    errorMessage: string,
+    completedAt: Date,
+  ): Promise<void> {
+    if (type !== "INDEX_FULL" && type !== "INDEX_INCREMENTAL") {
+      return;
+    }
+    const indexJobId =
+      typeof payload === "object" &&
+      payload !== null &&
+      "indexJobId" in payload &&
+      typeof (payload as { indexJobId?: unknown }).indexJobId === "string"
+        ? (payload as { indexJobId: string }).indexJobId
+        : null;
+    if (!indexJobId) {
+      return;
+    }
+
+    await this.db
+      .update(indexJobs)
+      .set({
+        status: "FAILED",
+        error: errorMessage,
+        completedAt,
+      })
+      .where(eq(indexJobs.id, indexJobId));
   }
 
   /**

@@ -437,13 +437,12 @@ describe("Projects Module", () => {
         progress: 0,
       });
 
-      const calledUrls: string[] = [];
-      const mockFetchAI: FetchAIServiceFn = async (path) => {
-        calledUrls.push(path);
-        return new Response(JSON.stringify({ symbols_parsed: 10 }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
+      const enqueuedJobs: Array<{ type: string; payload: unknown }> = [];
+      const mockJobsService = {
+        enqueue: async (type: string, payload: unknown) => {
+          enqueuedJobs.push({ type, payload });
+          return { id: "bg-job-1" } as never;
+        },
       };
 
       const { db } = createMockProjectsDb({
@@ -457,7 +456,7 @@ describe("Projects Module", () => {
       });
 
       const app = createTestApp(
-        new ProjectsService({ db, fetchAIService: mockFetchAI }),
+        new ProjectsService({ db, jobsService: mockJobsService }),
       );
 
       const invalidRes = await app.request("/projects/core-platform/builds", {
@@ -481,9 +480,16 @@ describe("Projects Module", () => {
       expect(okBody.data.build.status).toBe("RUNNING");
       expect(okBody.data.build.currentStage).toBe("SNAPSHOT");
 
-      // Wait a tick for async background ingest call
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      expect(calledUrls).toContain("/api/ingest");
+      expect(enqueuedJobs).toEqual([
+        {
+          type: "INDEX_FULL",
+          payload: {
+            indexJobId: createdJob.id,
+            connectedRepoId: repo.id,
+            branch: "develop",
+          },
+        },
+      ]);
 
       const missingRepoRes = await app.request("/projects/core-platform/builds", {
         method: "POST",
@@ -491,6 +497,156 @@ describe("Projects Module", () => {
         body: JSON.stringify({ repositoryId: "missing-repo" }),
       });
       expect(missingRepoRes.status).toBe(StatusCodes.NOT_FOUND);
+    });
+
+    it("runIndexFullJob streams NDJSON stages into index_jobs and renews the job lease", async () => {
+      const repo = makeRepository({ githubRepoId: "local:repo-1" });
+      const { db, state } = createMockProjectsDb({
+        selectQueue: [[repo]],
+      });
+
+      const ndjsonChunks = [
+        JSON.stringify({ stage: "DISCOVERY", status: "RUNNING", stats: { files: 5 } }) + "\n",
+        JSON.stringify({ stage: "AST_ANALYSIS", status: "RUNNING", stats: { symbols: 20 } }) + "\n",
+        JSON.stringify({ stage: "COMPLETED", status: "COMPLETED", stats: { symbols: 20 } }) + "\n",
+      ];
+
+      const stream = new ReadableStream({
+        start(controller) {
+          for (const chunk of ndjsonChunks) {
+            controller.enqueue(new TextEncoder().encode(chunk));
+          }
+          controller.close();
+        },
+      });
+
+      const mockFetchAI: FetchAIServiceFn = async () =>
+        new Response(stream, {
+          status: 200,
+          headers: { "Content-Type": "application/x-ndjson" },
+        });
+
+      let renewCalls = 0;
+      const service = new ProjectsService({ db, fetchAIService: mockFetchAI });
+      await service.runIndexFullJob(
+        {
+          indexJobId: "index-job-1",
+          connectedRepoId: repo.id,
+          branch: "main",
+        },
+        {
+          renewLease: async () => {
+            renewCalls += 1;
+            return true;
+          },
+          signal: new AbortController().signal,
+        },
+      );
+
+      expect(renewCalls).toBe(3);
+      expect(state.updatedRows).toHaveLength(3);
+      const lastUpdate = state.updatedRows[state.updatedRows.length - 1]!.values as Record<string, unknown>;
+      expect(lastUpdate.stage).toBe("COMPLETED");
+      expect(lastUpdate.status).toBe("COMPLETED");
+    });
+
+    it("runIndexFullJob throws when AI service returns an error so JobsWorker can retry", async () => {
+      const repo = makeRepository({ githubRepoId: "local:repo-1" });
+      const { db } = createMockProjectsDb({
+        selectQueue: [[repo]],
+      });
+
+      const mockFetchAI: FetchAIServiceFn = async () =>
+        new Response(JSON.stringify({ detail: "AI service overloaded" }), {
+          status: 503,
+          headers: { "Content-Type": "application/json" },
+        });
+
+      const service = new ProjectsService({ db, fetchAIService: mockFetchAI });
+
+      await expect(
+        service.runIndexFullJob(
+          {
+            indexJobId: "index-job-1",
+            connectedRepoId: repo.id,
+            branch: "main",
+          },
+          {
+            renewLease: async () => true,
+            signal: new AbortController().signal,
+          },
+        ),
+      ).rejects.toThrow("AI service overloaded");
+    });
+
+    it("runIndexFullJob throws on NDJSON stream disconnect or FAILED event so JobsWorker can retry", async () => {
+      const repo = makeRepository({ githubRepoId: "local:repo-1" });
+      const { db, state } = createMockProjectsDb({
+        selectQueue: [[repo], [repo]],
+      });
+
+      const disconnectStream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              JSON.stringify({ stage: "DISCOVERY", status: "RUNNING" }) + "\n",
+            ),
+          );
+          controller.close();
+        },
+      });
+
+      const failedEventStream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              JSON.stringify({
+                stage: "AST_ANALYSIS",
+                status: "FAILED",
+                error: "Parser crashed",
+              }) + "\n",
+            ),
+          );
+          controller.close();
+        },
+      });
+
+      let call = 0;
+      const service = new ProjectsService({
+        db,
+        fetchAIService: async () => {
+          call += 1;
+          return new Response(call === 1 ? disconnectStream : failedEventStream, {
+            status: 200,
+            headers: { "Content-Type": "application/x-ndjson" },
+          });
+        },
+      });
+
+      const ctx = {
+        renewLease: async () => true,
+        signal: new AbortController().signal,
+      };
+
+      await expect(
+        service.runIndexFullJob(
+          { indexJobId: "index-job-2", connectedRepoId: repo.id, branch: "main" },
+          ctx,
+        ),
+      ).rejects.toThrow("Indexing stream disconnected unexpectedly");
+
+      await expect(
+        service.runIndexFullJob(
+          { indexJobId: "index-job-3", connectedRepoId: repo.id, branch: "main" },
+          ctx,
+        ),
+      ).rejects.toThrow("Parser crashed");
+
+      // Should NOT have marked index_jobs FAILED prematurely during retryable handler throws
+      const failedUpdates = state.updatedRows.filter(
+        (u) => (u.values as Record<string, unknown>).status === "FAILED",
+      );
+      expect(failedUpdates).toHaveLength(0);
     });
   });
 

@@ -11,6 +11,7 @@ import type { AuthContextVariables } from "@/middlewares/auth.middleware";
 import type { verifySessionToken } from "@/modules/auth/auth.service";
 import type { getUserByGithubId } from "@/modules/auth/auth.service";
 import type { evaluatePRWithAIService } from "@/modules/pr/pr.service";
+import type { JobsService } from "@/modules/jobs/jobs.service";
 import type { fetchAIService, getAIServiceUrl } from "@/utils/ai-client";
 
 export type GitHubDatabase = typeof db;
@@ -23,6 +24,7 @@ export type GetAIServiceUrlFn = typeof getAIServiceUrl;
 export type VerifySessionTokenFn = typeof verifySessionToken;
 export type GetUserByGithubIdFn = typeof getUserByGithubId;
 export type EvaluatePRWithAIServiceFn = typeof evaluatePRWithAIService;
+export type WebhookJobsQueue = Pick<JobsService, "enqueue">;
 
 export interface GitHubFsOps {
   existsSync: typeof fs.existsSync;
@@ -63,6 +65,7 @@ export interface WebhookServiceDeps {
     owner: string,
     repo: string,
   ) => Promise<string | null>;
+  jobsService?: WebhookJobsQueue;
   webhookSecret?: string;
 }
 

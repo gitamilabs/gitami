@@ -17,6 +17,15 @@ import {
   getInstallationAccessToken,
   getInstallationTokenForRepo,
 } from "@/modules/github/github-app.service";
+import {
+  createLinkedAbortController,
+  streamIndexJobNdjson,
+} from "@/modules/jobs/index-stream";
+import defaultJobsService from "@/modules/jobs/jobs.service";
+import type {
+  IndexFullPayload,
+  JobHandlerContext,
+} from "@/modules/jobs/jobs.types";
 import { listPullRequestsForProject } from "@/modules/pr/pr.service";
 import type {
   GraphQuery,
@@ -25,7 +34,6 @@ import type {
 import type {
   AIGraphPayload,
   AIIngestResultPayload,
-  AIIngestStreamEvent,
   BuildStage,
   FetchAIServiceFn,
   FormattedBuild,
@@ -38,6 +46,7 @@ import type {
   ProjectAccessContext,
   ProjectDetails,
   ProjectsDatabase,
+  ProjectsJobsQueue,
   ProjectsServiceDeps,
 } from "@/modules/projects/projects.types";
 import { generateSlug } from "@/modules/teams/teams.service";
@@ -111,6 +120,7 @@ export class ProjectsService {
   private readonly resolveInstallationToken: GetInstallationAccessTokenFn;
   private readonly resolveRepoToken: GetInstallationTokenForRepoFn;
   private readonly listPRsForProject: ListPullRequestsForProjectFn;
+  private readonly jobsService: ProjectsJobsQueue;
 
   constructor(deps: ProjectsServiceDeps = {}) {
     this.db = deps.db ?? db;
@@ -121,6 +131,7 @@ export class ProjectsService {
       deps.getInstallationTokenForRepo ?? getInstallationTokenForRepo;
     this.listPRsForProject =
       deps.listPullRequestsForProject ?? listPullRequestsForProject;
+    this.jobsService = deps.jobsService ?? defaultJobsService;
   }
 
   /**
@@ -441,10 +452,10 @@ export class ProjectsService {
       });
     }
 
-    this.executeBackgroundBuild(job.id, repo, targetBranch).catch((err) => {
-      logger.error(`Background build execution error for job ${job.id}`, {
-        error: err instanceof Error ? err.message : String(err),
-      });
+    await this.jobsService.enqueue("INDEX_FULL", {
+      indexJobId: job.id,
+      connectedRepoId: repo.id,
+      branch: targetBranch,
     });
 
     return formatBuildWithStages(job);
@@ -646,10 +657,39 @@ export class ProjectsService {
     return token;
   }
 
+  /**
+   * Durable job handler for `INDEX_FULL`: resolves the connected repository
+   * and executes full Knowledge Map indexing with lease renewal.
+   */
+  async runIndexFullJob(
+    payload: IndexFullPayload,
+    ctx: JobHandlerContext,
+  ): Promise<void> {
+    const [repo] = await this.db
+      .select()
+      .from(connectedRepositories)
+      .where(eq(connectedRepositories.id, payload.connectedRepoId))
+      .limit(1);
+
+    if (!repo) {
+      throw new Error(
+        `Connected repository ${payload.connectedRepoId} not found`,
+      );
+    }
+
+    await this.executeBackgroundBuild(
+      payload.indexJobId,
+      repo,
+      payload.branch,
+      ctx,
+    );
+  }
+
   private async executeBackgroundBuild(
     jobId: string,
     repo: ConnectedRepository,
     branch: string,
+    ctx?: JobHandlerContext,
   ): Promise<void> {
     const token = await this.resolveGitHubToken(repo);
     const cleanRootDir = repo.rootDirectory?.trim() || undefined;
@@ -674,8 +714,10 @@ export class ProjectsService {
           root_directory: cleanRootDir,
         };
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10 * 60 * 1000);
+    const { controller, cleanup } = createLinkedAbortController(
+      10 * 60 * 1000,
+      ctx?.signal,
+    );
 
     try {
       const res = await this.fetchAI(
@@ -690,7 +732,6 @@ export class ProjectsService {
       );
 
       if (!res.ok) {
-        clearTimeout(timeoutId);
         const errData = (await res
           .json()
           .catch(() => ({}))) as AIIngestResultPayload;
@@ -698,6 +739,9 @@ export class ProjectsService {
           errData.detail ||
           errData.error ||
           `AI service returned status ${res.status}`;
+        if (ctx) {
+          throw new Error(errorMsg);
+        }
         await this.db
           .update(indexJobs)
           .set({
@@ -711,59 +755,14 @@ export class ProjectsService {
 
       const contentType = res.headers.get("content-type") || "";
       if (contentType.includes("ndjson") && res.body) {
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        let lastStatus = "RUNNING";
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() || "";
-
-          for (const line of lines) {
-            if (!line.trim()) continue;
-            try {
-              const event = JSON.parse(line) as AIIngestStreamEvent;
-              if (event.status) {
-                lastStatus = event.status;
-              }
-              if (event.stage) {
-                await this.db
-                  .update(indexJobs)
-                  .set({
-                    stage: event.stage,
-                    stats: event.stats || {},
-                    error: event.error || null,
-                    status: event.status || "RUNNING",
-                    completedAt:
-                      event.status === "COMPLETED" || event.status === "FAILED"
-                        ? new Date()
-                        : undefined,
-                  })
-                  .where(eq(indexJobs.id, jobId));
-              }
-            } catch {
-              // ignore malformed ndjson line
-            }
-          }
-        }
-
-        if (lastStatus !== "COMPLETED" && lastStatus !== "FAILED") {
-          logger.warn(
-            `Build stream ended unexpectedly without completion for job ${jobId}`,
-          );
-          await this.db
-            .update(indexJobs)
-            .set({
-              status: "FAILED",
-              error: "Build stream disconnected unexpectedly before completion",
-              completedAt: new Date(),
-            })
-            .where(eq(indexJobs.id, jobId));
-        }
+        await streamIndexJobNdjson({
+          db: this.db,
+          indexJobId: jobId,
+          body: res.body,
+          disconnectMessage:
+            "Indexing stream disconnected unexpectedly before completion",
+          ctx,
+        });
       } else {
         const data = (await res.json()) as AIIngestResultPayload;
         await this.db
@@ -794,6 +793,10 @@ export class ProjectsService {
           ? err.message
           : "Failed to complete indexing build";
 
+      if (ctx) {
+        throw err instanceof Error ? err : new Error(errorMsg);
+      }
+
       await this.db
         .update(indexJobs)
         .set({
@@ -803,7 +806,7 @@ export class ProjectsService {
         })
         .where(eq(indexJobs.id, jobId));
     } finally {
-      clearTimeout(timeoutId);
+      cleanup();
     }
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { SQL } from "drizzle-orm";
-import type { BackgroundJob } from "@/db/schema";
+import { indexJobs, type BackgroundJob } from "@/db/schema";
 import { JobsService } from "@/modules/jobs/jobs.service";
 import type { JobsDatabase } from "@/modules/jobs/jobs.types";
 
@@ -73,9 +73,14 @@ function createFakeJobsDb(initialJobs: BackgroundJob[] = []): {
   db: JobsDatabase;
   jobs: BackgroundJob[];
   executedSql: string[];
+  indexJobUpdates: Array<{ values: Record<string, unknown>; indexJobId: string }>;
 } {
   const jobs: BackgroundJob[] = [...initialJobs];
   const executedSql: string[] = [];
+  const indexJobUpdates: Array<{
+    values: Record<string, unknown>;
+    indexJobId: string;
+  }> = [];
   let seq = 1;
 
   const db = {
@@ -112,17 +117,31 @@ function createFakeJobsDb(initialJobs: BackgroundJob[] = []): {
         }),
       }),
     }),
-    update: () => ({
-      set: (updates: Partial<BackgroundJob>) => ({
-        where: (whereExpr: unknown) => ({
-          returning: async () => {
+    update: (table: unknown) => ({
+      set: (updates: Partial<BackgroundJob> & Record<string, unknown>) => ({
+        where: (whereExpr: unknown) => {
+          const executeUpdate = async () => {
+            if (table === indexJobs) {
+              const [indexJobId] = extractWhereParams(whereExpr);
+              indexJobUpdates.push({
+                values: updates as Record<string, unknown>,
+                indexJobId: String(indexJobId ?? ""),
+              });
+              return [{ id: indexJobId }];
+            }
             const matched = matchOwnedRunning(jobs, whereExpr);
             for (const job of matched) {
               Object.assign(job, updates);
             }
             return matched;
-          },
-        }),
+          };
+          const promise = executeUpdate();
+          return {
+            returning: () => promise,
+            then: promise.then.bind(promise),
+            catch: promise.catch.bind(promise),
+          };
+        },
       }),
     }),
     execute: async (query: SQL) => {
@@ -133,6 +152,11 @@ function createFakeJobsDb(initialJobs: BackgroundJob[] = []): {
       if (text.includes("SET status = 'FAILED'") && text.includes("FOR UPDATE SKIP LOCKED")) {
         const now = params[0] as Date;
         const now2 = params[1] as Date;
+        const failedRows: Array<{
+          type: string;
+          payload: Record<string, unknown>;
+          last_error: string | null;
+        }> = [];
         for (const job of jobs) {
           if (
             job.status === "RUNNING" &&
@@ -146,9 +170,14 @@ function createFakeJobsDb(initialJobs: BackgroundJob[] = []): {
             job.completedAt = now;
             job.lastError =
               job.lastError ?? "Lease expired after reaching maximum attempts";
+            failedRows.push({
+              type: job.type,
+              payload: job.payload,
+              last_error: job.lastError,
+            });
           }
         }
-        return [];
+        return failedRows;
       }
 
       // Atomic claim via FOR UPDATE SKIP LOCKED
@@ -192,7 +221,7 @@ function createFakeJobsDb(initialJobs: BackgroundJob[] = []): {
     },
   } as unknown as JobsDatabase;
 
-  return { db, jobs, executedSql };
+  return { db, jobs, executedSql, indexJobUpdates };
 }
 
 describe("JobsService", () => {
@@ -448,6 +477,91 @@ describe("JobsService", () => {
       expect(exhausted?.lastError).toBe("Final failure");
       expect(exhausted?.completedAt).toEqual(currentTime);
       expect(exhausted?.lockedBy).toBeNull();
+    });
+
+    it("marks linked index_jobs row FAILED only when an indexing job exhausts maxAttempts", async () => {
+      let currentTime = new Date("2026-12-17T10:00:00.000Z");
+      const { db, indexJobUpdates } = createFakeJobsDb();
+      const service = new JobsService({
+        db,
+        now: () => currentTime,
+        baseBackoffMs: 1_000,
+      });
+
+      const enqueued = await service.enqueue(
+        "INDEX_FULL",
+        {
+          indexJobId: "idx-job-1",
+          connectedRepoId: "repo-1",
+          branch: "main",
+        },
+        { maxAttempts: 2 },
+      );
+
+      // Attempt 1 fails -> still retrying, index_jobs must NOT be marked FAILED yet
+      await service.claimNextJob("worker-1", 30_000);
+      currentTime = new Date("2026-12-17T10:00:01.000Z");
+      await service.failJob(enqueued.id, "worker-1", "Transient AI 503");
+      expect(indexJobUpdates).toHaveLength(0);
+
+      // Attempt 2 fails -> exhausted -> linked index_jobs row marked FAILED
+      currentTime = new Date("2026-12-17T10:00:02.000Z");
+      await service.claimNextJob("worker-1", 30_000);
+      currentTime = new Date("2026-12-17T10:00:03.000Z");
+      await service.failJob(enqueued.id, "worker-1", "Final AI failure");
+
+      expect(indexJobUpdates).toEqual([
+        {
+          indexJobId: "idx-job-1",
+          values: {
+            status: "FAILED",
+            error: "Final AI failure",
+            completedAt: currentTime,
+          },
+        },
+      ]);
+    });
+
+    it("reconciles linked index_jobs row FAILED when claimNextJob fails an expired exhausted indexing job", async () => {
+      const now = new Date("2026-12-17T10:05:00.000Z");
+      const { db, indexJobUpdates } = createFakeJobsDb([
+        {
+          id: "job-expired-index",
+          type: "INDEX_INCREMENTAL",
+          payload: {
+            indexJobId: "idx-inc-99",
+            repoId: "owner/repo",
+            baseSha: "sha1",
+            headSha: "sha2",
+            branch: "main",
+            projectId: "proj-1",
+          },
+          status: "RUNNING",
+          attempts: 3,
+          maxAttempts: 3,
+          runAfter: new Date("2026-12-17T10:00:00.000Z"),
+          lockedBy: "dead-worker",
+          leaseExpiresAt: new Date("2026-12-17T10:01:00.000Z"),
+          lastError: null,
+          createdAt: new Date("2026-12-17T10:00:00.000Z"),
+          startedAt: new Date("2026-12-17T10:00:00.000Z"),
+          completedAt: null,
+        },
+      ]);
+      const service = new JobsService({ db, now: () => now });
+
+      const claimed = await service.claimNextJob("worker-2", 60_000);
+      expect(claimed).toBeNull();
+      expect(indexJobUpdates).toEqual([
+        {
+          indexJobId: "idx-inc-99",
+          values: {
+            status: "FAILED",
+            error: "Lease expired after reaching maximum attempts",
+            completedAt: now,
+          },
+        },
+      ]);
     });
   });
 

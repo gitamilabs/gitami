@@ -137,22 +137,22 @@ describe("Webhook Incremental Ingestion & Task Persistence", () => {
     expect(String(lastUpdate.error)).toContain("disconnected unexpectedly");
   });
 
-  it("handles pull_request.closed merged webhook by creating QUEUED incremental job", async () => {
+  it("handles pull_request.closed merged webhook by creating QUEUED incremental job and enqueueing INDEX_INCREMENTAL", async () => {
     const insertedJobs: Array<Record<string, unknown>> = [];
+    const enqueuedJobs: Array<{ type: string; payload: unknown }> = [];
     const db = createMockWebhookDb({
       insertedJobs,
-      selectQueue: [[{ projectId: "proj-999" }]],
+      selectQueue: [[{ projectId: "proj-999", rootDirectory: "packages/core" }]],
     });
-
-    const fetchAIService: FetchAIServiceFn = async () =>
-      new Response("", {
-        status: 200,
-        headers: { "Content-Type": "application/x-ndjson" },
-      });
 
     const service = new WebhookService({
       db,
-      fetchAIService,
+      jobsService: {
+        enqueue: async (type, payload) => {
+          enqueuedJobs.push({ type, payload });
+          return { id: "bg-inc-1" } as never;
+        },
+      },
       getIngestedRepoNames: async () => new Set(["owner/repo"]),
       isRepoIngested: () => true,
       getInstallationTokenForRepo: async () => "mock-token",
@@ -179,6 +179,146 @@ describe("Webhook Incremental Ingestion & Task Persistence", () => {
     expect(insertedJobs[0]!.status).toBe("QUEUED");
     expect(insertedJobs[0]!.baseCommitSha).toBe("baseSha123");
     expect(insertedJobs[0]!.targetCommitSha).toBe("headSha123");
+    expect(enqueuedJobs).toEqual([
+      {
+        type: "INDEX_INCREMENTAL",
+        payload: {
+          indexJobId: "job-created-1",
+          repoId: "owner/repo",
+          baseSha: "baseSha123",
+          headSha: "headSha123",
+          branch: "main",
+          projectId: "proj-999",
+          rootDirectory: "packages/core",
+        },
+      },
+    ]);
+  });
+
+  it("runIndexIncrementalJob streams NDJSON stages, renews lease, and throws on HTTP error or stream disconnect", async () => {
+    const updateCalls: Array<Record<string, unknown>> = [];
+    const db = createMockWebhookDb({ updateCalls });
+
+    const ndjsonChunks = [
+      JSON.stringify({ stage: "DIFF", status: "RUNNING", stats: { files_discovered: 1 } }) + "\n",
+      JSON.stringify({ stage: "COMPLETED", status: "COMPLETED", stats: { entities_created: 2 } }) + "\n",
+    ];
+    const stream = new ReadableStream({
+      start(controller) {
+        for (const chunk of ndjsonChunks) {
+          controller.enqueue(new TextEncoder().encode(chunk));
+        }
+        controller.close();
+      },
+    });
+
+    let capturedBody: Record<string, unknown> | null = null;
+    const fetchAIService: FetchAIServiceFn = async (_path, init) => {
+      capturedBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      return new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "application/x-ndjson" },
+      });
+    };
+
+    let renewCalls = 0;
+    const service = new WebhookService({
+      db,
+      fetchAIService,
+      getInstallationTokenForRepo: async () => "fresh-install-token",
+    });
+
+    await service.runIndexIncrementalJob(
+      {
+        indexJobId: "job-inc-1",
+        repoId: "owner/repo",
+        baseSha: "sha1",
+        headSha: "sha2",
+        branch: "main",
+        projectId: "proj-1",
+        rootDirectory: null,
+      },
+      {
+        renewLease: async () => {
+          renewCalls += 1;
+          return true;
+        },
+        signal: new AbortController().signal,
+      },
+    );
+
+    expect(renewCalls).toBe(2);
+    expect(capturedBody).toMatchObject({
+      repo_id: "owner/repo",
+      access_token: "fresh-install-token",
+    });
+    const lastUpdate = updateCalls[updateCalls.length - 1]!;
+    expect(lastUpdate.status).toBe("COMPLETED");
+
+    // Verify failure throws so JobsWorker can retry
+    const failingService = new WebhookService({
+      db,
+      fetchAIService: async () =>
+        new Response(JSON.stringify({ detail: "Reindex failed" }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        }),
+      getInstallationTokenForRepo: async () => "fresh-install-token",
+    });
+
+    await expect(
+      failingService.runIndexIncrementalJob(
+        {
+          indexJobId: "job-inc-2",
+          repoId: "owner/repo",
+          baseSha: "sha1",
+          headSha: "sha2",
+          branch: "main",
+          projectId: "proj-1",
+        },
+        {
+          renewLease: async () => true,
+          signal: new AbortController().signal,
+        },
+      ),
+    ).rejects.toThrow("Reindex failed");
+
+    const disconnectedStream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode(
+            JSON.stringify({ stage: "DIFF", status: "RUNNING" }) + "\n",
+          ),
+        );
+        controller.close();
+      },
+    });
+    const disconnectService = new WebhookService({
+      db,
+      fetchAIService: async () =>
+        new Response(disconnectedStream, {
+          status: 200,
+          headers: { "Content-Type": "application/x-ndjson" },
+        }),
+      getInstallationTokenForRepo: async () => "fresh-install-token",
+    });
+
+    await expect(
+      disconnectService.runIndexIncrementalJob(
+        {
+          indexJobId: "job-inc-3",
+          repoId: "owner/repo",
+          baseSha: "sha1",
+          headSha: "sha2",
+          branch: "main",
+          projectId: "proj-1",
+        },
+        {
+          renewLease: async () => true,
+          signal: new AbortController().signal,
+        },
+      ),
+    ).rejects.toThrow("Reindex stream disconnected unexpectedly");
   });
 
   it("verifies HMAC-SHA256 webhook signatures and rejects invalid ones", async () => {

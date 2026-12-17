@@ -10,6 +10,8 @@ import {
 } from "@/middlewares/error.middleware";
 import { ApiResponse } from "@/utils/api-response";
 import { attachWorkerLifecycle, jobsWorker } from "@/modules/jobs/jobs.worker";
+import projectsService from "@/modules/projects/projects.service";
+import webhookService from "@/modules/github/webhook.service";
 
 const app = new Hono();
 
@@ -66,6 +68,13 @@ app.notFound(createNotFoundHandler());
 // ---------------------------------------------------------------------------
 // Background Jobs Worker
 // ---------------------------------------------------------------------------
+
+jobsWorker.register("INDEX_FULL", (job, ctx) =>
+  projectsService.runIndexFullJob(job.payload, ctx),
+);
+jobsWorker.register("INDEX_INCREMENTAL", (job, ctx) =>
+  webhookService.runIndexIncrementalJob(job.payload, ctx),
+);
 
 attachWorkerLifecycle(jobsWorker);
 

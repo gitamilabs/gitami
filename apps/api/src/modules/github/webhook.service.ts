@@ -16,8 +16,18 @@ import type {
   GitHubDatabase,
   IncrementalReindexParams,
   WebhookDispatchResult,
+  WebhookJobsQueue,
   WebhookServiceDeps,
 } from "@/modules/github/github.types";
+import {
+  createLinkedAbortController,
+  streamIndexJobNdjson,
+} from "@/modules/jobs/index-stream";
+import defaultJobsService from "@/modules/jobs/jobs.service";
+import type {
+  IndexIncrementalPayload,
+  JobHandlerContext,
+} from "@/modules/jobs/jobs.types";
 import { evaluatePRWithAIService } from "@/modules/pr/pr.service";
 import { fetchAIService } from "@/utils/ai-client";
 import { logger } from "@/utils/logger";
@@ -79,13 +89,6 @@ interface WebhookPullRequestPayload {
   repository?: { id?: number; full_name?: string };
 }
 
-interface ReindexStreamEvent {
-  status?: string;
-  stage?: string;
-  stats?: Record<string, unknown>;
-  error?: string | null;
-}
-
 /**
  * Handles GitHub webhook signature verification, event dispatch, and tracked incremental reindexing.
  */
@@ -103,6 +106,7 @@ export class WebhookService {
     owner: string,
     repo: string,
   ) => Promise<string | null>;
+  private readonly jobsService: WebhookJobsQueue;
   private readonly webhookSecret: string;
 
   constructor(deps: WebhookServiceDeps = {}) {
@@ -125,6 +129,7 @@ export class WebhookService {
       deps.getInstallationTokenForRepo ??
       ((owner, repo) =>
         defaultGitHubAppService.getInstallationTokenForRepo(owner, repo));
+    this.jobsService = deps.jobsService ?? defaultJobsService;
     this.webhookSecret = deps.webhookSecret ?? env.GITHUB_WEBHOOK_SECRET;
   }
 
@@ -379,9 +384,8 @@ export class WebhookService {
 
       if (isMerged && this.isRepoIngestedFn(repo.full_name, ingestedNames)) {
         logger.info(
-          `PR #${pr.number} merged into ${repo.full_name}. Triggering tracked incremental reindexing...`,
+          `PR #${pr.number} merged into ${repo.full_name}. Enqueueing incremental reindexing...`,
         );
-        const [owner = "", repoName = ""] = repo.full_name.split("/");
 
         const [connRepo] = await this.db
           .select()
@@ -390,11 +394,7 @@ export class WebhookService {
           .limit(1);
 
         const projectId = connRepo?.projectId || "default";
-        const rootDirectory = connRepo?.rootDirectory || undefined;
-        const accessToken =
-          (owner && repoName
-            ? await this.getInstallationTokenForRepoFn(owner, repoName)
-            : undefined) || undefined;
+        const targetBranch = pr.base?.ref || "main";
 
         const [jobRecord] = await this.db
           .insert(indexJobs)
@@ -404,27 +404,21 @@ export class WebhookService {
             type: "INCREMENTAL",
             baseCommitSha: baseSha,
             targetCommitSha: headSha,
-            branch: pr.base?.ref || "main",
+            branch: targetBranch,
             status: "QUEUED",
             stage: "PENDING",
           })
           .returning();
 
         if (jobRecord) {
-          this.triggerTrackedIncrementalReindex({
-            jobId: jobRecord.id,
+          await this.jobsService.enqueue("INDEX_INCREMENTAL", {
+            indexJobId: jobRecord.id,
             repoId: repo.full_name,
             baseSha,
             headSha,
-            branch: pr.base?.ref || "main",
+            branch: targetBranch,
             projectId,
-            accessToken,
-            rootDirectory,
-          }).catch((err) => {
-            logger.error(
-              `Error in tracked incremental reindex for ${repo.full_name}`,
-              { error: err instanceof Error ? err.message : String(err) },
-            );
+            rootDirectory: connRepo?.rootDirectory ?? null,
           });
         }
       }
@@ -561,10 +555,40 @@ export class WebhookService {
   }
 
   /**
+   * Durable job handler for `INDEX_INCREMENTAL`: resolves a fresh installation
+   * token and streams incremental reindexing progress into `indexJobs`.
+   */
+  async runIndexIncrementalJob(
+    payload: IndexIncrementalPayload,
+    ctx: JobHandlerContext,
+  ): Promise<void> {
+    const [owner = "", repoName = ""] = payload.repoId.split("/");
+    const accessToken =
+      (owner && repoName
+        ? await this.getInstallationTokenForRepoFn(owner, repoName)
+        : undefined) || undefined;
+
+    await this.triggerTrackedIncrementalReindex(
+      {
+        jobId: payload.indexJobId,
+        repoId: payload.repoId,
+        baseSha: payload.baseSha,
+        headSha: payload.headSha,
+        branch: payload.branch,
+        projectId: payload.projectId,
+        accessToken,
+        rootDirectory: payload.rootDirectory ?? undefined,
+      },
+      ctx,
+    );
+  }
+
+  /**
    * Streams incremental reindexing progress from the Intelligence Worker into `indexJobs`.
    */
   async triggerTrackedIncrementalReindex(
     params: IncrementalReindexParams,
+    ctx?: JobHandlerContext,
   ): Promise<void> {
     const {
       jobId,
@@ -586,8 +610,10 @@ export class WebhookService {
       })
       .where(eq(indexJobs.id, jobId));
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10 * 60 * 1000);
+    const { controller, cleanup } = createLinkedAbortController(
+      10 * 60 * 1000,
+      ctx?.signal,
+    );
 
     try {
       const res = await this.fetchAIServiceFn(
@@ -610,8 +636,6 @@ export class WebhookService {
         { useCircuitBreaker: false },
       );
 
-      clearTimeout(timeoutId);
-
       if (!res.ok) {
         const errData = (await res.json().catch(() => ({}))) as {
           detail?: string;
@@ -621,6 +645,9 @@ export class WebhookService {
           errData.detail ||
           errData.error ||
           `AI service returned status ${res.status}`;
+        if (ctx) {
+          throw new Error(errorMsg);
+        }
         await this.db
           .update(indexJobs)
           .set({
@@ -634,58 +661,14 @@ export class WebhookService {
 
       const contentType = res.headers.get("content-type") || "";
       if (contentType.includes("ndjson") && res.body) {
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        let lastStatus = "RUNNING";
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() || "";
-
-          for (const line of lines) {
-            if (!line.trim()) continue;
-            try {
-              const event = JSON.parse(line) as ReindexStreamEvent;
-              if (event.status) {
-                lastStatus = event.status;
-              }
-              if (event.stage) {
-                const isTerminal =
-                  event.status === "COMPLETED" || event.status === "FAILED";
-                await this.db
-                  .update(indexJobs)
-                  .set({
-                    stage: event.stage,
-                    stats: event.stats || {},
-                    error: event.error || null,
-                    status: event.status || "RUNNING",
-                    completedAt: isTerminal ? new Date() : undefined,
-                  })
-                  .where(eq(indexJobs.id, jobId));
-              }
-            } catch {
-              // ignore malformed line
-            }
-          }
-        }
-
-        if (lastStatus !== "COMPLETED" && lastStatus !== "FAILED") {
-          logger.warn(
-            `Incremental reindex stream ended unexpectedly for job ${jobId}`,
-          );
-          await this.db
-            .update(indexJobs)
-            .set({
-              status: "FAILED",
-              error: "Reindex stream disconnected unexpectedly before completion",
-              completedAt: new Date(),
-            })
-            .where(eq(indexJobs.id, jobId));
-        }
+        await streamIndexJobNdjson({
+          db: this.db,
+          indexJobId: jobId,
+          body: res.body,
+          disconnectMessage:
+            "Reindex stream disconnected unexpectedly before completion",
+          ctx,
+        });
       } else {
         await this.db
           .update(indexJobs)
@@ -697,7 +680,6 @@ export class WebhookService {
           .where(eq(indexJobs.id, jobId));
       }
     } catch (err) {
-      clearTimeout(timeoutId);
       logger.error(`Incremental reindex execution error for job ${jobId}`, {
         error: err instanceof Error ? err.message : String(err),
       });
@@ -707,6 +689,11 @@ export class WebhookService {
         : err instanceof Error
           ? err.message
           : "Failed to complete incremental reindexing";
+
+      if (ctx) {
+        throw err instanceof Error ? err : new Error(errorMsg);
+      }
+
       await this.db
         .update(indexJobs)
         .set({
@@ -715,6 +702,8 @@ export class WebhookService {
           completedAt: new Date(),
         })
         .where(eq(indexJobs.id, jobId));
+    } finally {
+      cleanup();
     }
   }
 }

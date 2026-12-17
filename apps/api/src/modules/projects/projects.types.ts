@@ -12,6 +12,7 @@ import type {
   getInstallationTokenForRepo,
 } from "@/modules/github/github-app.service";
 import type { listPullRequestsForProject } from "@/modules/pr/pr.service";
+import type { JobsService } from "@/modules/jobs/jobs.service";
 import type { fetchAIService } from "@/utils/ai-client";
 
 export type ProjectsDatabase = typeof db;
@@ -19,6 +20,7 @@ export type FetchAIServiceFn = typeof fetchAIService;
 export type GetInstallationAccessTokenFn = typeof getInstallationAccessToken;
 export type GetInstallationTokenForRepoFn = typeof getInstallationTokenForRepo;
 export type ListPullRequestsForProjectFn = typeof listPullRequestsForProject;
+export type ProjectsJobsQueue = Pick<JobsService, "enqueue">;
 
 export type PipelineStageKey =
   | "SNAPSHOT"
@@ -136,6 +138,7 @@ export interface ProjectsServiceDeps {
   getInstallationAccessToken?: GetInstallationAccessTokenFn;
   getInstallationTokenForRepo?: GetInstallationTokenForRepoFn;
   listPullRequestsForProject?: ListPullRequestsForProjectFn;
+  jobsService?: ProjectsJobsQueue;
 }
 
 export interface ProjectsRouterDeps {
