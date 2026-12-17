@@ -10,7 +10,7 @@ const projectsServicePath = import.meta.resolve("../projects/projects.service");
 let mockDbRepos: Record<string, { id: string; projectId: string | null; userId: string; rootDirectory: string | null }> = {};
 let mockUserProjects: Record<string, Set<string>> = {};
 
-mock.module(authServicePath, () => ({
+const authServiceMock = () => ({
   verifySessionToken: async (token: string) => {
     if (token === "token-alice") return "user-alice";
     if (token === "token-bob") return "user-bob";
@@ -25,7 +25,10 @@ mock.module(authServicePath, () => ({
     }
     return null;
   },
-}));
+});
+
+mock.module(authServicePath, authServiceMock);
+mock.module("@/modules/auth/auth.service", authServiceMock);
 
 mock.module(dbPath, () => ({
   db: {
@@ -74,7 +77,7 @@ mock.module(projectsServicePath, () => ({
 // Dynamically import intelligenceRouter after registering mocks
 const { default: intelligenceRouter, verifyAndEnrichTenancy } = await import("./intelligence.routes");
 const { verifyInternalServiceToken, INTERNAL_AUTH_HEADER } = await import("../../utils/internal-auth");
-const { aiCircuitBreaker, CircuitBreakerOpenError } = await import("../../utils/circuit-breaker");
+const { aiCircuitBreaker } = await import("../../utils/circuit-breaker");
 
 describe("Secure Intelligence Gateway Routes & Tenancy", () => {
   beforeEach(() => {
@@ -344,7 +347,7 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
 
       for (const endpoint of curatedEndpoints) {
         let forwardedPayload: any = null;
-        globalThis.fetch = mock((url: string, init?: any) => {
+        globalThis.fetch = mock((_url: string, init?: any) => {
           forwardedPayload = JSON.parse(init.body);
           return Promise.resolve(
             new Response(JSON.stringify({ success: true, endpoint }), {

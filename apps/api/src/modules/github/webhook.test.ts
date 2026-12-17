@@ -2,7 +2,6 @@ process.env.DB_URL = "postgres://fake:fake@localhost:5432/fake";
 
 import { describe, it, expect, mock, beforeEach } from "bun:test";
 import { triggerTrackedIncrementalReindex } from "./webhook.service";
-import { db } from "../../db";
 
 describe("Webhook Incremental Ingestion & Task Persistence", () => {
   beforeEach(() => {

@@ -1,4 +1,4 @@
-import { eq, and, desc, or, ne, sql } from "drizzle-orm";
+import { eq, and, desc, or, sql } from "drizzle-orm";
 import { db } from "../../db";
 import {
   organizations,
@@ -8,7 +8,6 @@ import {
   indexJobs,
   users,
   type Organization,
-  type OrganizationMember,
   type Project,
   type User,
 } from "../../db/schema";

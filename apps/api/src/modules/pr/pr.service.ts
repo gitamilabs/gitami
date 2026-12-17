@@ -6,7 +6,6 @@ import {
   prIssues,
   connectedRepositories,
   type PullRequest,
-  type PRReview,
   type PRIssue,
   type User,
 } from "../../db/schema";

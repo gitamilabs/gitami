@@ -1,6 +1,6 @@
-import { env } from "../configs/env";
-import { aiCircuitBreaker } from "./circuit-breaker";
-import { fetchWithInternalAuth, type InternalAuthOptions } from "./internal-auth";
+import { env } from "@/configs/env";
+import { aiCircuitBreaker } from "@/utils/circuit-breaker";
+import { fetchWithInternalAuth, type InternalAuthOptions } from "@/utils/internal-auth";
 
 export interface AIServiceFetchOptions extends InternalAuthOptions {
   /**

@@ -1,9 +1,9 @@
 process.env.DB_URL = "postgres://fake:fake@localhost:5432/fake";
 
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
-import { fetchAIService, getAIServiceUrl } from "./ai-client";
-import { aiCircuitBreaker } from "./circuit-breaker";
-import { INTERNAL_AUTH_HEADER, verifyInternalServiceToken } from "./internal-auth";
+import { fetchAIService, getAIServiceUrl } from "@/utils/ai-client";
+import { aiCircuitBreaker } from "@/utils/circuit-breaker";
+import { INTERNAL_AUTH_HEADER, verifyInternalServiceToken } from "@/utils/internal-auth";
 
 describe("AI Service Client Seam", () => {
   const originalFetch = globalThis.fetch;

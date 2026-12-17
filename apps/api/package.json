@@ -18,9 +18,11 @@
     "dotenv": "^17.4.2",
     "drizzle-orm": "^0.45.2",
     "hono": "^4.13.1",
+    "http-status-codes": "^2.3.0",
     "jose": "^6.2.8",
     "postgres": "^3.4.9",
     "vercel": "^58.9.5",
+    "winston": "^3.19.0",
     "ws": "^8.21.3",
     "zod": "^4.4.3"
   },

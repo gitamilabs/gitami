@@ -1,23 +1,18 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { logger } from "hono/logger";
-import { env } from "./configs/env";
-import apiRouter from "./routes";
-import { processWebhook } from "./modules/github/github.routes";
-import { ensureDatabaseTablesExist } from "./db/ensure_tables";
-
-// Auto-create database tables on server start
-ensureDatabaseTablesExist().catch((err) => {
-  console.error("⚠️ Ensure tables on boot error:", err);
-});
+import { env } from "@/configs/env";
+import apiRouter from "@/routes";
+import { processWebhook } from "@/modules/github/github.routes";
+import { requestLogger } from "@/middlewares/logger.middleware";
+import { logger } from "@/utils/logger";
 
 const app = new Hono();
 
-// // ---------------------------------------------------------------------------
-// // Global Middleware
-// // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Global Middleware
+// ---------------------------------------------------------------------------
 
-app.use("*", logger());
+app.use("*", requestLogger());
 app.use(
   "*",
   cors({
@@ -88,7 +83,7 @@ app.route("/api", apiRouter);
 // // ---------------------------------------------------------------------------
 
 app.onError((err, c) => {
-  console.error("Unhandled API Error:", err);
+  logger.error("Unhandled API Error", { error: err.message, stack: err.stack });
   return c.json({ error: err.message || "Internal Server Error" }, 500);
 });
 

@@ -6,8 +6,8 @@ import {
   getInternalAuthHeaders,
   fetchWithInternalAuth,
   INTERNAL_AUTH_HEADER,
-} from "./internal-auth";
-import { env } from "../configs/env";
+} from "@/utils/internal-auth";
+import { env } from "@/configs/env";
 
 describe("Internal Service Authentication & HMAC Signing", () => {
   const testSecret = "test-secret-key-12345";

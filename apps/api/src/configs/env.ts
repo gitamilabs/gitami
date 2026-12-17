@@ -1,13 +1,15 @@
 import { z } from "zod";
 
-const envSchema = z.object({
+const devEnvSchema = z.object({
   PORT: z.string().default("5000"),
   NODE_ENV: z
     .enum(["development", "production", "test"])
     .default("development"),
 
   // Database
-  DB_URL: z.string().default("postgres://postgres:postgres@localhost:5432/gitami"),
+  DB_URL: z
+    .string()
+    .default("postgres://postgres:postgres@localhost:5432/gitami"),
 
   // GitHub OAuth App (User Auth)
   GITHUB_CLIENT_ID: z.string().default("mock_client_id"),
@@ -38,16 +40,63 @@ const envSchema = z.object({
   AI_SERVICE_URL: z.string().default("http://localhost:8000"),
 });
 
+const prodEnvSchema = z.object({
+  PORT: z.string().default("5000"),
+  NODE_ENV: z.literal("production"),
 
-export type Env = z.infer<typeof envSchema>;
+  // Database
+  DB_URL: z.string().min(1, "DB_URL is required in production"),
 
-function loadEnv(): Env {
-  const result = envSchema.safeParse(process.env);
+  // GitHub OAuth App (User Auth)
+  GITHUB_CLIENT_ID: z.string().min(1, "GITHUB_CLIENT_ID is required"),
+  GITHUB_CLIENT_SECRET: z.string().min(1, "GITHUB_CLIENT_SECRET is required"),
+  GITHUB_OAUTH_REDIRECT_URI: z.string().url("GITHUB_OAUTH_REDIRECT_URI must be a valid URL"),
+
+  // Platform GitHub App (Repo Access & Webhooks)
+  GITHUB_APP_ID: z.string().min(1, "GITHUB_APP_ID is required"),
+  GITHUB_APP_SLUG: z.string().min(1, "GITHUB_APP_SLUG is required"),
+  GITHUB_APP_PRIVATE_KEY: z.string().min(1, "GITHUB_APP_PRIVATE_KEY is required"),
+  GITHUB_WEBHOOK_SECRET: z.string().min(1, "GITHUB_WEBHOOK_SECRET is required"),
+  GITHUB_TOKEN: z.string().optional().default(""),
+
+  // JWT & Session Security
+  JWT_SECRET: z
+    .string()
+    .min(32, "JWT_SECRET must be at least 32 characters in production"),
+  INTERNAL_API_SECRET: z
+    .string()
+    .min(32, "INTERNAL_API_SECRET must be at least 32 characters in production"),
+  FRONTEND_URL: z.string().url("FRONTEND_URL must be a valid URL"),
+  AI_SERVICE_URL: z.string().url("AI_SERVICE_URL must be a valid URL"),
+});
+
+export type Env = z.infer<typeof devEnvSchema>;
+
+/**
+ * Loads and validates environment variables.
+ * Fails fast in production when required secrets or URLs are missing/invalid,
+ * while preserving local development and test defaults.
+ */
+export function loadEnv(
+  sourceEnv: Record<string, string | undefined> = process.env,
+): Env {
+  if (sourceEnv.NODE_ENV === "production") {
+    const result = prodEnvSchema.safeParse(sourceEnv);
+    if (!result.success) {
+      const formatted = result.error.flatten().fieldErrors;
+      throw new Error(
+        `Invalid production environment configuration: ${JSON.stringify(formatted)}`,
+      );
+    }
+    return result.data;
+  }
+
+  const result = devEnvSchema.safeParse(sourceEnv);
 
   if (!result.success) {
     const formatted = result.error.flatten().fieldErrors;
     console.warn("⚠️ Environment variables fallback to defaults:", formatted);
-    return envSchema.parse({});
+    return devEnvSchema.parse({});
   }
 
   return result.data;

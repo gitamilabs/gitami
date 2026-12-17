@@ -13,7 +13,6 @@ import {
   syncInstallationRepositories,
   syncUserInstallations,
   syncPullRequestsForRepo,
-  getIngestedRepoNames,
 } from "./github-app.service";
 import { verifySignature, handleEvent } from "./webhook.service";
 import { db } from "../../db";
@@ -86,7 +85,6 @@ githubRouter.get("/install-url", authMiddleware, async (c) => {
  */
 githubRouter.get("/callback", async (c) => {
   const installationId = c.req.query("installation_id");
-  const setupAction = c.req.query("setup_action");
   const state = c.req.query("state");
   const baseUrl = (env.FRONTEND_URL || "http://localhost:3000").replace(/\/+$/, "");
 

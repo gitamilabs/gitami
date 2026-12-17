@@ -1,4 +1,4 @@
-import { env } from "../configs/env";
+import { env } from "@/configs/env";
 
 export const INTERNAL_AUTH_HEADER = "X-Gitami-Internal-Auth";
 export const DEFAULT_MAX_DRIFT_MS = 60000;

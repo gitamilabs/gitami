@@ -1,5 +1,5 @@
-import { describe, it, expect, mock, beforeEach } from "bun:test";
-import { CircuitBreaker, CircuitBreakerOpenError, aiCircuitBreaker } from "./circuit-breaker";
+import { describe, it, expect, beforeEach } from "bun:test";
+import { CircuitBreaker, CircuitBreakerOpenError, aiCircuitBreaker } from "@/utils/circuit-breaker";
 
 describe("CircuitBreaker", () => {
   describe("Slice 1: CLOSED State Execution", () => {
