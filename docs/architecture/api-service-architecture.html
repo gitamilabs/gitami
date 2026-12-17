@@ -1,0 +1,1201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gitami Control Plane (apps/api) — Technical Architecture</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --surface: #0a0c10;
+      --surface-2: #11151d;
+      --border: #1e2430;
+      --border-strong: #2d3648;
+      --text: #ffffff;
+      --text-soft: #e2e8f0;
+      --muted: #94a3b8;
+      --dim: #64748b;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.1);
+      --accent-border: rgba(56, 189, 248, 0.35);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      background:
+        radial-gradient(900px 420px at 50% -80px, rgba(56, 189, 248, 0.12), transparent 70%),
+        var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      font-size: 16.5px;
+      line-height: 1.75;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Sticky Top Nav */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(0, 0, 0, 0.85);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 14px 28px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+    .brand {
+      font-weight: 700;
+      font-size: 0.98rem;
+      letter-spacing: -0.01em;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-mark {
+      width: 10px;
+      height: 10px;
+      background: var(--accent);
+      border-radius: 3px;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.6);
+    }
+    .topbar-links {
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+    .topbar-links a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.84rem;
+      font-weight: 500;
+      transition: color 0.15s;
+    }
+    .topbar-links a:hover { color: var(--accent); }
+
+    /* Layout */
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 52px 28px 120px;
+    }
+    .prose {
+      max-width: 780px;
+      margin: 0 auto;
+    }
+    .wide-diagram {
+      max-width: 1180px;
+      margin: 30px auto 44px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+    }
+    .diagram-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 22px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .diagram-title {
+      font-size: 0.82rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+    }
+    .diagram-hint {
+      font-size: 0.8rem;
+      color: var(--dim);
+    }
+
+    /* Typography */
+    .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .tag {
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--accent-border);
+    }
+    h1 {
+      font-size: clamp(2.1rem, 4vw, 2.9rem);
+      font-weight: 800;
+      line-height: 1.15;
+      letter-spacing: -0.03em;
+      margin: 0 0 16px;
+      color: var(--text);
+    }
+    .subtitle {
+      font-size: 1.14rem;
+      color: var(--muted);
+      margin: 0 0 28px;
+      line-height: 1.62;
+    }
+    .meta-bar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 16px 0 28px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 40px;
+    }
+    .avatar {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), #0284c7);
+      color: #000000;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+    .meta-sub { font-size: 0.84rem; color: var(--muted); }
+
+    h2 {
+      font-size: 1.68rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin: 64px 0 14px;
+      color: var(--text);
+      padding-top: 8px;
+    }
+    h3 {
+      font-size: 1.18rem;
+      font-weight: 700;
+      margin: 34px 0 10px;
+      color: var(--text);
+    }
+    p { margin: 0 0 18px; color: var(--text-soft); }
+    ul, ol { margin: 0 0 20px; padding-left: 22px; color: var(--text-soft); }
+    li { margin-bottom: 8px; }
+    strong { color: var(--text); font-weight: 600; }
+
+    code {
+      font-family: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+      font-size: 0.84em;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      padding: 2px 6px;
+      border-radius: 5px;
+      color: var(--accent);
+    }
+    pre {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 18px 20px;
+      overflow-x: auto;
+      font-size: 0.84rem;
+      line-height: 1.6;
+      color: var(--text-soft);
+      margin: 18px 0 26px;
+    }
+    pre code { border: none; padding: 0; background: none; color: inherit; }
+
+    .callout {
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      border-left: 3px solid var(--accent);
+      border-radius: 0 12px 12px 0;
+      padding: 16px 20px;
+      margin: 24px 0;
+    }
+    .callout-title {
+      font-weight: 700;
+      margin-bottom: 6px;
+      color: var(--accent);
+      font-size: 0.94rem;
+    }
+    .callout p:last-child { margin-bottom: 0; }
+
+    /* Flow Diagram */
+    .flow-row {
+      display: grid;
+      grid-template-columns: 1fr auto 1.45fr auto 1fr;
+      gap: 14px;
+      align-items: stretch;
+    }
+    .zone-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .zone-title {
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+    }
+    .node {
+      background: #000000;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 12px 14px;
+      transition: border-color 0.15s;
+    }
+    .node:hover { border-color: var(--accent); }
+    .node strong { display: block; font-size: 0.94rem; color: var(--text); }
+    .node span { display: block; font-size: 0.82rem; color: var(--muted); margin-top: 3px; }
+
+    .arrow-col {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 0.76rem;
+      text-align: center;
+      min-width: 96px;
+    }
+    .arrow-line {
+      width: 100%;
+      height: 1px;
+      background: var(--accent);
+      position: relative;
+    }
+    .arrow-line::after {
+      content: "▶";
+      position: absolute;
+      right: -3px;
+      top: -10px;
+      font-size: 11px;
+      color: var(--accent);
+    }
+
+    /* Interactive Pipeline */
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 10px;
+    }
+    .pipe-step {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 12px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s, transform 0.15s;
+    }
+    .pipe-step:hover, .pipe-step.active {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.08);
+      transform: translateY(-2px);
+    }
+    .pipe-num {
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+    .pipe-name { font-weight: 700; font-size: 0.9rem; color: var(--text); }
+    .pipe-sub { font-size: 0.78rem; color: var(--muted); margin-top: 4px; }
+    .pipe-detail {
+      margin-top: 16px;
+      background: #000000;
+      border: 1px solid var(--accent-border);
+      border-radius: 10px;
+      padding: 16px 18px;
+      font-size: 0.92rem;
+      color: var(--text-soft);
+    }
+
+    /* Interactive Route Explorer */
+    .filter-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+    .filter-btn {
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      padding: 5px 14px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .filter-btn.active, .filter-btn:hover {
+      background: var(--accent);
+      color: #000000;
+      border-color: var(--accent);
+    }
+    .routes-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 16px;
+    }
+    .route-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 18px;
+    }
+    .route-card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .route-card-head strong { font-size: 0.98rem; color: var(--text); }
+    .pill {
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
+      background: var(--accent-soft);
+      text-transform: uppercase;
+    }
+    .route-item {
+      display: flex;
+      gap: 10px;
+      padding: 6px 0;
+      border-top: 1px solid var(--border);
+      font-size: 0.84rem;
+      align-items: baseline;
+    }
+    .method {
+      font-family: ui-monospace, monospace;
+      font-weight: 700;
+      font-size: 0.74rem;
+      min-width: 52px;
+      color: var(--accent);
+    }
+    .route-path { font-family: ui-monospace, monospace; color: var(--text-soft); }
+
+    /* Module Cards */
+    .module-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 16px;
+      margin: 22px 0 32px;
+    }
+    .module-card {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 20px;
+      transition: border-color 0.15s;
+    }
+    .module-card:hover { border-color: var(--accent-border); }
+    .module-card h4 {
+      margin: 0 0 8px;
+      font-size: 1.02rem;
+      color: var(--text);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .module-card h4 span {
+      font-family: ui-monospace, monospace;
+      font-size: 0.76rem;
+      color: var(--accent);
+      font-weight: 500;
+    }
+    .module-card p { font-size: 0.9rem; margin: 0 0 10px; color: var(--text-soft); }
+    .module-card ul { margin: 0; padding-left: 18px; font-size: 0.86rem; color: var(--muted); }
+
+    /* ERD Grid */
+    .erd-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(255px, 1fr));
+      gap: 16px;
+    }
+    .erd-table {
+      background: #000000;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .erd-table:hover, .erd-table.highlight {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent-border);
+    }
+    .erd-head {
+      background: var(--surface-2);
+      padding: 10px 14px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+    }
+    .erd-head span:last-child { color: var(--accent); font-weight: 600; font-size: 0.76rem; }
+    .erd-cols { padding: 10px 14px; font-size: 0.79rem; }
+    .erd-col {
+      display: flex;
+      justify-content: space-between;
+      padding: 3px 0;
+      color: var(--muted);
+      font-family: ui-monospace, monospace;
+    }
+    .erd-col .key { color: var(--accent); font-weight: 700; }
+
+    /* State Boxes */
+    .state-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+    }
+    .state-box {
+      background: #000000;
+      border: 1px solid var(--border-strong);
+      border-top: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 18px;
+    }
+    .state-name {
+      font-weight: 800;
+      font-size: 0.95rem;
+      margin-bottom: 8px;
+      color: var(--text);
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+    }
+    .state-box p { font-size: 0.86rem; color: var(--muted); margin: 0; }
+
+    /* Tables */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 20px 0 28px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      overflow: hidden;
+      font-size: 0.88rem;
+    }
+    th, td {
+      padding: 11px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { background: var(--surface-2); color: var(--accent); font-weight: 700; }
+    td { color: var(--text-soft); }
+    tr:last-child td { border-bottom: none; }
+
+    @media (max-width: 960px) {
+      .flow-row { grid-template-columns: 1fr; }
+      .arrow-col { transform: rotate(90deg); min-height: 44px; }
+      .pipeline, .state-grid { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 600px) {
+      .pipeline, .state-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark"></span>
+        <span>Gitami Engineering</span>
+      </div>
+      <nav class="topbar-links">
+        <a href="#topology">Topology</a>
+        <a href="#boot">Boot &amp; Config</a>
+        <a href="#pipeline">Pipeline</a>
+        <a href="#routes">Routes</a>
+        <a href="#modules">All 8 Modules</a>
+        <a href="#database">Database</a>
+        <a href="#jobs">Lease Worker</a>
+        <a href="#resiliency">Security &amp; CB</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <article class="prose">
+      <div class="tags">
+        <span class="tag">#gitami</span>
+        <span class="tag">#control-plane</span>
+        <span class="tag">#bun-hono</span>
+        <span class="tag">#postgresql</span>
+      </div>
+      <h1>Inside Gitami’s Control Plane (<code>apps/api</code>)</h1>
+      <p class="subtitle">
+        Complete architectural reference for Gitami’s Bun + Hono Control Plane: how requests enter,
+        how multi-tenant RBAC and GitHub App auth work, how every module is structured, how
+        PostgreSQL powers both domain state and durable background jobs, and how <code>apps/ai</code>
+        is guarded.
+      </p>
+      <div class="meta-bar">
+        <div class="avatar">G</div>
+        <div>
+          <div><strong>Gitami Architecture Notes</strong></div>
+          <div class="meta-sub">Control Plane Reference &bull; 208 tests passing &bull; Strict TypeScript (0 <code>any</code>)</div>
+        </div>
+      </div>
+
+      <div class="callout">
+        <div class="callout-title">Core Architectural Invariant</div>
+        <p>
+          Gitami enforces a strict 3-plane boundary: <code>apps/web</code> (Next.js 19) talks
+          <strong>only</strong> to <code>apps/api</code>. Only <code>apps/api</code> talks to
+          <code>apps/ai</code> (FastAPI, Tree-sitter, Neo4j, ChromaDB, Curated Agents). Neither the
+          browser nor the AI service owns user sessions or team RBAC—this service is the single source
+          of truth for authentication, tenancy, and durable job orchestration.
+        </p>
+      </div>
+
+      <h2 id="layout">1. Repository Layout &amp; Conventions</h2>
+      <p>
+        Every cross-directory import in <code>apps/api/src</code> uses the <code>@/*</code> path alias
+        (configured in <code>tsconfig.json</code> with <code>strict</code>,
+        <code>noUncheckedIndexedAccess</code>, <code>noUnusedLocals</code>, and
+        <code>noUnusedParameters</code>).
+      </p>
+      <pre><code>apps/api/src/
+├── index.ts                  # Hono app, global middleware, webhook aliases, worker lifecycle
+├── configs/env.ts            # Zod env loader (fail-fast in production, dev/test defaults)
+├── db/
+│   ├── index.ts              # postgres.js + Drizzle ORM client (auto-SSL for Neon/sslmode)
+│   ├── migrate.ts            # drizzle-kit migration runner (bun run db:migrate)
+│   └── schema/               # 12 PostgreSQL tables + relations
+├── middlewares/
+│   ├── auth.middleware.ts    # Bearer-only JWT verification -> sets c.get("user")
+│   ├── cors.middleware.ts    # Strict origin allowlist (rejects unknown origins)
+│   ├── error.middleware.ts   # Global onError + notFound (dev stack vs prod sanitized 500)
+│   ├── logger.middleware.ts  # Winston HTTP request/status/duration logger
+│   └── validate.middleware.ts# validateParams / validateQuery / validateBody -> ValidationError
+├── routes/
+│   ├── index.ts              # Mounts /v1
+│   └── v1/index.ts           # Mounts auth, github, prs, teams, projects, builds, intelligence
+├── modules/&lt;domain&gt;/         # *.types.ts, *.schema.ts, *.service.ts, *.routes.ts, *.test.ts
+└── utils/
+    ├── api-response.ts       # Canonical { success, data } / { success, error } envelope
+    ├── app-error.ts          # AppError hierarchy using http-status-codes (StatusCodes)
+    ├── ai-client.ts          # Single HTTP seam to apps/ai (HMAC + circuit breaker)
+    ├── circuit-breaker.ts    # aiCircuitBreaker (CLOSED / OPEN / HALF_OPEN)
+    ├── internal-auth.ts      # X-Gitami-Internal-Auth HMAC-SHA256 signer (60s replay window)
+    └── logger.ts             # Winston logger (colorized dev, JSON prod, silent in test)</code></pre>
+
+      <h2 id="topology">2. System Topology &amp; Trust Boundaries</h2>
+      <p>
+        Three distinct trust boundaries surround <code>apps/api</code>: user JWTs from
+        <code>apps/web</code>, webhook HMAC signatures from GitHub, and internal HMAC tokens
+        outbound to <code>apps/ai</code>.
+      </p>
+    </article>
+
+    <!-- DIAGRAM 1: TOPOLOGY -->
+    <section class="wide-diagram">
+      <div class="diagram-header">
+        <div class="diagram-title">Diagram 1 &mdash; System Context &amp; Trust Zones</div>
+        <div class="diagram-hint">Strict 3-plane isolation</div>
+      </div>
+      <div class="flow-row">
+        <div class="zone-box">
+          <div class="zone-title">External Callers</div>
+          <div class="node">
+            <strong>apps/web (Next.js 19)</strong>
+            <span>Authorization: Bearer &lt;JWT&gt;</span>
+          </div>
+          <div class="node">
+            <strong>GitHub (OAuth, REST, Webhooks)</strong>
+            <span>X-Hub-Signature-256 raw-body HMAC</span>
+          </div>
+        </div>
+
+        <div class="arrow-col">
+          <span>HTTPS / JSON</span>
+          <div class="arrow-line"></div>
+          <span>Strict CORS</span>
+        </div>
+
+        <div class="zone-box">
+          <div class="zone-title">Control Plane &mdash; apps/api (:5000)</div>
+          <div class="node">
+            <strong>Edge Pipeline</strong>
+            <span>Winston Logger &rarr; CORS &rarr; Bearer Auth &rarr; Zod</span>
+          </div>
+          <div class="node">
+            <strong>8 Domain Modules (DI Classes)</strong>
+            <span>auth, teams, projects, builds, github, pr, intelligence, jobs</span>
+          </div>
+          <div class="node">
+            <strong>JobsWorker (PostgreSQL Lease Loop)</strong>
+            <span>FOR UPDATE SKIP LOCKED + Heartbeat + SIGTERM drain</span>
+          </div>
+          <div class="node">
+            <strong>aiCircuitBreaker + fetchAIService()</strong>
+            <span>5-failure fast-fail (503) &bull; X-Gitami-Internal-Auth</span>
+          </div>
+        </div>
+
+        <div class="arrow-col">
+          <span>SQL / HMAC</span>
+          <div class="arrow-line"></div>
+          <span>60s Window</span>
+        </div>
+
+        <div class="zone-box">
+          <div class="zone-title">Data &amp; Intelligence Plane</div>
+          <div class="node">
+            <strong>PostgreSQL (12 Tables)</strong>
+            <span>Domain state + index_jobs + background_jobs queue</span>
+          </div>
+          <div class="node">
+            <strong>apps/ai (FastAPI :8000)</strong>
+            <span>Context Engine, Tree-sitter AST, Curated Agents</span>
+          </div>
+          <div class="node">
+            <strong>Neo4j + ChromaDB</strong>
+            <span>Structural Knowledge Graph + Vector Embeddings</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <article class="prose">
+      <h2 id="boot">3. Boot Sequence &amp; Environment Contract</h2>
+      <p>
+        When <code>src/index.ts</code> starts:
+      </p>
+      <ol>
+        <li><strong>Environment Validation (<code>configs/env.ts</code>):</strong> In <code>production</code>, <code>loadEnv()</code> strictly requires <code>DB_URL</code>, GitHub OAuth/App credentials, <code>GITHUB_WEBHOOK_SECRET</code>, <code>JWT_SECRET</code> (&ge; 32 chars), <code>INTERNAL_API_SECRET</code> (&ge; 32 chars), <code>FRONTEND_URL</code>, and <code>AI_SERVICE_URL</code>. Any missing or weak value throws immediately at boot. In <code>development</code> and <code>test</code>, safe local defaults are preserved.</li>
+        <li><strong>No Boot-Time DDL:</strong> Runtime <code>CREATE TABLE IF NOT EXISTS</code> was removed. Schema changes must be applied via <code>bun run db:migrate</code>.</li>
+        <li><strong>Worker Registration &amp; Lifecycle:</strong> Four durable job handlers (<code>INDEX_FULL</code>, <code>INDEX_INCREMENTAL</code>, <code>PR_REVIEW</code>, <code>PR_SYNC</code>) are registered on <code>jobsWorker</code>. <code>attachWorkerLifecycle(jobsWorker)</code> starts polling in non-test environments and hooks <code>SIGTERM</code> / <code>SIGINT</code> for graceful shutdown.</li>
+        <li><strong>Server Export:</strong> Bun serves <code>app.fetch</code> on <code>env.PORT</code> (default <code>5000</code>) with <code>idleTimeout: 255</code> seconds to support long-lived SSE streams (<code>/intelligence/chat/stream</code>).</li>
+      </ol>
+
+      <h2 id="pipeline">4. Request Lifecycle, Envelopes &amp; Errors</h2>
+      <p>
+        Click any step in the pipeline below to inspect its exact responsibility. Every route returns
+        <code>ApiResponse.ok(c, data, message?, status?)</code> or <code>ApiResponse.created(...)</code>.
+        Any thrown <code>AppError</code> is caught by <code>createErrorHandler()</code>.
+      </p>
+    </article>
+
+    <!-- DIAGRAM 2: INTERACTIVE PIPELINE -->
+    <section class="wide-diagram">
+      <div class="diagram-header">
+        <div class="diagram-title">Diagram 2 &mdash; Request &amp; Error Pipeline</div>
+        <div class="diagram-hint">Click any step to inspect details</div>
+      </div>
+      <div class="pipeline" id="pipelineSteps">
+        <div class="pipe-step active" data-info="<strong>1. Winston Request Logger (<code>middlewares/logger.middleware.ts</code>):</strong> Logs method, path, status, and latency. Uses colorized single-line output in <code>development</code>, structured JSON in <code>production</code>, and stays silent in <code>test</code>.">
+          <div class="pipe-num">STEP 01</div>
+          <div class="pipe-name">Logger</div>
+          <div class="pipe-sub">Winston HTTP</div>
+        </div>
+        <div class="pipe-step" data-info="<strong>2. Strict CORS (<code>middlewares/cors.middleware.ts</code>):</strong> Permits configured <code>FRONTEND_URL</code> (plus <code>localhost</code>/<code>127.0.0.1</code> in dev). Rejects disallowed origins by returning <code>null</code> instead of falling back.">
+          <div class="pipe-num">STEP 02</div>
+          <div class="pipe-name">Strict CORS</div>
+          <div class="pipe-sub">Origin check</div>
+        </div>
+        <div class="pipe-step" data-info="<strong>3. Bearer Auth (<code>middlewares/auth.middleware.ts</code>):</strong> Extracts <code>Authorization: Bearer &lt;jwt&gt;</code> only (<code>?token=</code> query params are rejected). Verifies HS256 JWT, loads user from DB, sets <code>c.set('user', user)</code>, or throws <code>UnauthorizedError (401)</code>.">
+          <div class="pipe-num">STEP 03</div>
+          <div class="pipe-name">Bearer Auth</div>
+          <div class="pipe-sub">JWT &rarr; User</div>
+        </div>
+        <div class="pipe-step" data-info="<strong>4. Zod Validation (<code>middlewares/validate.middleware.ts</code>):</strong> <code>validateParams</code>, <code>validateQuery</code>, and <code>validateBody</code> run <code>schema.safeParse()</code> and store typed results on <code>c.get('validated*')</code>. Failures throw <code>ValidationError (422)</code> with field issues.">
+          <div class="pipe-num">STEP 04</div>
+          <div class="pipe-name">Zod Validate</div>
+          <div class="pipe-sub">Typed inputs</div>
+        </div>
+        <div class="pipe-step" data-info="<strong>5. Service Class (<code>modules/*/*.service.ts</code>):</strong> Runs RBAC checks, Drizzle queries, external GitHub/AI calls, or <code>jobsService.enqueue()</code>. Throws semantic <code>AppError</code> subclasses rather than returning raw status codes.">
+          <div class="pipe-num">STEP 05</div>
+          <div class="pipe-name">Service</div>
+          <div class="pipe-sub">DI class logic</div>
+        </div>
+        <div class="pipe-step" data-info="<strong>6. ApiResponse (<code>utils/api-response.ts</code>):</strong> Wraps all success payloads in <code>{ success: true, data, message? }</code> using <code>StatusCodes</code> from <code>http-status-codes</code>.">
+          <div class="pipe-num">STEP 06</div>
+          <div class="pipe-name">ApiResponse</div>
+          <div class="pipe-sub">Success JSON</div>
+        </div>
+        <div class="pipe-step" data-info="<strong>7. Global Error Handler (<code>middlewares/error.middleware.ts</code>):</strong> Maps <code>AppError</code>, Hono <code>HTTPException</code>, and unknown errors into <code>{ success: false, error: { code, message, details?, stack? } }</code>. In <code>production</code>, non-operational 500s are sanitized and stacks are omitted.">
+          <div class="pipe-num">STEP 07</div>
+          <div class="pipe-name">onError</div>
+          <div class="pipe-sub">Central handler</div>
+        </div>
+      </div>
+      <div class="pipe-detail" id="pipeDetail">
+        <strong>1. Winston Request Logger (<code>middlewares/logger.middleware.ts</code>):</strong> Logs method, path, status, and latency. Uses colorized single-line output in <code>development</code>, structured JSON in <code>production</code>, and stays silent in <code>test</code>.
+      </div>
+    </section>
+
+    <article class="prose">
+      <table>
+        <thead>
+          <tr><th>Error Class</th><th>HTTP Status</th><th>Default Code</th><th>Usage</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>BadRequestError</code></td><td>400</td><td><code>BAD_REQUEST</code></td><td>Invalid state transitions, OAuth failures, disabled local ingest</td></tr>
+          <tr><td><code>UnauthorizedError</code></td><td>401</td><td><code>UNAUTHORIZED</code></td><td>Missing/expired Bearer JWT, invalid webhook signature</td></tr>
+          <tr><td><code>ForbiddenError</code></td><td>403</td><td><code>FORBIDDEN</code></td><td>Non-owner RBAC denial, unmapped repo, cross-tenant access</td></tr>
+          <tr><td><code>NotFoundError</code></td><td>404</td><td><code>NOT_FOUND</code></td><td>Missing team, project, Index Job, repo, PR, or issue</td></tr>
+          <tr><td><code>ConflictError</code></td><td>409</td><td><code>CONFLICT</code></td><td>Duplicate team/project slug, duplicate team member</td></tr>
+          <tr><td><code>ValidationError</code></td><td>422</td><td><code>VALIDATION_ERROR</code></td><td>Zod body/query/param validation failures with field issues</td></tr>
+          <tr><td><code>ExternalServiceError</code></td><td>502</td><td><code>EXTERNAL_SERVICE_ERROR</code></td><td>Upstream GitHub API or <code>apps/ai</code> transport/5xx failure</td></tr>
+          <tr><td><code>ServiceUnavailableError</code></td><td>503</td><td><code>SERVICE_UNAVAILABLE</code></td><td><code>aiCircuitBreaker</code> is <code>OPEN</code> (fast-fail)</td></tr>
+        </tbody>
+      </table>
+
+      <h2 id="routes">5. Complete Route Graph (<code>/api/v1</code>)</h2>
+      <p>
+        Filter endpoints by guard type below. Root-level webhook aliases (<code>POST /</code>,
+        <code>/webhooks</code>, <code>/api/webhooks</code>) also forward directly to
+        <code>processWebhook</code> for ngrok and GitHub App compatibility.
+      </p>
+    </article>
+
+    <!-- DIAGRAM 3: ROUTE GRAPH -->
+    <section class="wide-diagram">
+      <div class="diagram-header">
+        <div class="diagram-title">Diagram 3 &mdash; Mounted API Endpoints</div>
+        <div class="filter-bar" id="routeFilters">
+          <button class="filter-btn active" data-filter="all">All</button>
+          <button class="filter-btn" data-filter="bearer">Bearer Auth</button>
+          <button class="filter-btn" data-filter="tenancy">RBAC / Tenancy</button>
+          <button class="filter-btn" data-filter="public">Public / OAuth</button>
+          <button class="filter-btn" data-filter="hmac">Webhook HMAC</button>
+        </div>
+      </div>
+      <div class="routes-grid" id="routesGrid">
+        <div class="route-card" data-tags="public bearer">
+          <div class="route-card-head"><strong>/api/v1/auth</strong><span class="pill">OAuth + Bearer</span></div>
+          <div class="route-item"><span class="method">GET</span><span class="route-path">/github</span></div>
+          <div class="route-item"><span class="method">GET</span><span class="route-path">/github/callback</span></div>
+          <div class="route-item"><span class="method">GET</span><span class="route-path">/me (Bearer)</span></div>
+          <div class="route-item"><span class="method">POST</span><span class="route-path">/logout (Bearer)</span></div>
+        </div>
+
+        <div class="route-card" data-tags="bearer tenancy">
+          <div class="route-card-head"><strong>/api/v1/teams</strong><span class="pill">Bearer + RBAC</span></div>
+          <div class="route-item"><span class="method">GET</span><span class="route-path">/ &amp; /:teamSlug</span></div>
+          <div class="route-item"><span class="method">POST</span><span class="route-path">/</span></div>
+          <div class="route-item"><span class="method">PATCH</span><span class="route-path">/:teamSlug (Owner)</span></div>
+          <div class="route-item"><span class="method">DELETE</span><span class="route-path">/:teamSlug (Owner)</span></div>
+          <div class="route-item"><span class="method">POST</span><span class="route-path">/:teamSlug/members &amp; /projects</span></div>
+          <div class="route-item"><span class="method">PATCH</span><span class="route-path">/:teamSlug/members/:memberId</span></div>
+          <div class="route-item"><span class="method">DELETE</span><span class="route-path">/:teamSlug/members/:memberId</span></div>
+        </div>
+
+        <div class="route-card" data-tags="bearer tenancy">
+          <div class="route-card-head"><strong>/api/v1/projects</strong><span class="pill">Bearer + RBAC</span></div>
+          <div class="route-item"><span class="method">GET</span><span class="route-path">/:projectIdOrSlug</span></div>
+          <div class="route-item"><span class="method">PATCH</span><span class="route-path">/:projectIdOrSlug</span></div>
+          <div class="route-item"><span class="method">DELETE</span><span class="route-path">/:projectIdOrSlug</span></div>
+          <div class="route-item"><span class="method">POST</span><span class="route-path">/:projectIdOrSlug/repositories</span></div>
+          <div class="route-item"><span class="method">DELETE</span><span class="route-path">/:projectIdOrSlug/repositories/:repoId</span></div>
+          <div class="route-item"><span class="method">GET/POST</span><span class="route-path">/:projectIdOrSlug/builds (202)</span></div>
+          <div class="route-item"><span class="method">GET</span><span class="route-path">/:projectIdOrSlug/graph &amp; /prs</span></div>
+        </div>
+
+        <div class="route-card" data-tags="bearer tenancy">
+          <div class="route-card-head"><strong>/api/v1/builds</strong><span class="pill">Bearer + RBAC</span></div>
+          <div class="route-item"><span class="method">GET</span><span class="route-path">/:buildId</span></div>
+          <div class="route-item"><span class="method">POST</span><span class="route-path">/:buildId/cancel</span></div>
+          <div class="route-item"><span class="method">PATCH</span><span class="route-path">/:buildId</span></div>
+          <div class="route-item"><span class="method">DELETE</span><span class="route-path">/:buildId</span></div>
+        </div>
+
+        <div class="route-card" data-tags="bearer hmac public">
+          <div class="route-card-head"><strong>/api/v1/github</strong><span class="pill">Bearer + HMAC</span></div>
+          <div class="route-item"><span class="method">GET</span><span class="route-path">/install-url, /callback, /installations</span></div>
+          <div class="route-item"><span class="method">GET</span><span class="route-path">/repositories, /:id, /:id/directories</span></div>
+          <div class="route-item"><span class="method">PATCH</span><span class="route-path">/repositories/:id</span></div>
+          <div class="route-item"><span class="method">DELETE</span><span class="route-path">/repositories/:id (Purge KB)</span></div>
+          <div class="route-item"><span class="method">POST</span><span class="route-path">/repositories/sync, /sync, /:id/ingest</span></div>
+          <div class="route-item"><span class="method">GET</span><span class="route-path">/indexed-repos (Owner-scoped)</span></div>
+          <div class="route-item"><span class="method">POST</span><span class="route-path">/, /webhooks (GitHub HMAC)</span></div>
+        </div>
+
+        <div class="route-card" data-tags="bearer tenancy">
+          <div class="route-card-head"><strong>/api/v1/prs</strong><span class="pill">Bearer + Owner</span></div>
+          <div class="route-item"><span class="method">GET</span><span class="route-path">/ &amp; /:id</span></div>
+          <div class="route-item"><span class="method">POST</span><span class="route-path">/, /sync, /ingest-link</span></div>
+          <div class="route-item"><span class="method">PATCH</span><span class="route-path">/:id &amp; /issues/:issueId</span></div>
+          <div class="route-item"><span class="method">DELETE</span><span class="route-path">/:id</span></div>
+          <div class="route-item"><span class="method">POST</span><span class="route-path">/:id/review &amp; /:id/fix</span></div>
+        </div>
+
+        <div class="route-card" data-tags="bearer tenancy public">
+          <div class="route-card-head"><strong>/api/v1/intelligence</strong><span class="pill">Gateway + CB</span></div>
+          <div class="route-item"><span class="method">GET</span><span class="route-path">/health (Public), /repos, /config</span></div>
+          <div class="route-item"><span class="method">GET/PUT</span><span class="route-path">/prompts &amp; /prompts/:key(/reset)</span></div>
+          <div class="route-item"><span class="method">GET</span><span class="route-path">/graph-report/:repoId (Tenancy)</span></div>
+          <div class="route-item"><span class="method">POST</span><span class="route-path">/chat &amp; /chat/stream (SSE)</span></div>
+          <div class="route-item"><span class="method">POST</span><span class="route-path">/investigate, /issue/analyze, /doc/generate</span></div>
+          <div class="route-item"><span class="method">POST</span><span class="route-path">/code/plan &amp; /code/execute</span></div>
+        </div>
+      </div>
+    </section>
+
+    <article class="prose">
+      <h2 id="modules">6. Deep Dive: All 8 Domain Modules</h2>
+      <p>
+        Every module under <code>src/modules/</code> follows the same 5-file layout
+        (<code>*.types.ts</code>, <code>*.schema.ts</code>, <code>*.service.ts</code>,
+        <code>*.routes.ts</code>, <code>*.test.ts</code>). Services are classes accepting optional
+        constructor dependencies for unit testing and exporting a default singleton for routes.
+      </p>
+    </article>
+
+    <section class="wide-diagram" style="background: #000; border: none; padding: 0;">
+      <div class="module-grid">
+        <div class="module-card">
+          <h4>1. auth <span>src/modules/auth/</span></h4>
+          <p>GitHub OAuth user authentication and 7-day HS256 JWT session issuance.</p>
+          <ul>
+            <li>Exchanges OAuth <code>code</code> for GitHub access token, fetches <code>/user</code> and falls back to <code>/user/emails</code> for primary email.</li>
+            <li><code>upsertUser()</code> creates or updates <code>users</code> by <code>githubId</code>.</li>
+            <li><code>normalizeUser()</code> returns camelCase + snake_case fields for <code>GET /me</code>.</li>
+          </ul>
+        </div>
+
+        <div class="module-card">
+          <h4>2. teams <span>src/modules/teams/</span></h4>
+          <p>Organizations, role-based membership (<code>OWNER</code>, <code>MEMBER</code>, <code>VIEWER</code>), and team projects.</p>
+          <ul>
+            <li><code>createTeam()</code> auto-generates unique slugs and assigns caller as <code>OWNER</code>.</li>
+            <li>Enforces owner-only mutations on team update/delete and member add/role/remove.</li>
+            <li>Guards against removing the sole <code>OWNER</code> of an organization.</li>
+          </ul>
+        </div>
+
+        <div class="module-card">
+          <h4>3. projects <span>src/modules/projects/</span></h4>
+          <p>Project workspace management, repository attachment, Knowledge Map state, and full Indexing.</p>
+          <ul>
+            <li><code>getProjectGraph()</code> returns truthful states: <code>NO_REPOSITORY</code>, <code>NOT_INDEXED</code>, <code>BUILDING</code>, <code>FAILED</code>, or <code>READY</code> (fetched from <code>apps/ai</code>).</li>
+            <li><code>startProjectBuild()</code> inserts an <code>index_jobs</code> row and enqueues an <code>INDEX_FULL</code> job.</li>
+            <li><code>runIndexFullJob()</code> streams NDJSON stages into <code>index_jobs</code> via <code>streamIndexJobNdjson()</code>.</li>
+          </ul>
+        </div>
+
+        <div class="module-card">
+          <h4>4. builds <span>src/modules/builds/</span></h4>
+          <p>Index Job lifecycle inspection, cancellation, status patching, and deletion.</p>
+          <ul>
+            <li>Centralizes <code>index_jobs</code> + <code>projects</code> + <code>organization_members</code> RBAC verification in one shared service method.</li>
+            <li>Formats <code>PIPELINE_STAGES</code> (<code>CLONE</code> &rarr; <code>AST_PARSE</code> &rarr; <code>GRAPH_SYNC</code> &rarr; <code>VECTOR_SYNC</code>) via <code>formatBuildWithStages()</code>.</li>
+          </ul>
+        </div>
+
+        <div class="module-card">
+          <h4>5. github <span>src/modules/github/</span></h4>
+          <p>GitHub App installation auth, repository syncing, directory trees, and webhook intake.</p>
+          <ul>
+            <li>Signs short-lived RSA JWTs to mint GitHub App installation access tokens.</li>
+            <li><code>WebhookService</code> verifies <code>X-Hub-Signature-256</code> and handles <code>installation</code>, <code>installation_repositories</code>, <code>issues</code>, and <code>pull_request</code> events.</li>
+            <li>Enqueues <code>INDEX_INCREMENTAL</code> on merged PRs and <code>PR_REVIEW</code> on opened/synchronized PRs; fixes <code>/indexed-repos</code> to return <code>[]</code> when user owns zero repos.</li>
+          </ul>
+        </div>
+
+        <div class="module-card">
+          <h4>6. pr <span>src/modules/pr/</span></h4>
+          <p>Pull Request tracking, AI Review Agent evaluation, automated Code Agent fixes, and issue triage.</p>
+          <ul>
+            <li>Fetches authenticated GitHub PR diffs and sends them to <code>apps/ai</code> for review, persisting <code>pr_reviews</code> + <code>pr_issues</code>.</li>
+            <li><code>fixSelectedPRIssues()</code> invokes <code>apps/ai</code> to generate patches and open a fix PR on GitHub.</li>
+            <li>Enforces repo ownership on <code>PATCH /issues/:issueId</code> and auth on <code>POST /sync</code> &amp; <code>POST /ingest-link</code>.</li>
+          </ul>
+        </div>
+
+        <div class="module-card">
+          <h4>7. intelligence <span>src/modules/intelligence/</span></h4>
+          <p>The Secure Intelligence Gateway proxying RAG chat, SSE streams, and Curated Agents to <code>apps/ai</code>.</p>
+          <ul>
+            <li><code>verifyAndEnrichTenancy()</code> validates <code>repo_id</code> &rarr; project &rarr; org membership and overwrites <code>project_id</code>, <code>team_id</code>, <code>user_id</code>, and <code>root_directory</code> server-side.</li>
+            <li>Forwards <code>POST /chat/stream</code> as raw SSE without buffering.</li>
+          </ul>
+        </div>
+
+        <div class="module-card">
+          <h4>8. jobs <span>src/modules/jobs/</span></h4>
+          <p>Durable PostgreSQL lease queue and worker replacing all fire-and-forget promises (ADR-0004).</p>
+          <ul>
+            <li><code>JobsService</code> claims due/expired jobs with <code>FOR UPDATE SKIP LOCKED</code> and handles exponential backoff retries.</li>
+            <li><code>JobsWorker</code> runs periodic lease-renewal heartbeats and graceful <code>SIGTERM</code>/<code>SIGINT</code> drain.</li>
+            <li><code>index-stream.ts</code> shares NDJSON stage streaming and lease renewal across full and incremental Indexing.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <article class="prose">
+      <h2 id="database">7. Database Schema, ERD &amp; Optimization Notes</h2>
+      <p>
+        PostgreSQL stores 12 tables via Drizzle ORM (<code>src/db/schema/</code>). Click any table
+        below to highlight it while tracing relationships.
+      </p>
+    </article>
+
+    <!-- DIAGRAM 4: DATABASE ERD -->
+    <section class="wide-diagram">
+      <div class="diagram-header">
+        <div class="diagram-title">Diagram 4 &mdash; PostgreSQL Drizzle Schema (12 Tables)</div>
+        <div class="diagram-hint">Click any table to highlight</div>
+      </div>
+      <div class="erd-grid" id="erdGrid">
+        <div class="erd-table">
+          <div class="erd-head"><span>users</span><span>Auth</span></div>
+          <div class="erd-cols">
+            <div class="erd-col"><span class="key">id (PK)</span><span>uuid</span></div>
+            <div class="erd-col"><span>github_id (UK)</span><span>varchar(64)</span></div>
+            <div class="erd-col"><span>username</span><span>varchar(255)</span></div>
+            <div class="erd-col"><span>email</span><span>varchar(255)</span></div>
+          </div>
+        </div>
+        <div class="erd-table">
+          <div class="erd-head"><span>organizations</span><span>Teams</span></div>
+          <div class="erd-cols">
+            <div class="erd-col"><span class="key">id (PK)</span><span>uuid</span></div>
+            <div class="erd-col"><span>name</span><span>varchar(255)</span></div>
+            <div class="erd-col"><span>slug (UK)</span><span>varchar(255)</span></div>
+          </div>
+        </div>
+        <div class="erd-table">
+          <div class="erd-head"><span>organization_members</span><span>RBAC</span></div>
+          <div class="erd-cols">
+            <div class="erd-col"><span class="key">id (PK)</span><span>uuid</span></div>
+            <div class="erd-col"><span class="key">organization_id (FK)</span><span>uuid</span></div>
+            <div class="erd-col"><span class="key">user_id (FK)</span><span>uuid</span></div>
+            <div class="erd-col"><span>role</span><span>OWNER/MEMBER/VIEWER</span></div>
+          </div>
+        </div>
+        <div class="erd-table">
+          <div class="erd-head"><span>projects</span><span>Workspace</span></div>
+          <div class="erd-cols">
+            <div class="erd-col"><span class="key">id (PK)</span><span>uuid</span></div>
+            <div class="erd-col"><span>organization_id (soft)</span><span>varchar(64)</span></div>
+            <div class="erd-col"><span>slug (UK)</span><span>varchar(255)</span></div>
+            <div class="erd-col"><span>name</span><span>varchar(255)</span></div>
+          </div>
+        </div>
+        <div class="erd-table">
+          <div class="erd-head"><span>github_installations</span><span>GitHub App</span></div>
+          <div class="erd-cols">
+            <div class="erd-col"><span class="key">id (PK)</span><span>uuid</span></div>
+            <div class="erd-col"><span class="key">user_id (FK)</span><span>uuid</span></div>
+            <div class="erd-col"><span>installation_id (UK)</span><span>varchar(64)</span></div>
+            <div class="erd-col"><span>account_login</span><span>varchar(255)</span></div>
+          </div>
+        </div>
+        <div class="erd-table">
+          <div class="erd-head"><span>connected_repositories</span><span>Tenant Repo</span></div>
+          <div class="erd-cols">
+            <div class="erd-col"><span class="key">id (PK)</span><span>uuid</span></div>
+            <div class="erd-col"><span class="key">project_id (FK)</span><span>uuid (set null)</span></div>
+            <div class="erd-col"><span class="key">installation_id (FK)</span><span>uuid</span></div>
+            <div class="erd-col"><span class="key">user_id (FK)</span><span>uuid</span></div>
+            <div class="erd-col"><span>full_name</span><span>varchar(512)</span></div>
+            <div class="erd-col"><span>root_directory</span><span>varchar(512)</span></div>
+          </div>
+        </div>
+        <div class="erd-table">
+          <div class="erd-head"><span>index_jobs</span><span>Indexing</span></div>
+          <div class="erd-cols">
+            <div class="erd-col"><span class="key">id (PK)</span><span>uuid</span></div>
+            <div class="erd-col"><span>project_id (soft)</span><span>varchar(128)</span></div>
+            <div class="erd-col"><span>repository_id (soft)</span><span>varchar(255)</span></div>
+            <div class="erd-col"><span>status / stage</span><span>varchar</span></div>
+            <div class="erd-col"><span>stats</span><span>jsonb</span></div>
+          </div>
+        </div>
+        <div class="erd-table">
+          <div class="erd-head"><span>repository_index_states</span><span>SHA State</span></div>
+          <div class="erd-cols">
+            <div class="erd-col"><span class="key">id (PK)</span><span>uuid</span></div>
+            <div class="erd-col"><span>repository_id</span><span>varchar(255)</span></div>
+            <div class="erd-col"><span>branch</span><span>varchar(255)</span></div>
+            <div class="erd-col"><span>indexed_commit_sha</span><span>varchar(128)</span></div>
+            <div class="erd-col"><span>status</span><span>READY/DEGRADED_VECTOR</span></div>
+          </div>
+        </div>
+        <div class="erd-table">
+          <div class="erd-head"><span>background_jobs</span><span>Lease Queue</span></div>
+          <div class="erd-cols">
+            <div class="erd-col"><span class="key">id (PK)</span><span>uuid</span></div>
+            <div class="erd-col"><span>type / status</span><span>INDEX_*, PR_*</span></div>
+            <div class="erd-col"><span>attempts / max</span><span>integer</span></div>
+            <div class="erd-col"><span>run_after / lease</span><span>timestamptz</span></div>
+            <div class="erd-col"><span>IDX: claim_idx</span><span>(status, run_after, lease)</span></div>
+          </div>
+        </div>
+        <div class="erd-table">
+          <div class="erd-head"><span>pull_requests</span><span>PR Tracking</span></div>
+          <div class="erd-cols">
+            <div class="erd-col"><span class="key">id (PK)</span><span>uuid</span></div>
+            <div class="erd-col"><span class="key">repository_id (FK)</span><span>uuid</span></div>
+            <div class="erd-col"><span>repo_full_name</span><span>varchar(512)</span></div>
+            <div class="erd-col"><span>pr_number / status</span><span>int / varchar</span></div>
+          </div>
+        </div>
+        <div class="erd-table">
+          <div class="erd-head"><span>pr_reviews</span><span>AI Verdict</span></div>
+          <div class="erd-cols">
+            <div class="erd-col"><span class="key">id (PK)</span><span>uuid</span></div>
+            <div class="erd-col"><span class="key">pull_request_id (FK)</span><span>uuid</span></div>
+            <div class="erd-col"><span>verdict / risk_score</span><span>varchar / real</span></div>
+            <div class="erd-col"><span>raw_review_json</span><span>jsonb</span></div>
+          </div>
+        </div>
+        <div class="erd-table">
+          <div class="erd-head"><span>pr_issues</span><span>Findings</span></div>
+          <div class="erd-cols">
+            <div class="erd-col"><span class="key">id (PK)</span><span>uuid</span></div>
+            <div class="erd-col"><span class="key">review_id (FK)</span><span>uuid</span></div>
+            <div class="erd-col"><span>category / severity</span><span>varchar</span></div>
+            <div class="erd-col"><span>is_fixed / fix_pr_url</span><span>boolean / text</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <article class="prose">
+      <div class="callout">
+        <div class="callout-title">Database Optimization Checklist</div>
+        <p>
+          <strong>1. Eliminate <code>::text</code> casts on <code>projects.organization_id</code>:</strong> Currently <code>varchar(64)</code> instead of a <code>uuid</code> FK referencing <code>organizations.id</code>, which prevents B-tree index usage on membership joins.<br />
+          <strong>2. Add composite index on <code>index_jobs(project_id, repository_id, created_at DESC)</code>:</strong> Directly accelerates <code>GET /projects/:slug/graph</code>.<br />
+          <strong>3. Add unique index on <code>pull_requests(repo_full_name, pr_number)</code>:</strong> Enables atomic <code>ON CONFLICT</code> upserts in Drizzle.<br />
+          <strong>4. <code>background_jobs_claim_idx</code>:</strong> Already indexed on <code>(status, run_after, lease_expires_at)</code> for <code>FOR UPDATE SKIP LOCKED</code>.
+        </p>
+      </div>
+
+      <h2 id="jobs">8. Durable PostgreSQL Lease Worker</h2>
+      <p>
+        All async work flows through <code>background_jobs</code> (ADR-0004). If the process
+        crashes mid-stream, expired leases are automatically reclaimed by the next poll cycle.
+      </p>
+    </article>
+
+    <!-- DIAGRAM 5: LEASE WORKER -->
+    <section class="wide-diagram">
+      <div class="diagram-header">
+        <div class="diagram-title">Diagram 5 &mdash; Background Job Lease Lifecycle</div>
+        <div class="diagram-hint">FOR UPDATE SKIP LOCKED + Heartbeat + Exponential Backoff</div>
+      </div>
+      <div class="state-grid">
+        <div class="state-box">
+          <div class="state-name">1. QUEUED</div>
+          <p>Inserted by <code>jobsService.enqueue()</code>. Eligible when <code>run_after &lt;= now()</code>. Interrupted leases on <code>stop()</code> also return here without incrementing attempts.</p>
+        </div>
+        <div class="state-box">
+          <div class="state-name">2. RUNNING</div>
+          <p>Claimed atomically via <code>FOR UPDATE SKIP LOCKED</code> (<code>attempts + 1</code>, <code>locked_by</code>, <code>lease_expires_at</code>). Heartbeat calls <code>renewLease()</code> during NDJSON streaming.</p>
+        </div>
+        <div class="state-box">
+          <div class="state-name">3. COMPLETED</div>
+          <p>Handler finishes cleanly &rarr; <code>completeJob()</code> sets terminal timestamp. For Indexing jobs, <code>index_jobs</code> is already updated to <code>COMPLETED</code>.</p>
+        </div>
+        <div class="state-box">
+          <div class="state-name">4. RETRY / FAILED</div>
+          <p>If <code>attempts &lt; maxAttempts</code>, re-queues with exponential backoff. Once exhausted (or lease expires at maxAttempts), marks <code>FAILED</code> and reconciles linked <code>index_jobs</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <article class="prose">
+      <h2 id="resiliency">9. Internal Auth &amp; Circuit Breaker Resiliency</h2>
+      <p>
+        Every call from <code>apps/api</code> to <code>apps/ai</code> goes through
+        <code>fetchAIService()</code> (<code>utils/ai-client.ts</code>), which normalizes
+        <code>localhost</code> to <code>127.0.0.1</code> (avoiding IPv6 mismatch), attaches
+        <code>X-Gitami-Internal-Auth: &lt;timestamp&gt;.&lt;hmac&gt;</code>, and guards interactive
+        calls with <code>aiCircuitBreaker</code>. Background Indexing streams pass
+        <code>{ useCircuitBreaker: false }</code> so slow AST parsing never trips user chat.
+      </p>
+    </article>
+
+    <!-- DIAGRAM 6: CIRCUIT BREAKER -->
+    <section class="wide-diagram">
+      <div class="diagram-header">
+        <div class="diagram-title">Diagram 6 &mdash; aiCircuitBreaker State Machine</div>
+        <div class="diagram-hint">Protects apps/api from cascading apps/ai failures</div>
+      </div>
+      <div class="state-grid" style="grid-template-columns: repeat(3, 1fr);">
+        <div class="state-box">
+          <div class="state-name">CLOSED (Normal)</div>
+          <p>Forwards requests to <code>apps/ai</code>. Resets consecutive failure count on any HTTP &lt; 500. Trips to <code>OPEN</code> after <strong>5 consecutive failures</strong>.</p>
+        </div>
+        <div class="state-box">
+          <div class="state-name">OPEN (Fast-Fail)</div>
+          <p>Immediately throws <code>ServiceUnavailableError (503)</code> without opening sockets to <code>apps/ai</code>. Waits for the <strong>15,000ms</strong> recovery window.</p>
+        </div>
+        <div class="state-box">
+          <div class="state-name">HALF_OPEN (Probe)</div>
+          <p>Allows a single probe request through (concurrent probes fast-fail with 503). Success resets to <code>CLOSED</code>; failure trips back to <code>OPEN</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <article class="prose">
+      <h2>10. Testing &amp; Verification</h2>
+      <p>
+        Because every service accepts optional dependencies in its constructor and every router
+        exposes <code>create*Router(service, deps)</code>, all 208 tests run in ~550ms without a
+        live PostgreSQL, GitHub, or FastAPI instance.
+      </p>
+      <pre><code>cd apps/api
+bun test           # 208 tests across 21 files
+bun run typecheck  # tsc --noEmit (strict, noUncheckedIndexedAccess, noUnusedLocals)
+bun run build      # bundles dist/index.js
+bun run db:migrate # applies Drizzle migrations to PostgreSQL</code></pre>
+    </article>
+  </main>
+
+  <script>
+    const pipeSteps = document.querySelectorAll(".pipe-step");
+    const pipeDetail = document.getElementById("pipeDetail");
+    pipeSteps.forEach((step) => {
+      step.addEventListener("click", () => {
+        pipeSteps.forEach((s) => s.classList.remove("active"));
+        step.classList.add("active");
+        pipeDetail.innerHTML = step.getAttribute("data-info");
+      });
+    });
+
+    const filterBtns = document.querySelectorAll(".filter-btn");
+    const routeCards = document.querySelectorAll(".route-card");
+    filterBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        filterBtns.forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const filter = btn.getAttribute("data-filter");
+        routeCards.forEach((card) => {
+          const tags = card.getAttribute("data-tags") || "";
+          card.style.display = filter === "all" || tags.includes(filter) ? "block" : "none";
+        });
+      });
+    });
+
+    const erdTables = document.querySelectorAll(".erd-table");
+    erdTables.forEach((tbl) => {
+      tbl.addEventListener("click", () => {
+        tbl.classList.toggle("highlight");
+      });
+    });
+  </script>
+</body>
+</html>
