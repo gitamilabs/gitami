@@ -94,9 +94,13 @@ export const ChatWindow: React.FC = () => {
   const teamSlug = (params?.teamSlug as string) || "";
   const projectSlug = (params?.projectSlug as string) || "";
 
-  const { token } = useAuthStore();
-  const { getActiveProject, fetchProjectDetails } = useProjectStore();
-  const activeProject = getActiveProject();
+  const token = useAuthStore((s) => s.token);
+  const { activeProject, fetchProjectDetails } = useProjectStore(
+    useShallow((s) => ({
+      activeProject: s.activeProject ?? s.projects[0] ?? null,
+      fetchProjectDetails: s.fetchProjectDetails,
+    }))
+  );
 
   const {
     messages,

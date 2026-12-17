@@ -182,6 +182,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   createNewThread: () => {
+    if (get().isStreaming || get().abortController || activeStreamCleanup) {
+      get().stopStreaming();
+    }
     const { currentProjectId, selectedRepo, selectedBranch, rootDirectory, threads } = get();
     const newId = `thread-${Date.now()}`;
     const newThread: ChatThread = {
@@ -209,6 +212,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   switchThread: (threadId: string) => {
+    if (threadId === get().activeThreadId) return;
+    if (get().isStreaming || get().abortController || activeStreamCleanup) {
+      get().stopStreaming();
+    }
     const { threads } = get();
     const target = threads.find((t) => t.id === threadId);
     if (target) {

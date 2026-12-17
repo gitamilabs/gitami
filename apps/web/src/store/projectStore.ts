@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { Project, ConnectedRepository, UpdateProjectInput } from "../lib/types";
 import { teamsApi, projectsApi } from "../lib/api";
-import { getErrorMessage, isAbortError, isCacheFresh } from "./storeUtils";
+import { awaitWithSignal, getErrorMessage, isAbortError, isCacheFresh } from "./storeUtils";
 
 interface ProjectState {
   projects: Project[];
@@ -82,7 +82,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     force = false,
     signal?: AbortSignal,
   ) => {
-    if (!token || !teamSlug) return [];
+    if (!token || !teamSlug || signal?.aborted) return get().projects;
 
     if (
       !force &&
@@ -93,13 +93,17 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     }
 
     if (!force && teamProjectsPromisesMap.has(teamSlug)) {
-      return teamProjectsPromisesMap.get(teamSlug)!;
+      return awaitWithSignal(
+        teamProjectsPromisesMap.get(teamSlug)!,
+        signal,
+        () => get().projects,
+      );
     }
 
     const promise = (async () => {
       set({ isLoading: true, error: null });
       try {
-        const data = await teamsApi.getTeamProjects(token, teamSlug, signal);
+        const data = await teamsApi.getTeamProjects(token, teamSlug);
         const projects = data.projects || [];
         const currentActive = get().activeProject;
 
@@ -125,7 +129,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     })();
 
     teamProjectsPromisesMap.set(teamSlug, promise);
-    return promise;
+    return awaitWithSignal(promise, signal, () => get().projects);
   },
 
   createProject: async (
@@ -220,7 +224,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     force = false,
     signal?: AbortSignal,
   ) => {
-    if (!token || !projectIdOrSlug) return null;
+    if (!token || !projectIdOrSlug || signal?.aborted) return null;
 
     const currentActive = get().activeProject;
     if (
@@ -234,12 +238,16 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     }
 
     if (!force && projectDetailsPromisesMap.has(projectIdOrSlug)) {
-      return projectDetailsPromisesMap.get(projectIdOrSlug)!;
+      return awaitWithSignal(
+        projectDetailsPromisesMap.get(projectIdOrSlug)!,
+        signal,
+        () => null,
+      );
     }
 
     const promise = (async () => {
       try {
-        const data = await projectsApi.getProject(token, projectIdOrSlug, signal);
+        const data = await projectsApi.getProject(token, projectIdOrSlug);
         const projectWithDetails: Project = {
           ...data.project,
           repositories: data.repositories || [],
@@ -276,7 +284,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     })();
 
     projectDetailsPromisesMap.set(projectIdOrSlug, promise);
-    return promise;
+    return awaitWithSignal(promise, signal, () => null);
   },
 
   attachRepository: async (

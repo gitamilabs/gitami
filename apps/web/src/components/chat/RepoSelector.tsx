@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { useRepoStore } from "../../store/repoStore";
 import { useChatStore } from "../../store/chatStore";
 import { useProjectStore } from "../../store/projectStore";
@@ -8,10 +9,16 @@ import { useAuthStore } from "../../store/authStore";
 import { FolderGit2, ChevronDown, Folder } from "lucide-react";
 
 export const RepoSelector: React.FC = () => {
-  const { token } = useAuthStore();
-  const { indexedRepos, fetchIndexedRepos } = useRepoStore();
-  const { getActiveProject } = useProjectStore();
-  const activeProject = getActiveProject();
+  const token = useAuthStore((s) => s.token);
+  const { indexedRepos, fetchIndexedRepos } = useRepoStore(
+    useShallow((s) => ({
+      indexedRepos: s.indexedRepos,
+      fetchIndexedRepos: s.fetchIndexedRepos,
+    }))
+  );
+  const activeProject = useProjectStore(
+    (s) => s.activeProject ?? s.projects[0] ?? null
+  );
 
   const {
     selectedRepo,
@@ -19,7 +26,15 @@ export const RepoSelector: React.FC = () => {
     setSelectedRepo,
     setSelectedBranch,
     setRootDirectory,
-  } = useChatStore();
+  } = useChatStore(
+    useShallow((s) => ({
+      selectedRepo: s.selectedRepo,
+      rootDirectory: s.rootDirectory,
+      setSelectedRepo: s.setSelectedRepo,
+      setSelectedBranch: s.setSelectedBranch,
+      setRootDirectory: s.setRootDirectory,
+    }))
+  );
 
   useEffect(() => {
     if (token) fetchIndexedRepos(token);

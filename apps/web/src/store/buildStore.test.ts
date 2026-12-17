@@ -104,20 +104,30 @@ describe("useBuildStore", () => {
     expect(callCount).toBe(2);
   });
 
-  it("forwards AbortSignal and does not record error state on AbortError", async () => {
+  it("isolates AbortSignal per caller and does not record error state on AbortError", async () => {
     const controller = new AbortController();
 
-    globalThis.fetch = mock(async (_url, init) => {
-      expect(init?.signal).toBe(controller.signal);
-      throw new DOMException("Aborted", "AbortError");
+    globalThis.fetch = mock(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: { builds: [makeBuild({ id: "bld_shared" })] },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
     }) as unknown as typeof fetch;
 
-    controller.abort();
-    const builds = await useBuildStore
+    const pA = useBuildStore
       .getState()
       .fetchProjectBuilds("tok_1", "proj_1", true, controller.signal);
+    const pB = useBuildStore.getState().fetchProjectBuilds("tok_1", "proj_1");
 
-    expect(builds).toEqual([]);
+    controller.abort();
+    const [buildsA, buildsB] = await Promise.all([pA, pB]);
+
+    expect(buildsA).toEqual([]);
+    expect(buildsB.map((b) => b.id)).toEqual(["bld_shared"]);
     expect(useBuildStore.getState().error).toBeNull();
   });
 

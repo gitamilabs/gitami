@@ -114,21 +114,34 @@ describe("useProjectStore", () => {
     expect(callCount).toBe(2);
   });
 
-  it("forwards AbortSignal and does not record error state when aborted", async () => {
+  it("isolates AbortSignal per caller so aborting one caller does not cancel shared in-flight fetch", async () => {
     const controller = new AbortController();
 
-    globalThis.fetch = mock(async (_url, init) => {
-      const signal = init?.signal as AbortSignal | undefined;
-      expect(signal).toBe(controller.signal);
-      throw new DOMException("Aborted", "AbortError");
+    globalThis.fetch = mock(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            project: makeProject({ id: "proj_9", slug: "alpha" }),
+            repositories: [],
+            builds: [],
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
     }) as unknown as typeof fetch;
 
-    controller.abort();
-    const res = await useProjectStore
+    const pA = useProjectStore
       .getState()
       .fetchProjectDetails("tok_1", "alpha", true, controller.signal);
+    const pB = useProjectStore.getState().fetchProjectDetails("tok_1", "alpha");
 
-    expect(res).toBeNull();
+    controller.abort();
+    const [resA, resB] = await Promise.all([pA, pB]);
+
+    expect(resA).toBeNull();
+    expect(resB?.slug).toBe("alpha");
     expect(useProjectStore.getState().error).toBeNull();
     expect(useProjectStore.getState().isLoading).toBe(false);
   });

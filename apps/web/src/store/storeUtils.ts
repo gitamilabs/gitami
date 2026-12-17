@@ -26,3 +26,35 @@ export function isCacheFresh(
   if (!fetchedAt) return false;
   return Date.now() - fetchedAt < ttlMs;
 }
+
+/**
+ * Races a shared in-flight promise against an individual caller's AbortSignal
+ * so aborting one subscriber returns `onAbort()` for that caller without
+ * canceling the shared fetch for other concurrent callers.
+ */
+export function awaitWithSignal<T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined,
+  onAbort: () => T,
+): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    return Promise.resolve(onAbort());
+  }
+  return new Promise<T>((resolve, reject) => {
+    const handleAbort = () => {
+      resolve(onAbort());
+    };
+    signal.addEventListener("abort", handleAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", handleAbort);
+        resolve(value);
+      },
+      (err: unknown) => {
+        signal.removeEventListener("abort", handleAbort);
+        reject(err);
+      },
+    );
+  });
+}

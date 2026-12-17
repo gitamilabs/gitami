@@ -6,7 +6,7 @@ import {
   UpdateRepoInput,
 } from "../lib/types";
 import { githubApi } from "../lib/api";
-import { getErrorMessage, isAbortError, isCacheFresh } from "./storeUtils";
+import { awaitWithSignal, getErrorMessage, isAbortError, isCacheFresh } from "./storeUtils";
 
 interface RepoState {
   connectedRepos: ConnectedRepository[];
@@ -73,14 +73,16 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   error: null,
 
   fetchConnectedRepos: async (token: string, force = false, signal?: AbortSignal) => {
-    if (!token) return;
+    if (!token || signal?.aborted) return;
     if (!force && get().connectedReposLoaded && isCacheFresh(connectedReposFetchedAt)) return;
-    if (!force && connectedReposInFlight) return connectedReposInFlight;
+    if (!force && connectedReposInFlight) {
+      return awaitWithSignal(connectedReposInFlight, signal, () => undefined);
+    }
 
     connectedReposInFlight = (async () => {
       set({ isLoading: true, error: null });
       try {
-        const data = await githubApi.getRepositories(token, force, signal);
+        const data = await githubApi.getRepositories(token, force);
         connectedReposFetchedAt = Date.now();
         set({
           connectedRepos: data.repositories || [],
@@ -101,7 +103,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
         connectedReposInFlight = null;
       }
     })();
-    return connectedReposInFlight;
+    return awaitWithSignal(connectedReposInFlight, signal, () => undefined);
   },
 
   syncConnectedRepos: async (token: string) => {
@@ -125,13 +127,15 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   },
 
   fetchInstallations: async (token: string, force = false, signal?: AbortSignal) => {
-    if (!token) return;
+    if (!token || signal?.aborted) return;
     if (!force && get().installationsLoaded && isCacheFresh(installationsFetchedAt)) return;
-    if (!force && installationsInFlight) return installationsInFlight;
+    if (!force && installationsInFlight) {
+      return awaitWithSignal(installationsInFlight, signal, () => undefined);
+    }
 
     installationsInFlight = (async () => {
       try {
-        const data = await githubApi.getInstallations(token, signal);
+        const data = await githubApi.getInstallations(token);
         installationsFetchedAt = Date.now();
         set({
           installations: data.installations || [],
@@ -147,18 +151,20 @@ export const useRepoStore = create<RepoState>((set, get) => ({
         installationsInFlight = null;
       }
     })();
-    return installationsInFlight;
+    return awaitWithSignal(installationsInFlight, signal, () => undefined);
   },
 
   // Scoped to the current user's own repos only — never a global list.
   fetchIndexedRepos: async (token: string, force = false, signal?: AbortSignal) => {
-    if (!token) return;
+    if (!token || signal?.aborted) return;
     if (!force && get().indexedReposLoaded && isCacheFresh(indexedReposFetchedAt)) return;
-    if (!force && indexedReposInFlight) return indexedReposInFlight;
+    if (!force && indexedReposInFlight) {
+      return awaitWithSignal(indexedReposInFlight, signal, () => undefined);
+    }
 
     indexedReposInFlight = (async () => {
       try {
-        const data = await githubApi.listIndexedRepos(token, signal);
+        const data = await githubApi.listIndexedRepos(token);
         indexedReposFetchedAt = Date.now();
         set({
           indexedRepos: data.repos || [],
@@ -178,7 +184,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
         indexedReposInFlight = null;
       }
     })();
-    return indexedReposInFlight;
+    return awaitWithSignal(indexedReposInFlight, signal, () => undefined);
   },
 
   // Forces a live GitHub re-sync (not just a re-read of cached DB rows) —

@@ -127,17 +127,22 @@ describe("useRepoStore", () => {
     expect(useRepoStore.getState().vectorCount).toBe(42);
   });
 
-  it("forwards AbortSignal and ignores AbortError without marking loaded or setting error", async () => {
+  it("isolates AbortSignal per caller without cancelling shared fetch or marking loaded when aborted", async () => {
     const controller = new AbortController();
 
-    globalThis.fetch = mock(async (_url, init) => {
-      expect(init?.signal).toBe(controller.signal);
-      throw new DOMException("Aborted", "AbortError");
+    globalThis.fetch = mock(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: { repos: ["acme/gitami"], vector_count: 10 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
     }) as unknown as typeof fetch;
 
     controller.abort();
     await useRepoStore.getState().fetchIndexedRepos("tok_1", true, controller.signal);
-
     expect(useRepoStore.getState().indexedReposLoaded).toBe(false);
     expect(useRepoStore.getState().error).toBeNull();
   });

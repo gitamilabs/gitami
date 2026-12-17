@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { Build } from "../lib/types";
 import { projectsApi } from "../lib/api";
-import { getErrorMessage, isAbortError, isCacheFresh } from "./storeUtils";
+import { awaitWithSignal, getErrorMessage, isAbortError, isCacheFresh } from "./storeUtils";
 
 const BUILD_CACHE_TTL_MS = 15_000;
 
@@ -56,7 +56,7 @@ export const useBuildStore = create<BuildState>((set, get) => ({
     force = false,
     signal?: AbortSignal,
   ) => {
-    if (!token || !projectIdOrSlug) return [];
+    if (!token || !projectIdOrSlug || signal?.aborted) return get().builds;
 
     if (
       !force &&
@@ -67,12 +67,16 @@ export const useBuildStore = create<BuildState>((set, get) => ({
     }
 
     if (!force && projectBuildsPromisesMap.has(projectIdOrSlug)) {
-      return projectBuildsPromisesMap.get(projectIdOrSlug)!;
+      return awaitWithSignal(
+        projectBuildsPromisesMap.get(projectIdOrSlug)!,
+        signal,
+        () => get().builds,
+      );
     }
 
     const promise = (async () => {
       try {
-        const data = await projectsApi.getBuilds(token, projectIdOrSlug, signal);
+        const data = await projectsApi.getBuilds(token, projectIdOrSlug);
         const builds = data.builds || [];
         projectBuildsFetchedAt.set(projectIdOrSlug, Date.now());
         set({ builds, loadedProjectKey: projectIdOrSlug, error: null });
@@ -90,7 +94,7 @@ export const useBuildStore = create<BuildState>((set, get) => ({
     })();
 
     projectBuildsPromisesMap.set(projectIdOrSlug, promise);
-    return promise;
+    return awaitWithSignal(promise, signal, () => get().builds);
   },
 
   fetchBuildDetails: async (
@@ -99,7 +103,7 @@ export const useBuildStore = create<BuildState>((set, get) => ({
     force = false,
     signal?: AbortSignal,
   ) => {
-    if (!token || !buildId) return null;
+    if (!token || !buildId || signal?.aborted) return null;
 
     if (!force && isCacheFresh(buildDetailsFetchedAt.get(buildId), BUILD_CACHE_TTL_MS)) {
       const existing =
@@ -115,12 +119,16 @@ export const useBuildStore = create<BuildState>((set, get) => ({
     }
 
     if (!force && buildDetailsPromisesMap.has(buildId)) {
-      return buildDetailsPromisesMap.get(buildId)!;
+      return awaitWithSignal(
+        buildDetailsPromisesMap.get(buildId)!,
+        signal,
+        () => null,
+      );
     }
 
     const promise = (async () => {
       try {
-        const data = await projectsApi.getBuild(token, buildId, signal);
+        const data = await projectsApi.getBuild(token, buildId);
         const build = data.build;
         if (build) {
           buildDetailsFetchedAt.set(buildId, Date.now());
@@ -146,7 +154,7 @@ export const useBuildStore = create<BuildState>((set, get) => ({
     })();
 
     buildDetailsPromisesMap.set(buildId, promise);
-    return promise;
+    return awaitWithSignal(promise, signal, () => null);
   },
 
   startBuild: async (
