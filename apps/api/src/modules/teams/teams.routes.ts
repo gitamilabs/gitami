@@ -2,223 +2,218 @@ import { Hono } from "hono";
 import {
   authMiddleware,
   type AuthContextVariables,
-} from "../../middlewares/auth.middleware";
+} from "@/middlewares/auth.middleware";
+import { validateBody, validateParams } from "@/middlewares/validate.middleware";
 import {
-  getUserTeams,
-  getTeamBySlug,
-  createTeam,
-  updateTeam,
-  deleteTeam,
-  getTeamProjectsWithMetadata,
-  createTeamProject,
-  getTeamMembers,
-  addTeamMember,
-  updateTeamMemberRole,
-  removeTeamMember,
-} from "./teams.service";
-
-const teamsRouter = new Hono<{ Variables: AuthContextVariables }>();
-
-teamsRouter.use("*", authMiddleware);
+  addTeamMemberSchema,
+  createTeamProjectSchema,
+  createTeamSchema,
+  teamMemberParamSchema,
+  teamSlugParamSchema,
+  updateTeamMemberRoleSchema,
+  updateTeamSchema,
+} from "@/modules/teams/teams.schema";
+import defaultTeamsService, {
+  type TeamsService,
+} from "@/modules/teams/teams.service";
+import type { TeamsRouterDeps } from "@/modules/teams/teams.types";
+import { ApiResponse } from "@/utils/api-response";
 
 /**
- * GET /
- * Returns all teams accessible to the current user.
+ * Creates the teams Hono router with optional dependency injection for testing.
  */
-teamsRouter.get("/", async (c) => {
-  const user = c.get("user");
-  const teams = await getUserTeams(user);
-  return c.json({ teams });
-});
+export function createTeamsRouter(
+  service: TeamsService = defaultTeamsService,
+  deps: TeamsRouterDeps = {},
+) {
+  const router = new Hono<{ Variables: AuthContextVariables }>();
+  const requireAuth = deps.authMiddleware ?? authMiddleware;
 
-/**
- * POST /
- * Creates a new team with the current user as OWNER.
- */
-teamsRouter.post("/", async (c) => {
-  const user = c.get("user");
-  const body = await c.req.json().catch(() => ({}));
-  const name = (body.name || "").trim();
+  router.use("*", requireAuth);
 
-  if (!name) {
-    return c.json({ error: "Team name is required" }, 400);
-  }
+  /**
+   * GET /
+   * Returns all teams accessible to the current user.
+   */
+  router.get("/", async (c) => {
+    const user = c.get("user");
+    const teams = await service.getUserTeams(user);
+    return ApiResponse.ok(c, { teams });
+  });
 
-  const team = await createTeam(user, name);
-  return c.json({ team }, 201);
-});
+  /**
+   * POST /
+   * Creates a new team with the current user as OWNER.
+   */
+  router.post("/", validateBody(createTeamSchema), async (c) => {
+    const user = c.get("user");
+    const { name } = c.get("validatedBody");
+    const team = await service.createTeam(user, name);
+    return ApiResponse.created(c, { team });
+  });
 
-/**
- * GET /:teamSlug
- * Returns team details for the given slug if the user has access.
- */
-teamsRouter.get("/:teamSlug", async (c) => {
-  const user = c.get("user");
-  const teamSlug = c.req.param("teamSlug");
+  /**
+   * GET /:teamSlug
+   * Returns team details for the given slug if the user has access.
+   */
+  router.get(
+    "/:teamSlug",
+    validateParams(teamSlugParamSchema),
+    async (c) => {
+      const user = c.get("user");
+      const { teamSlug } = c.get("validatedParams");
+      const team = await service.requireTeamBySlug(user, teamSlug);
+      return ApiResponse.ok(c, { team });
+    },
+  );
 
-  const team = await getTeamBySlug(user, teamSlug);
-  if (!team) {
-    return c.json({ error: "Team not found or access denied" }, 404);
-  }
+  /**
+   * PATCH /:teamSlug
+   * Updates team name and/or slug.
+   */
+  router.patch(
+    "/:teamSlug",
+    validateParams(teamSlugParamSchema),
+    validateBody(updateTeamSchema),
+    async (c) => {
+      const user = c.get("user");
+      const { teamSlug } = c.get("validatedParams");
+      const updates = c.get("validatedBody");
+      const updated = await service.updateTeam(user, teamSlug, updates);
+      return ApiResponse.ok(c, { team: updated });
+    },
+  );
 
-  return c.json({ team });
-});
+  /**
+   * DELETE /:teamSlug
+   * Deletes team, projects, and memberships.
+   */
+  router.delete(
+    "/:teamSlug",
+    validateParams(teamSlugParamSchema),
+    async (c) => {
+      const user = c.get("user");
+      const { teamSlug } = c.get("validatedParams");
+      await service.deleteTeam(user, teamSlug);
+      return ApiResponse.ok(c, null, "Team deleted successfully");
+    },
+  );
 
-/**
- * PATCH /:teamSlug
- * Updates team name and/or slug.
- */
-teamsRouter.patch("/:teamSlug", async (c) => {
-  const user = c.get("user");
-  const teamSlug = c.req.param("teamSlug");
-  const body = await c.req.json().catch(() => ({}));
+  /**
+   * GET /:teamSlug/members
+   * Lists all members of the team.
+   */
+  router.get(
+    "/:teamSlug/members",
+    validateParams(teamSlugParamSchema),
+    async (c) => {
+      const user = c.get("user");
+      const { teamSlug } = c.get("validatedParams");
+      const members = await service.getTeamMembers(user, teamSlug);
+      return ApiResponse.ok(c, { members });
+    },
+  );
 
-  try {
-    const updated = await updateTeam(user, teamSlug, {
-      name: body.name,
-      slug: body.slug,
-    });
-    return c.json({ team: updated });
-  } catch (err: any) {
-    return c.json({ error: err.message || "Failed to update team" }, 400);
-  }
-});
+  /**
+   * POST /:teamSlug/members
+   * Adds a new member to the team by username or email.
+   */
+  router.post(
+    "/:teamSlug/members",
+    validateParams(teamSlugParamSchema),
+    validateBody(addTeamMemberSchema),
+    async (c) => {
+      const user = c.get("user");
+      const { teamSlug } = c.get("validatedParams");
+      const { usernameOrEmail, role } = c.get("validatedBody");
+      const member = await service.addTeamMember(
+        user,
+        teamSlug,
+        usernameOrEmail,
+        role,
+      );
+      return ApiResponse.created(c, { member });
+    },
+  );
 
-/**
- * DELETE /:teamSlug
- * Deletes team, projects, and memberships.
- */
-teamsRouter.delete("/:teamSlug", async (c) => {
-  const user = c.get("user");
-  const teamSlug = c.req.param("teamSlug");
+  /**
+   * PATCH /:teamSlug/members/:memberId
+   * Updates member role (OWNER, MEMBER, VIEWER).
+   */
+  router.patch(
+    "/:teamSlug/members/:memberId",
+    validateParams(teamMemberParamSchema),
+    validateBody(updateTeamMemberRoleSchema),
+    async (c) => {
+      const user = c.get("user");
+      const { teamSlug, memberId } = c.get("validatedParams");
+      const { role } = c.get("validatedBody");
+      const member = await service.updateTeamMemberRole(
+        user,
+        teamSlug,
+        memberId,
+        role,
+      );
+      return ApiResponse.ok(c, { member });
+    },
+  );
 
-  try {
-    await deleteTeam(user, teamSlug);
-    return c.json({ success: true, message: "Team deleted successfully" });
-  } catch (err: any) {
-    return c.json({ error: err.message || "Failed to delete team" }, 400);
-  }
-});
+  /**
+   * DELETE /:teamSlug/members/:memberId
+   * Removes a member from the team.
+   */
+  router.delete(
+    "/:teamSlug/members/:memberId",
+    validateParams(teamMemberParamSchema),
+    async (c) => {
+      const user = c.get("user");
+      const { teamSlug, memberId } = c.get("validatedParams");
+      await service.removeTeamMember(user, teamSlug, memberId);
+      return ApiResponse.ok(c, null, "Member removed from team");
+    },
+  );
 
-/**
- * GET /:teamSlug/members
- * Lists all members of the team.
- */
-teamsRouter.get("/:teamSlug/members", async (c) => {
-  const user = c.get("user");
-  const teamSlug = c.req.param("teamSlug");
+  /**
+   * GET /:teamSlug/projects
+   * Returns all projects belonging to the team.
+   */
+  router.get(
+    "/:teamSlug/projects",
+    validateParams(teamSlugParamSchema),
+    async (c) => {
+      const user = c.get("user");
+      const { teamSlug } = c.get("validatedParams");
+      const team = await service.requireTeamBySlug(user, teamSlug);
+      const projects = await service.getTeamProjectsWithMetadata(team.id);
+      return ApiResponse.ok(c, { projects, team });
+    },
+  );
 
-  try {
-    const members = await getTeamMembers(user, teamSlug);
-    return c.json({ members });
-  } catch (err: any) {
-    return c.json({ error: err.message || "Failed to fetch members" }, 400);
-  }
-});
+  /**
+   * POST /:teamSlug/projects
+   * Creates a project in the team.
+   */
+  router.post(
+    "/:teamSlug/projects",
+    validateParams(teamSlugParamSchema),
+    validateBody(createTeamProjectSchema),
+    async (c) => {
+      const user = c.get("user");
+      const { teamSlug } = c.get("validatedParams");
+      const { name, description } = c.get("validatedBody");
+      const team = await service.requireTeamBySlug(user, teamSlug);
+      const project = await service.createTeamProject(
+        team.id,
+        name,
+        description,
+      );
+      return ApiResponse.created(c, { project });
+    },
+  );
 
-/**
- * POST /:teamSlug/members
- * Adds a new member to the team by username or email.
- */
-teamsRouter.post("/:teamSlug/members", async (c) => {
-  const user = c.get("user");
-  const teamSlug = c.req.param("teamSlug");
-  const body = await c.req.json().catch(() => ({}));
-  const usernameOrEmail = (body.usernameOrEmail || body.username || body.email || "").trim();
-  const role = (body.role || "MEMBER").trim();
+  return router;
+}
 
-  if (!usernameOrEmail) {
-    return c.json({ error: "Username or email is required" }, 400);
-  }
-
-  try {
-    const member = await addTeamMember(user, teamSlug, usernameOrEmail, role);
-    return c.json({ member }, 201);
-  } catch (err: any) {
-    return c.json({ error: err.message || "Failed to add team member" }, 400);
-  }
-});
-
-/**
- * PATCH /:teamSlug/members/:memberId
- * Updates member role (OWNER, MEMBER, VIEWER).
- */
-teamsRouter.patch("/:teamSlug/members/:memberId", async (c) => {
-  const user = c.get("user");
-  const teamSlug = c.req.param("teamSlug");
-  const memberId = c.req.param("memberId");
-  const body = await c.req.json().catch(() => ({}));
-  const role = (body.role || "").trim();
-
-  if (!role) {
-    return c.json({ error: "Role is required" }, 400);
-  }
-
-  try {
-    const member = await updateTeamMemberRole(user, teamSlug, memberId, role);
-    return c.json({ member });
-  } catch (err: any) {
-    return c.json({ error: err.message || "Failed to update member role" }, 400);
-  }
-});
-
-/**
- * DELETE /:teamSlug/members/:memberId
- * Removes a member from the team.
- */
-teamsRouter.delete("/:teamSlug/members/:memberId", async (c) => {
-  const user = c.get("user");
-  const teamSlug = c.req.param("teamSlug");
-  const memberId = c.req.param("memberId");
-
-  try {
-    await removeTeamMember(user, teamSlug, memberId);
-    return c.json({ success: true, message: "Member removed from team" });
-  } catch (err: any) {
-    return c.json({ error: err.message || "Failed to remove member" }, 400);
-  }
-});
-
-/**
- * GET /:teamSlug/projects
- * Returns all projects belonging to the team.
- */
-teamsRouter.get("/:teamSlug/projects", async (c) => {
-  const user = c.get("user");
-  const teamSlug = c.req.param("teamSlug");
-
-  const team = await getTeamBySlug(user, teamSlug);
-  if (!team) {
-    return c.json({ error: "Team not found or access denied" }, 404);
-  }
-
-  const projects = await getTeamProjectsWithMetadata(team.id);
-  return c.json({ projects, team });
-});
-
-/**
- * POST /:teamSlug/projects
- * Creates a project in the team.
- */
-teamsRouter.post("/:teamSlug/projects", async (c) => {
-  const user = c.get("user");
-  const teamSlug = c.req.param("teamSlug");
-  const body = await c.req.json().catch(() => ({}));
-  const name = (body.name || "").trim();
-  const description = (body.description || "").trim();
-
-  if (!name) {
-    return c.json({ error: "Project name is required" }, 400);
-  }
-
-  const team = await getTeamBySlug(user, teamSlug);
-  if (!team) {
-    return c.json({ error: "Team not found or access denied" }, 404);
-  }
-
-  const project = await createTeamProject(team.id, name, description);
-  return c.json({ project }, 201);
-});
+const teamsRouter = createTeamsRouter();
 
 export default teamsRouter;
-
