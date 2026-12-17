@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Inside Gitami’s Frontend (apps/web) — Architecture &amp; Performance</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --surface: #090d0b;
+      --surface-2: #101714;
+      --border: #1b2822;
+      --border-strong: #273c33;
+      --text: #ffffff;
+      --text-soft: #e2e8f0;
+      --muted: #94a3b8;
+      --dim: #64748b;
+      --accent: #10b981;
+      --accent-soft: rgba(16, 185, 129, 0.1);
+      --accent-border: rgba(16, 185, 129, 0.35);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      background:
+        radial-gradient(900px 420px at 50% -80px, rgba(16, 185, 129, 0.12), transparent 70%),
+        var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      font-size: 16.5px;
+      line-height: 1.75;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Sticky Top Nav */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(0, 0, 0, 0.86);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 14px 28px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+    .brand {
+      font-weight: 700;
+      font-size: 0.98rem;
+      letter-spacing: -0.01em;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-mark {
+      width: 10px;
+      height: 10px;
+      background: var(--accent);
+      border-radius: 3px;
+      box-shadow: 0 0 12px rgba(16, 185, 129, 0.6);
+    }
+    .topbar-links {
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+    .topbar-links a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.84rem;
+      font-weight: 500;
+      transition: color 0.15s;
+    }
+    .topbar-links a:hover { color: var(--accent); }
+
+    /* Layout */
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 52px 28px 120px;
+    }
+    .prose {
+      max-width: 780px;
+      margin: 0 auto;
+    }
+    .wide-diagram {
+      max-width: 1180px;
+      margin: 30px auto 44px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+    }
+    .diagram-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 22px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .diagram-title {
+      font-size: 0.82rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+    }
+    .diagram-hint {
+      font-size: 0.8rem;
+      color: var(--dim);
+    }
+
+    /* Typography */
+    .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .tag {
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--accent-border);
+    }
+    h1 {
+      font-size: clamp(2.1rem, 4vw, 2.9rem);
+      font-weight: 800;
+      line-height: 1.15;
+      letter-spacing: -0.03em;
+      margin: 0 0 16px;
+      color: var(--text);
+    }
+    .subtitle {
+      font-size: 1.14rem;
+      color: var(--muted);
+      margin: 0 0 28px;
+      line-height: 1.62;
+    }
+    .meta-bar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 16px 0 28px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 40px;
+    }
+    .avatar {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), #059669);
+      color: #000000;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+    .meta-sub { font-size: 0.84rem; color: var(--muted); }
+
+    h2 {
+      font-size: 1.68rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin: 64px 0 14px;
+      color: var(--text);
+      padding-top: 8px;
+    }
+    h3 {
+      font-size: 1.18rem;
+      font-weight: 700;
+      margin: 34px 0 10px;
+      color: var(--text);
+    }
+    p { margin: 0 0 18px; color: var(--text-soft); }
+    ul, ol { margin: 0 0 20px; padding-left: 22px; color: var(--text-soft); }
+    li { margin-bottom: 8px; }
+    strong { color: var(--text); font-weight: 600; }
+
+    code {
+      font-family: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+      font-size: 0.84em;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      padding: 2px 6px;
+      border-radius: 5px;
+      color: var(--accent);
+    }
+    pre {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 18px 20px;
+      overflow-x: auto;
+      font-size: 0.84rem;
+      line-height: 1.6;
+      color: var(--text-soft);
+      margin: 18px 0 26px;
+    }
+    pre code { border: none; padding: 0; background: none; color: inherit; }
+
+    .callout {
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      border-left: 3px solid var(--accent);
+      border-radius: 0 12px 12px 0;
+      padding: 16px 20px;
+      margin: 24px 0;
+    }
+    .callout-title {
+      font-weight: 700;
+      margin-bottom: 6px;
+      color: var(--accent);
+      font-size: 0.94rem;
+    }
+    .callout p:last-child { margin-bottom: 0; }
+
+    /* Interactive Page-to-Store-to-API Matrix */
+    .matrix-shell {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+    .page-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 520px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .page-btn {
+      text-align: left;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 14px;
+      cursor: pointer;
+      color: var(--text-soft);
+      transition: all 0.15s;
+    }
+    .page-btn:hover, .page-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--text);
+    }
+    .page-btn code {
+      display: block;
+      font-size: 0.82rem;
+      background: none;
+      border: none;
+      padding: 0;
+      color: var(--accent);
+      font-weight: 700;
+    }
+    .page-btn span {
+      display: block;
+      font-size: 0.77rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .page-detail {
+      background: #000000;
+      border: 1px solid var(--accent-border);
+      border-radius: 12px;
+      padding: 22px;
+    }
+    .detail-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-top: 16px;
+    }
+    .detail-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .detail-card h5 {
+      margin: 0 0 8px;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+    }
+    .detail-card ul { margin: 0; padding-left: 16px; font-size: 0.84rem; color: var(--text-soft); }
+
+    /* Flow & Layer Diagram */
+    .flow-row {
+      display: grid;
+      grid-template-columns: 1fr auto 1.4fr auto 1fr;
+      gap: 14px;
+      align-items: stretch;
+    }
+    .zone-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .zone-title {
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+    }
+    .node {
+      background: #000000;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 12px 14px;
+      transition: border-color 0.15s;
+    }
+    .node:hover { border-color: var(--accent); }
+    .node strong { display: block; font-size: 0.94rem; color: var(--text); }
+    .node span { display: block; font-size: 0.82rem; color: var(--muted); margin-top: 3px; }
+    .arrow-col {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 0.76rem;
+      text-align: center;
+      min-width: 96px;
+    }
+    .arrow-line {
+      width: 100%;
+      height: 1px;
+      background: var(--accent);
+      position: relative;
+    }
+    .arrow-line::after {
+      content: "▶";
+      position: absolute;
+      right: -3px;
+      top: -10px;
+      font-size: 11px;
+      color: var(--accent);
+    }
+
+    /* Interactive Pipeline Steps */
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 10px;
+    }
+    .pipe-step {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 12px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s, transform 0.15s;
+    }
+    .pipe-step:hover, .pipe-step.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      transform: translateY(-2px);
+    }
+    .pipe-num {
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+    .pipe-name { font-weight: 700; font-size: 0.88rem; color: var(--text); }
+    .pipe-sub { font-size: 0.76rem; color: var(--muted); margin-top: 4px; }
+    .pipe-detail {
+      margin-top: 16px;
+      background: #000000;
+      border: 1px solid var(--accent-border);
+      border-radius: 10px;
+      padding: 16px 18px;
+      font-size: 0.92rem;
+      color: var(--text-soft);
+    }
+
+    /* Module & Store Cards */
+    .module-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 16px;
+      margin: 22px 0 32px;
+    }
+    .module-card {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 20px;
+      transition: border-color 0.15s;
+    }
+    .module-card:hover { border-color: var(--accent-border); }
+    .module-card h4 {
+      margin: 0 0 8px;
+      font-size: 1.02rem;
+      color: var(--text);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .module-card h4 span {
+      font-family: ui-monospace, monospace;
+      font-size: 0.76rem;
+      color: var(--accent);
+      font-weight: 500;
+    }
+    .module-card p { font-size: 0.9rem; margin: 0 0 10px; color: var(--text-soft); }
+    .module-card ul { margin: 0; padding-left: 18px; font-size: 0.86rem; color: var(--muted); }
+
+    /* Interactive Bundle / VisGraph Simulator */
+    .filter-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+    .filter-btn {
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      padding: 5px 14px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .filter-btn.active, .filter-btn:hover {
+      background: var(--accent);
+      color: #000000;
+      border-color: var(--accent);
+    }
+
+    /* Tables */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 20px 0 28px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      overflow: hidden;
+      font-size: 0.88rem;
+    }
+    th, td {
+      padding: 11px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { background: var(--surface-2); color: var(--accent); font-weight: 700; }
+    td { color: var(--text-soft); }
+    tr:last-child td { border-bottom: none; }
+
+    @media (max-width: 960px) {
+      .matrix-shell, .flow-row { grid-template-columns: 1fr; }
+      .arrow-col { transform: rotate(90deg); min-height: 44px; }
+      .pipeline { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 600px) {
+      .pipeline { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark"></span>
+        <span>Gitami Engineering</span>
+      </div>
+      <nav class="topbar-links">
+        <a href="#perspectives">Perspectives</a>
+        <a href="#wiring">Page Wiring Matrix</a>
+        <a href="#auth">Auth &amp; Edge</a>
+        <a href="#api-stores">API &amp; Stores</a>
+        <a href="#streaming">rAF Streaming</a>
+        <a href="#visgraph">VisGraph &amp; Bundles</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <article class="prose">
+      <div class="tags">
+        <span class="tag">#gitami</span>
+        <span class="tag">#nextjs-15</span>
+        <span class="tag">#react-19</span>
+        <span class="tag">#zustand</span>
+        <span class="tag">#performance</span>
+      </div>
+      <h1>Inside Gitami’s Frontend (<code>apps/web</code>)</h1>
+      <p class="subtitle">
+        Complete architectural and performance reference for Gitami’s Next.js 15 + React 19
+        frontend: how routes, layouts, edge middleware, Zustand stores, the modular
+        <code>apiClient</code>, <code>rAF</code>-batched SSE chat streaming, and the code-split
+        Knowledge Map (<code>VisGraph</code>) plug together.
+      </p>
+      <div class="meta-bar">
+        <div class="avatar">G</div>
+        <div>
+          <div><strong>Gitami Frontend Architecture Notes</strong></div>
+          <div class="meta-sub">Verified against <code>apps/web</code> &bull; 56 tests passing &bull; Strict TS + <code>next build</code> green</div>
+        </div>
+      </div>
+
+      <div class="callout">
+        <div class="callout-title">Strict 3-Plane Rule</div>
+        <p>
+          <code>apps/web</code> never talks to <code>apps/ai</code>, Neo4j, ChromaDB, or PostgreSQL
+          directly. Every network call flows through <code>src/lib/api/</code> to
+          <code>apps/api</code> (<code>/api/v1/*</code>) using <code>Authorization: Bearer</code>
+          and unwrapping the canonical <code>{ success, data, error }</code> envelope.
+        </p>
+      </div>
+
+      <h2 id="perspectives">1. The 6 Perspectives of <code>apps/web</code></h2>
+      <ul>
+        <li><strong>Route &amp; Layout Hierarchy:</strong> Public routes (<code>/</code>, <code>/auth/callback</code>, <code>/github/callback</code>), legacy redirects (<code>(app)/*</code> via <code>LegacyRedirect</code>), Team routes (<code>/[teamSlug]</code>), and Project Workspace routes wrapped in <code>[teamSlug]/[projectSlug]/layout.tsx</code>.</li>
+        <li><strong>Edge &amp; Auth Boundary:</strong> <code>src/middleware.ts</code> checks the <code>gitami_token</code> cookie (7-day TTL) at the edge; <code>ProtectedRoute</code> + <code>authStore</code> verify <code>/auth/me</code>; <code>apiClient</code> clears stale sessions on any <code>401</code>.</li>
+        <li><strong>Modular API Seam (<code>src/lib/api/</code>):</strong> One <code>apiClient&lt;T&gt;()</code> + <code>apiStream()</code> core feeding 7 domain modules (<code>auth</code>, <code>teams</code>, <code>projects</code>, <code>builds</code>, <code>github</code>, <code>prs</code>, <code>intelligence</code>).</li>
+        <li><strong>Zustand State, Dedup &amp; Caching:</strong> 6 stores (<code>auth</code>, <code>team</code>, <code>project</code>, <code>repo</code>, <code>build</code>, <code>chat</code>) with 30s TTL caching, in-flight promise deduplication, caller-isolated <code>AbortSignal</code> (<code>awaitWithSignal</code>), and <code>useShallow</code> selectors.</li>
+        <li><strong><code>rAF</code> Streaming &amp; Render Isolation:</strong> <code>chatStore</code> buffers SSE <code>answer_delta</code> tokens per animation frame into <code>ActiveStreamingBubble</code>, while <code>React.memo</code> protects historical <code>MessageBubble</code> markdown trees.</li>
+        <li><strong>Knowledge Map Code-Splitting &amp; Canvas Diffing:</strong> <code>InteractiveGraph</code> lazy-loads <code>VisGraph</code> (<code>next/dynamic</code>, <code>ssr: false</code>), keeping <code>vis-network</code> out of non-graph pages, and <code>useVisNetwork</code> applies incremental <code>DataSet</code> diffs instead of clearing the canvas.</li>
+      </ul>
+
+      <h2 id="wiring">2. Interactive Page-to-Store-to-API Wiring Matrix</h2>
+      <p>
+        Click any Next.js route below to see which layout wraps it, which Zustand stores it reads,
+        and which <code>apps/api</code> endpoints it hits.
+      </p>
+    </article>
+
+    <!-- INTERACTIVE PAGE WIRING MATRIX -->
+    <section class="wide-diagram">
+      <div class="diagram-header">
+        <div class="diagram-title">Diagram 1 &mdash; Route &rarr; Layout &rarr; Store &rarr; API Explorer</div>
+        <div class="diagram-hint">Click any route on the left to inspect its full dependency chain</div>
+      </div>
+      <div class="matrix-shell">
+        <div class="page-list" id="pageList">
+          <button class="page-btn active" data-page="landing">
+            <code>/ (page.tsx)</code>
+            <span>Landing &amp; workspace redirect</span>
+          </button>
+          <button class="page-btn" data-page="onboarding">
+            <code>/onboarding</code>
+            <span>First-time team creation</span>
+          </button>
+          <button class="page-btn" data-page="teamHome">
+            <code>/[teamSlug]</code>
+            <span>Team projects dashboard</span>
+          </button>
+          <button class="page-btn" data-page="teamSettings">
+            <code>/[teamSlug]/settings</code>
+            <span>Team, Members, GitHub, AI config</span>
+          </button>
+          <button class="page-btn" data-page="teamActivity">
+            <code>/[teamSlug]/activity</code>
+            <span>Repos &amp; Index Job activity</span>
+          </button>
+          <button class="page-btn" data-page="projectOverview">
+            <code>/[teamSlug]/[projectSlug]</code>
+            <span>Project Overview &amp; PR summary</span>
+          </button>
+          <button class="page-btn" data-page="projectRepos">
+            <code>/.../[projectSlug]/repositories</code>
+            <span>Attach repos, root dir, trigger Indexing</span>
+          </button>
+          <button class="page-btn" data-page="projectBuilds">
+            <code>/.../[projectSlug]/builds</code>
+            <span>Index Job polling &amp; stage logs</span>
+          </button>
+          <button class="page-btn" data-page="projectGraph">
+            <code>/.../[projectSlug]/graph</code>
+            <span>Knowledge Map (lazy VisGraph)</span>
+          </button>
+          <button class="page-btn" data-page="projectChat">
+            <code>/.../[projectSlug]/chat</code>
+            <span>rAF SSE RAG Chat &amp; Agent traces</span>
+          </button>
+          <button class="page-btn" data-page="projectPrs">
+            <code>/.../[projectSlug]/prs</code>
+            <span>PR Reviews, Issues &amp; AI Fix PRs</span>
+          </button>
+          <button class="page-btn" data-page="legacy">
+            <code>/(app)/* (LegacyRedirect)</code>
+            <span>/graph, /chat, /prs, /builds, /repos</span>
+          </button>
+        </div>
+
+        <div class="page-detail" id="pageDetail"></div>
+      </div>
+    </section>
+
+    <article class="prose">
+      <h2 id="auth">3. Auth, Edge Middleware &amp; Session Sync</h2>
+      <p>
+        Session integrity is enforced at three layers: Next.js Edge Middleware prevents unauthenticated
+        SSR/navigation flashes, <code>authStore.initialize()</code> validates the token against
+        <code>GET /api/v1/auth/me</code>, and <code>apiClient</code> invokes
+        <code>onUnauthorized</code> on any <code>401</code> response.
+      </p>
+    </article>
+
+    <!-- LAYER DIAGRAM: AUTH & NETWORK -->
+    <section class="wide-diagram">
+      <div class="diagram-header">
+        <div class="diagram-title">Diagram 2 &mdash; Auth &amp; API Client Architecture</div>
+        <div class="diagram-hint">7-day cookie + Bearer JWT + typed ApiClientError</div>
+      </div>
+      <div class="flow-row">
+        <div class="zone-box">
+          <div class="zone-title">1. Edge &amp; Route Guard</div>
+          <div class="node">
+            <strong>src/middleware.ts (32 kB)</strong>
+            <span>Checks gitami_token cookie on /[teamSlug]/*, /onboarding, legacy routes. Redirects to / if absent.</span>
+          </div>
+          <div class="node">
+            <strong>ProtectedRoute + authStore</strong>
+            <span>Calls GET /auth/me (no mock_ bypass). Cookie max-age=604800s (7d) matches apps/api JWT.</span>
+          </div>
+        </div>
+
+        <div class="arrow-col">
+          <span>Bearer JWT</span>
+          <div class="arrow-line"></div>
+          <span>AbortSignal</span>
+        </div>
+
+        <div class="zone-box">
+          <div class="zone-title">2. Unified API Seam (src/lib/api/)</div>
+          <div class="node">
+            <strong>client.ts &mdash; apiClient&lt;T&gt;() &amp; apiStream()</strong>
+            <span>Unwraps { success: true, data }. Throws ApiClientError(status, code, message, details).</span>
+          </div>
+          <div class="node">
+            <strong>7 Modular Domain Clients</strong>
+            <span>auth, teams, projects, builds, github, prs, intelligence (0 any types).</span>
+          </div>
+        </div>
+
+        <div class="arrow-col">
+          <span>HTTPS JSON / SSE</span>
+          <div class="arrow-line"></div>
+          <span>401 Hook</span>
+        </div>
+
+        <div class="zone-box">
+          <div class="zone-title">3. Control Plane (apps/api)</div>
+          <div class="node">
+            <strong>/api/v1/* Endpoints</strong>
+            <span>Returns canonical ApiResponse envelopes or triggers onUnauthorized() on 401.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <article class="prose">
+      <h2 id="api-stores">4. Zustand Stores, Caching &amp; Caller-Isolated Abort</h2>
+      <p>
+        Workspace layouts (<code>[projectSlug]/layout.tsx</code>), <code>TopBar</code>, and child
+        pages all mount simultaneously. To prevent fetch storms without adding React Query:
+      </p>
+      <ul>
+        <li><strong>30s TTL Cache + In-Flight Dedup:</strong> <code>teamStore</code>, <code>projectStore</code>, <code>repoStore</code>, and <code>buildStore</code> reuse cached results within <code>DEFAULT_CACHE_TTL_MS</code> and share a single in-flight promise across concurrent mounts.</li>
+        <li><strong>Caller-Isolated <code>AbortSignal</code> (<code>storeUtils.ts</code>):</strong> <code>awaitWithSignal(promise, signal, fallback)</code> races each caller’s <code>AbortSignal</code> against the shared promise so one unmounting component never cancels the shared fetch for another mounted component.</li>
+        <li><strong><code>useShallow</code> Selectors:</strong> Components subscribe only to the exact fields they render.</li>
+      </ul>
+    </article>
+
+    <section class="wide-diagram" style="background: #000; border: none; padding: 0;">
+      <div class="module-grid">
+        <div class="module-card">
+          <h4>authStore <span>src/store/authStore.ts</span></h4>
+          <p>JWT session, user profile, 7-day cookie sync, and <code>registerUnauthorizedHandler</code> cleanup.</p>
+          <ul>
+            <li>Deduplicates concurrent <code>initialize()</code> calls via <code>initPromise</code>.</li>
+            <li>Clears <code>localStorage</code> + cookies on <code>401</code> or <code>logout()</code>.</li>
+          </ul>
+        </div>
+        <div class="module-card">
+          <h4>teamStore <span>src/store/teamStore.ts</span></h4>
+          <p>Accessible teams, active team slug cookie (<code>gitami_team</code>), and team CRUD.</p>
+          <ul>
+            <li>In-flight dedup + 30s cache across <code>TopBar</code>, <code>Sidebar</code>, and team pages.</li>
+          </ul>
+        </div>
+        <div class="module-card">
+          <h4>projectStore <span>src/store/projectStore.ts</span></h4>
+          <p>Team project list, active project details, repo attach/detach, and slug/id caching.</p>
+          <ul>
+            <li><code>fetchProjectDetails</code> caches by both <code>id</code> and <code>slug</code>.</li>
+            <li>Uses <code>awaitWithSignal</code> for safe unmount aborting.</li>
+          </ul>
+        </div>
+        <div class="module-card">
+          <h4>repoStore <span>src/store/repoStore.ts</span></h4>
+          <p>Connected GitHub repositories, installations, and tenant-scoped indexed repo names.</p>
+          <ul>
+            <li><code>fetchConnectedRepos</code>, <code>fetchInstallations</code>, and <code>fetchIndexedRepos</code> all deduplicated with TTL.</li>
+          </ul>
+        </div>
+        <div class="module-card">
+          <h4>buildStore <span>src/store/buildStore.ts</span></h4>
+          <p>Project Index Jobs, active job details, start/cancel/delete mutations.</p>
+          <ul>
+            <li>Used by <code>builds/page.tsx</code> polling loop, <code>TopBar</code>, and <code>ProjectOverview</code>.</li>
+          </ul>
+        </div>
+        <div class="module-card">
+          <h4>chatStore <span>src/store/chatStore.ts</span></h4>
+          <p>Per-project threads (<code>localStorage</code>), SSE streaming, and <code>rAF</code> delta batching.</p>
+          <ul>
+            <li>Aborts active stream on <code>switchThread</code> / <code>createNewThread</code> / <code>stopStreaming</code>.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <article class="prose">
+      <h2 id="streaming">5. <code>rAF</code> SSE Chat Streaming &amp; Memoized Rendering</h2>
+      <p>
+        Click through the 6 stages below to see how <code>apps/web</code> renders high-frequency
+        token streams without re-rendering historical markdown messages.
+      </p>
+    </article>
+
+    <!-- INTERACTIVE STREAMING PIPELINE -->
+    <section class="wide-diagram">
+      <div class="diagram-header">
+        <div class="diagram-title">Diagram 3 &mdash; SSE Chat Streaming Pipeline</div>
+        <div class="diagram-hint">Click any stage to inspect its performance optimization</div>
+      </div>
+      <div class="pipeline" id="streamSteps">
+        <div class="pipe-step active" data-info="<strong>1. User Submit (<code>ChatWindow.tsx</code>):</strong> Calls <code>sendMessage(text)</code>. Appends the user message to <code>messages</code> and sets <code>streamingMessageId</code>.">
+          <div class="pipe-num">STAGE 01</div>
+          <div class="pipe-name">sendMessage</div>
+          <div class="pipe-sub">Init stream state</div>
+        </div>
+        <div class="pipe-step" data-info="<strong>2. apiStream() (<code>lib/api/client.ts</code>):</strong> Opens a streaming <code>POST /intelligence/chat/stream</code> request with <code>AbortController.signal</code> and parses SSE <code>data: {...}</code> frames across chunk boundaries.">
+          <div class="pipe-num">STAGE 02</div>
+          <div class="pipe-name">apiStream</div>
+          <div class="pipe-sub">SSE frame parser</div>
+        </div>
+        <div class="pipe-step" data-info="<strong>3. Token Buffer (<code>chatStore.ts</code>):</strong> Incoming <code>answer_delta</code> strings append to a local <code>answerAccumulator</code> without calling Zustand <code>set()</code> immediately.">
+          <div class="pipe-num">STAGE 03</div>
+          <div class="pipe-name">Delta Buffer</div>
+          <div class="pipe-sub">Zero per-token set()</div>
+        </div>
+        <div class="pipe-step" data-info="<strong>4. rAF Flush (<code>scheduleDeltaFlush</code>):</strong> Schedules at most one <code>requestAnimationFrame</code> per frame (~60fps) to push <code>activeAnswerDelta</code> into the store.">
+          <div class="pipe-num">STAGE 04</div>
+          <div class="pipe-name">rAF Batch</div>
+          <div class="pipe-sub">1 render / frame</div>
+        </div>
+        <div class="pipe-step" data-info="<strong>5. Isolated Bubble (<code>ActiveStreamingBubble</code>):</strong> Subscribes only to active streaming fields via <code>useShallow</code>. Historical <code>MessageBubble</code>, <code>CodeBlock</code>, and <code>ThinkingProcess</code> are wrapped in <code>React.memo</code> so they never re-render.">
+          <div class="pipe-num">STAGE 05</div>
+          <div class="pipe-name">Memo Isolation</div>
+          <div class="pipe-sub">History untouched</div>
+        </div>
+        <div class="pipe-step" data-info="<strong>6. Finalize / Abort:</strong> On <code>done</code>, error, <code>stopStreaming()</code>, or <code>switchThread()</code>, cancels any pending <code>rAF</code>, flushes remaining text, commits the completed message to <code>messages</code>, and persists to <code>localStorage</code>.">
+          <div class="pipe-num">STAGE 06</div>
+          <div class="pipe-name">Commit &amp; Abort</div>
+          <div class="pipe-sub">Flush + persist</div>
+        </div>
+      </div>
+      <div class="pipe-detail" id="streamDetail">
+        <strong>1. User Submit (<code>ChatWindow.tsx</code>):</strong> Calls <code>sendMessage(text)</code>. Appends the user message to <code>messages</code> and sets <code>streamingMessageId</code>.
+      </div>
+    </section>
+
+    <article class="prose">
+      <h2 id="visgraph">6. Knowledge Map (<code>VisGraph</code>) &amp; Bundle Isolation</h2>
+      <p>
+        Previously, <code>VisGraph.tsx</code> was 2,779 lines and eagerly pulled <code>vis-network</code>
+        + <code>vis-data</code> into unrelated pages. Now <code>InteractiveGraph.tsx</code> loads
+        <code>VisGraph</code> via <code>next/dynamic(..., { ssr: false })</code>, and the logic is
+        split cleanly:
+      </p>
+      <ul>
+        <li><strong><code>graphUtils.ts</code>:</strong> Pure category/preset/community filtering and <code>computeDataSetDiff()</code> (14 unit tests).</li>
+        <li><strong><code>useVisNetwork.ts</code>:</strong> Typed <code>Network</code> &amp; <code>DataSet</code> lifecycle, smooth wheel/trackpad zoom, and incremental <code>update</code>/<code>remove</code>/<code>add</code> diffing on filter changes.</li>
+        <li><strong>Focused Subcomponents:</strong> <code>GraphToolbar</code>, <code>GraphControls</code>, <code>CommunityLegend</code>, and <code>NodeInspector</code>.</li>
+      </ul>
+
+      <table>
+        <thead>
+          <tr><th>Route Group (<code>next build</code>)</th><th>First Load JS</th><th>Notes</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Shared Baseline</td><td>105 kB</td><td>React 19 + Next.js 15 + Zustand + Tailwind</td></tr>
+          <tr><td>Edge Middleware</td><td>32 kB</td><td><code>src/middleware.ts</code> cookie guard</td></tr>
+          <tr><td><code>/[teamSlug]/[projectSlug]/repositories</code></td><td>122 kB</td><td><code>vis-network</code> completely excluded</td></tr>
+          <tr><td><code>/[teamSlug]/[projectSlug]/builds</code></td><td>123 kB</td><td><code>vis-network</code> completely excluded</td></tr>
+          <tr><td><code>/[teamSlug]/[projectSlug]/prs</code></td><td>128 kB</td><td><code>vis-network</code> completely excluded</td></tr>
+          <tr><td><code>/[teamSlug]/[projectSlug]/graph</code></td><td>163 kB</td><td>Lazy-loads <code>VisGraph</code> on demand</td></tr>
+          <tr><td><code>/[teamSlug]/[projectSlug]/chat</code></td><td>180 kB</td><td>Includes <code>react-markdown</code> + <code>remark-gfm</code></td></tr>
+        </tbody>
+      </table>
+
+      <h2>7. Verification Commands</h2>
+      <pre><code>cd apps/web
+bun test           # 56 tests across 9 files (API client, stores, middleware, graphUtils)
+bun run typecheck  # tsc --noEmit (strict, noUnusedLocals, noUnusedParameters, noUncheckedIndexedAccess)
+bun run build      # next build (16/16 static pages + dynamic workspace routes)</code></pre>
+    </article>
+  </main>
+
+  <script>
+    const PAGE_DATA = {
+      landing: {
+        title: "/ (src/app/page.tsx)",
+        summary: "Public landing page. If a valid session token is present, automatically redirects to /[activeTeam.slug] or /onboarding.",
+        layout: "RootLayout + RouteProgressBar + Navbar",
+        guard: "Public (middleware skips /)",
+        stores: ["useAuthStore", "useTeamStore"],
+        apis: ["authApi.getMe", "teamsApi.getTeams"],
+      },
+      onboarding: {
+        title: "/onboarding (src/app/onboarding/page.tsx)",
+        summary: "First-time workspace setup. Creates the user's initial team and redirects to /[teamSlug].",
+        layout: "RootLayout + ProtectedRoute",
+        guard: "Edge middleware + ProtectedRoute",
+        stores: ["useAuthStore", "useTeamStore"],
+        apis: ["teamsApi.getTeams", "teamsApi.createTeam"],
+      },
+      teamHome: {
+        title: "/[teamSlug] (src/app/[teamSlug]/page.tsx)",
+        summary: "Team workspace hub listing projects, repository counts, and create/delete project modals.",
+        layout: "RootLayout + ProtectedRoute + Sidebar + TopBar",
+        guard: "Edge middleware + ProtectedRoute",
+        stores: ["useAuthStore", "useTeamStore", "useProjectStore"],
+        apis: ["teamsApi.getTeams", "teamsApi.getTeamProjects", "teamsApi.createTeamProject"],
+      },
+      teamSettings: {
+        title: "/[teamSlug]/settings (src/app/[teamSlug]/settings/page.tsx)",
+        summary: "Tabbed workspace settings: General, Team Members/RBAC, Project Settings, GitHub Installations, AI Config, and Prompts.",
+        layout: "RootLayout + ProtectedRoute + Sidebar + TopBar",
+        guard: "Edge middleware + ProtectedRoute",
+        stores: ["useAuthStore", "useTeamStore", "useProjectStore", "useRepoStore"],
+        apis: ["teamsApi.*", "projectsApi.*", "githubApi.*", "aiApi.getConfig", "aiApi.listPrompts"],
+      },
+      teamActivity: {
+        title: "/[teamSlug]/activity (src/app/[teamSlug]/activity/page.tsx)",
+        summary: "Team-wide view of connected repositories and recent Indexing activity.",
+        layout: "RootLayout + ProtectedRoute + Sidebar + TopBar",
+        guard: "Edge middleware + ProtectedRoute",
+        stores: ["useAuthStore", "useRepoStore", "useBuildStore"],
+        apis: ["githubApi.getRepositories", "projectsApi.getBuilds"],
+      },
+      projectOverview: {
+        title: "/[teamSlug]/[projectSlug] (src/app/[teamSlug]/[projectSlug]/page.tsx)",
+        summary: "Project home rendering ProjectOverview: connected repos, active Index Jobs, and project-scoped PRs.",
+        layout: "ProjectWorkspaceLayout (fetches projectDetails with AbortController)",
+        guard: "Edge middleware + ProtectedRoute",
+        stores: ["useAuthStore", "useProjectStore", "useRepoStore", "useBuildStore"],
+        apis: ["projectsApi.getProject", "githubApi.getRepositories", "githubApi.listIndexedRepos", "prApi.listPullRequests"],
+      },
+      projectRepos: {
+        title: "/[teamSlug]/[projectSlug]/repositories",
+        summary: "Attach/detach GitHub repositories, pick monorepo rootDirectory, and trigger full Indexing.",
+        layout: "ProjectWorkspaceLayout",
+        guard: "Edge middleware + ProtectedRoute",
+        stores: ["useAuthStore", "useProjectStore", "useRepoStore", "useBuildStore"],
+        apis: ["projectsApi.attachRepository", "projectsApi.detachRepository", "projectsApi.startBuild", "githubApi.getRepositories"],
+      },
+      projectBuilds: {
+        title: "/[teamSlug]/[projectSlug]/builds",
+        summary: "Live Index Job stage monitor (CLONE -> AST_PARSE -> GRAPH_SYNC -> VECTOR_SYNC) with polling & cancel/delete.",
+        layout: "ProjectWorkspaceLayout",
+        guard: "Edge middleware + ProtectedRoute",
+        stores: ["useAuthStore", "useProjectStore", "useBuildStore"],
+        apis: ["projectsApi.getBuilds", "projectsApi.startBuild", "buildsApi.cancelBuild", "buildsApi.deleteBuild"],
+      },
+      projectGraph: {
+        title: "/[teamSlug]/[projectSlug]/graph",
+        summary: "Interactive Knowledge Map powered by lazy-loaded VisGraph + Leiden communities + architectural graph report.",
+        layout: "ProjectWorkspaceLayout",
+        guard: "Edge middleware + ProtectedRoute",
+        stores: ["useAuthStore", "useProjectStore", "useBuildStore"],
+        apis: ["projectsApi.getGraph", "aiApi.getGraphReport"],
+      },
+      projectChat: {
+        title: "/[teamSlug]/[projectSlug]/chat",
+        summary: "Multi-thread Codebase RAG Assistant with rAF-batched SSE streaming, tool traces, and citations.",
+        layout: "ProjectWorkspaceLayout",
+        guard: "Edge middleware + ProtectedRoute",
+        stores: ["useAuthStore", "useProjectStore", "useRepoStore", "useChatStore"],
+        apis: ["aiApi.streamChat", "aiApi.getConfig", "githubApi.listIndexedRepos"],
+      },
+      projectPrs: {
+        title: "/[teamSlug]/[projectSlug]/prs",
+        summary: "Project-scoped Pull Requests, AI Review Agent risk scores, issue checklists, and one-click AI Fix PRs.",
+        layout: "ProjectWorkspaceLayout",
+        guard: "Edge middleware + ProtectedRoute",
+        stores: ["useAuthStore", "useProjectStore"],
+        apis: ["projectsApi.getProjectPRs", "prApi.syncPullRequests", "prApi.reviewPullRequest", "prApi.fixPullRequestIssues", "prApi.updateIssue"],
+      },
+      legacy: {
+        title: "/(app)/* (LegacyRedirect.tsx)",
+        summary: "Backward-compatible routes (/graph, /chat, /prs, /builds, /repositories, /activity, /settings) that resolve activeTeam + activeProject and redirect.",
+        layout: "RootLayout + ProtectedRoute",
+        guard: "Edge middleware + ProtectedRoute",
+        stores: ["useAuthStore", "useTeamStore", "useProjectStore"],
+        apis: ["teamsApi.getTeams", "teamsApi.getTeamProjects"],
+      },
+    };
+
+    const pageDetailEl = document.getElementById("pageDetail");
+    const pageButtons = document.querySelectorAll(".page-btn");
+
+    function renderPageDetail(key) {
+      const item = PAGE_DATA[key];
+      if (!item) return;
+      pageDetailEl.innerHTML = `
+        <div style="font-size: 1.12rem; font-weight: 800; color: #fff;">${item.title}</div>
+        <p style="margin: 8px 0 0; font-size: 0.92rem; color: #cbd5e1;">${item.summary}</p>
+        <div class="detail-grid">
+          <div class="detail-card">
+            <h5>Layout &amp; Auth Guard</h5>
+            <ul>
+              <li><strong>Layout:</strong> ${item.layout}</li>
+              <li><strong>Guard:</strong> ${item.guard}</li>
+            </ul>
+          </div>
+          <div class="detail-card">
+            <h5>Zustand Stores</h5>
+            <ul>${item.stores.map((s) => `<li><code>${s}</code></li>`).join("")}</ul>
+          </div>
+          <div class="detail-card">
+            <h5>API Modules Used</h5>
+            <ul>${item.apis.map((a) => `<li><code>${a}</code></li>`).join("")}</ul>
+          </div>
+        </div>
+      `;
+    }
+
+    pageButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        pageButtons.forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        renderPageDetail(btn.getAttribute("data-page"));
+      });
+    });
+    renderPageDetail("landing");
+
+    // Streaming Pipeline Inspector
+    const streamSteps = document.querySelectorAll("#streamSteps .pipe-step");
+    const streamDetail = document.getElementById("streamDetail");
+    streamSteps.forEach((step) => {
+      step.addEventListener("click", () => {
+        streamSteps.forEach((s) => s.classList.remove("active"));
+        step.classList.add("active");
+        streamDetail.innerHTML = step.getAttribute("data-info");
+      });
+    });
+  </script>
+</body>
+</html>
