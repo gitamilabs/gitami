@@ -1,8 +1,11 @@
-import unittest
 import os
-import tempfile
 import shutil
-from src.vector.client import VectorKBClient as VectorDBClient, ContentType
+import tempfile
+import unittest
+
+from src.vector.client import ContentType
+from src.vector.client import VectorKBClient as VectorDBClient
+
 
 class TestVectorDBClient(unittest.TestCase):
     def setUp(self):

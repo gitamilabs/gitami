@@ -1,13 +1,12 @@
 """Unit tests for modular AI system prompts."""
 
-import pytest
 from src.prompts import (
     PROMPT_MODULES,
     get_prompt,
     get_prompt_info,
     list_prompts,
-    update_prompt,
     reset_prompt,
+    update_prompt,
 )
 
 

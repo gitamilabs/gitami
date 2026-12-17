@@ -1,12 +1,11 @@
 import logging
 from collections import Counter
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from src.graph.client import Neo4jClient
-from src.graph.resolver import resolve_repo_imports, resolve_relative_path, resolve_python_path
-from src.parsing.models import ParseResult, SymbolNode, CallEdge, ImportEdge, HeritageEdge
+from src.graph.resolver import resolve_python_path, resolve_relative_path, resolve_repo_imports
+from src.parsing.models import ParseResult, SymbolNode
 
 logger = logging.getLogger(__name__)
 

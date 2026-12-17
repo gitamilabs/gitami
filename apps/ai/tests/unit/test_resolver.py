@@ -1,4 +1,4 @@
-from src.graph.resolver import resolve_relative_path, resolve_python_path
+from src.graph.resolver import resolve_python_path, resolve_relative_path
 
 
 def test_resolve_relative_path_exact():

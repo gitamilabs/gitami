@@ -1,4 +1,5 @@
 from pathlib import Path
+
 from src.parsing.parser import CodeParser
 
 DISCORD_BOT_DIR = Path(__file__).parent.parent.parent / ".system_generated" if False else Path("/home/aryanracha/.gemini/antigravity-cli/brain/2f078056-09b0-49e7-b707-adf97ab2653f/scratch/discord_bot")

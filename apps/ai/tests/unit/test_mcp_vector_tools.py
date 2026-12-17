@@ -1,12 +1,12 @@
-import unittest
 import json
 import os
-import tempfile
 import shutil
+import tempfile
+import unittest
 from unittest.mock import AsyncMock
 
+from src.mcp.tools import tool_hybrid_search, tool_vector_search
 from src.vector.client import VectorKBClient
-from src.mcp.tools import tool_vector_search, tool_hybrid_search
 
 
 class TestMCPVectorTools(unittest.IsolatedAsyncioTestCase):

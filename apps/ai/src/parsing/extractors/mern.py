@@ -1,13 +1,14 @@
-from tree_sitter import Tree, Node
+from tree_sitter import Node, Tree
+
 from src.parsing.extractors.base import BaseExtractor
 from src.parsing.models import (
-    ParseResult,
-    SymbolNode,
     CallEdge,
-    ImportEdge,
     HeritageEdge,
-    SymbolKind,
+    ImportEdge,
     LanguageType,
+    ParseResult,
+    SymbolKind,
+    SymbolNode,
 )
 
 
@@ -437,7 +438,7 @@ class MernExtractor(BaseExtractor):
                             line=node.start_point[0] + 1,
                         )
                     )
-                elif clean_callee and not "\n" in clean_callee and len(clean_callee) < 60:
+                elif clean_callee and "\n" not in clean_callee and len(clean_callee) < 60:
                     result.calls.append(
                         CallEdge(
                             caller_symbol=caller_symbol,

@@ -1,13 +1,11 @@
-from pathlib import Path
 import tempfile
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
-import pytest
-from fastapi.testclient import TestClient
 
+from fastapi.testclient import TestClient
 from src.analysis.report import generate_graph_report, render_graph_report
 from src.web.app import app
 from src.web.deps import get_shared_graph_client
-
 
 SAMPLE_NODES = [
     {"id": "file1.py", "label": "file1.py", "type": "File"},

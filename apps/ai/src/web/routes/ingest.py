@@ -159,32 +159,29 @@ async def ingest_from_github_url(req: IngestUrlRequest):
 
         graph_client = await get_shared_graph_client()
         vector_client = get_shared_vector_client()
-        try:
-            indexer = RepositoryIndexer(
-                graph_client=graph_client,
-                vector_client=vector_client,
-            )
-            job, state, report = await indexer.run(
-                repo_id=repo_id,
-                target_commit_sha=req.branch or "HEAD",
-                branch=req.branch or "main",
-                repo_dir=target_dir,
-                project_id=req.project_id or "default",
-                team_id=req.team_id,
-                job_type=IndexJobType.INITIAL,
-                validate_only=(graph_client is None),
-                root_directory=req.root_directory,
-            )
+        indexer = RepositoryIndexer(
+            graph_client=graph_client,
+            vector_client=vector_client,
+        )
+        job, state, report = await indexer.run(
+            repo_id=repo_id,
+            target_commit_sha=req.branch or "HEAD",
+            branch=req.branch or "main",
+            repo_dir=target_dir,
+            project_id=req.project_id or "default",
+            team_id=req.team_id,
+            job_type=IndexJobType.INITIAL,
+            validate_only=(graph_client is None),
+            root_directory=req.root_directory,
+        )
 
-            status_str = "SUCCESS" if report.is_valid else "ERROR"
-            return {
-                "status": status_str,
-                "repo_id": repo_id,
-                "symbols_parsed": job.stats.entities_created,
-                "files_parsed": job.stats.files_parsed,
-            }
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Ingestion from GitHub URL failed: {str(e)}")
+        status_str = "SUCCESS" if report.is_valid else "ERROR"
+        return {
+            "status": status_str,
+            "repo_id": repo_id,
+            "symbols_parsed": job.stats.entities_created,
+            "files_parsed": job.stats.files_parsed,
+        }
 
 
 @router.post("/reindex")

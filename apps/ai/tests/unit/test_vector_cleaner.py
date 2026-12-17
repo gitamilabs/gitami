@@ -2,10 +2,10 @@
 
 from src.parsing.models import SymbolNode
 from src.vector.cleaner import (
-    detect_script,
-    get_script_aware_min_length,
     clean_code_symbol,
+    detect_script,
     filter_repetitive_boilerplate,
+    get_script_aware_min_length,
 )
 
 

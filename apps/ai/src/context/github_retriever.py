@@ -2,17 +2,17 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import List, Optional
+
 from git import Repo
 
 from src.context.contracts import (
     AuthorizedScope,
     ContextItem,
     ContextItemType,
-    ContextSource,
 )
 from src.context.provenance import create_source
-from src.vector.client import VectorKBClient, ContentType
+from src.vector.client import ContentType, VectorKBClient
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +127,11 @@ class GitHubRetriever:
                 q_words = [w.lower() for w in query.split() if len(w) > 3]
                 found_commits = 0
                 for commit in git_repo.iter_commits(max_count=20):
-                    msg = commit.message
+                    msg = (
+                        commit.message
+                        if isinstance(commit.message, str)
+                        else commit.message.decode("utf-8", errors="ignore")
+                    )
                     if any(w in msg.lower() for w in q_words):
                         source = create_source(
                             kind="git_commit",

@@ -1,5 +1,5 @@
-from src.parsing.models import SymbolNode
 from src.analysis.conventions import check_conventions
+from src.parsing.models import SymbolNode
 
 
 def test_convention_violations():

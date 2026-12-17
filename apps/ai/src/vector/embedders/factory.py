@@ -1,9 +1,9 @@
 """Factory: resolve EMBEDDER env key -> concrete BaseEmbedder instance."""
 import logging
 
+from src.vector.embedders.fastembed_embedder import FastEmbedEmbedder
 from src.vector.embedders.gemini_embedder import GeminiEmbedder
 from src.vector.embedders.openai_embedder import OpenAIEmbedder
-from src.vector.embedders.fastembed_embedder import FastEmbedEmbedder
 
 logger = logging.getLogger(__name__)
 

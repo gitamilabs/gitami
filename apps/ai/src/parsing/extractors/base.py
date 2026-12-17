@@ -1,6 +1,8 @@
 from abc import ABC, abstractmethod
+
 from tree_sitter import Tree
-from src.parsing.models import ParseResult, LanguageType
+
+from src.parsing.models import LanguageType, ParseResult
 
 
 class BaseExtractor(ABC):

@@ -1,8 +1,9 @@
-import pytest
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
-from src.agents.llm_client import DualLLMClient, LOCAL_MODELS
+
+import pytest
 from src.agents.agent_loop import AutonomousAgentLoop
+from src.agents.llm_client import DualLLMClient
 
 
 @pytest.mark.asyncio

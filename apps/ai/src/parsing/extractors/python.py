@@ -1,12 +1,13 @@
-from tree_sitter import Tree, Node
+from tree_sitter import Node, Tree
+
 from src.parsing.extractors.base import BaseExtractor
 from src.parsing.models import (
-    ParseResult,
-    SymbolNode,
     CallEdge,
-    ImportEdge,
     HeritageEdge,
+    ImportEdge,
+    ParseResult,
     SymbolKind,
+    SymbolNode,
 )
 
 
@@ -37,7 +38,7 @@ class PythonExtractor(BaseExtractor):
         file_path: str,
         result: ParseResult,
         parent_scope: list[str],
-        decorators: list[str] = None,
+        decorators: list[str] | None = None,
     ) -> None:
         """Recursively walk nodes to extract symbols, calls, inheritance, and imports."""
         decorators = decorators or []

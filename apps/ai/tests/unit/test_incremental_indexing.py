@@ -1,16 +1,15 @@
 import tempfile
 from pathlib import Path
-from git import Repo
-import pytest
 
+from git import Repo
 from src.indexer.contracts import (
     ChangedFileType,
     IncrementalIndexingStats,
-    RepositoryIndexState,
     IndexStateStatus,
+    RepositoryIndexState,
 )
 from src.indexer.differ import GitDiffer
-from src.indexer.graph_indexer import make_entity_uid, compute_symbol_uids
+from src.indexer.graph_indexer import compute_symbol_uids, make_entity_uid
 from src.parsing.models import SymbolNode
 
 

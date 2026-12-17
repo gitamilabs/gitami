@@ -1,11 +1,10 @@
 import pytest
 from httpx import AsyncClient
-from starlette.testclient import TestClient
-
 from src.web.middleware.internal_auth import (
     INTERNAL_AUTH_HEADER,
     sign_internal_token,
 )
+from starlette.testclient import TestClient
 
 
 def _ensure_internal_auth_header(kwargs: dict) -> None:

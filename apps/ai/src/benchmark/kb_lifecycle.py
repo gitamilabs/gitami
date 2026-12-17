@@ -11,9 +11,9 @@ from typing import Any, Optional
 
 from src.graph.client import Neo4jClient
 from src.graph.writer import delete_repo_data
-from src.vector.client import VectorKBClient
-from src.vector.cache import VectorCacheManager
 from src.indexer.pipeline import RepositoryIndexer
+from src.vector.cache import VectorCacheManager
+from src.vector.client import VectorKBClient
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +49,7 @@ class BenchmarkKBContext:
         self.graph_client = graph_client or Neo4jClient()
         self.vector_client = vector_client or VectorKBClient()
         self.cleanup = cleanup
-        self.init_result: Optional[InitResult] = None
+        self.init_result: Optional[Any] = None
 
     async def __aenter__(self) -> KBContextInfo:
         """Connect to KB backends and ingest repository AST/vectors if repo_dir provided."""
@@ -143,8 +143,8 @@ async def purge_all_benchmark_data(
     # Purge orphaned Neo4j benchmark nodes
     try:
         query = (
-            f"MATCH (n) WHERE n.repo_id STARTS WITH $prefix "
-            f"DETACH DELETE n RETURN count(n) AS cnt"
+            "MATCH (n) WHERE n.repo_id STARTS WITH $prefix "
+            "DETACH DELETE n RETURN count(n) AS cnt"
         )
         records = await graph_client.execute_query(query, {"prefix": prefix})
         if records:

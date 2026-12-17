@@ -3,13 +3,14 @@
 import asyncio
 import logging
 from pathlib import Path
-from typing import List, Optional
+from typing import Optional
+
 import click
 
 from src.benchmark.config import BenchmarkConfig
-from src.benchmark.runner import BenchmarkRunner
-from src.benchmark.report import compare_benchmark_runs
 from src.benchmark.kb_lifecycle import purge_all_benchmark_data
+from src.benchmark.report import compare_benchmark_runs
+from src.benchmark.runner import BenchmarkRunner
 from src.graph.client import Neo4jClient
 from src.vector.client import VectorKBClient
 

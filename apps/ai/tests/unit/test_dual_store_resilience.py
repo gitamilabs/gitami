@@ -1,15 +1,16 @@
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from src.context.contracts import AuthorizedScope
+from src.context.semantic_retriever import SemanticRetriever
 from src.indexer.contracts import (
-    DiffResult,
     ChangedFile,
     ChangedFileType,
+    DiffResult,
     IndexStateStatus,
     RepositoryIndexState,
 )
 from src.indexer.pipeline import RepositoryIndexer
-from src.context.contracts import AuthorizedScope
-from src.context.semantic_retriever import SemanticRetriever
 
 
 @pytest.mark.asyncio

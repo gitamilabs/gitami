@@ -1,5 +1,6 @@
-import pytest
 from pathlib import Path
+
+import pytest
 from src.indexer.snapshot import RepositorySnapshot
 
 FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"

@@ -1,11 +1,10 @@
 import pytest
 from src.indexer.contracts import (
     IndexJob,
-    IndexJobType,
     IndexJobStatus,
-    RepositoryIndexState,
+    IndexJobType,
     IndexStateStatus,
-    IndexingStats,
+    RepositoryIndexState,
 )
 
 

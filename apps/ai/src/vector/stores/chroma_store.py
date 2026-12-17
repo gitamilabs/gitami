@@ -1,6 +1,6 @@
 """ChromaDB vector store — supports both local persistent and cloud-hosted modes."""
 import logging
-from typing import List, Optional, Dict, Any
+from typing import Any, Dict, List, Optional, cast
 
 import chromadb
 
@@ -116,7 +116,7 @@ class ChromaStore:
         kwargs: Dict[str, Any] = dict(query_texts=query_texts, n_results=n_results)
         if where:
             kwargs["where"] = where
-        return self._collection.query(**kwargs)
+        return cast(Dict[str, Any], self._collection.query(**kwargs))
 
     def delete(self, where: Dict[str, Any]) -> None:
         self._collection.delete(where=where)
@@ -137,10 +137,10 @@ class ChromaStore:
             kwargs["limit"] = limit
         if offset is not None:
             kwargs["offset"] = offset
-        return self._collection.get(**kwargs)
+        return cast(Dict[str, Any], self._collection.get(**kwargs))
 
     def update(self, ids: List[str], metadatas: List[Dict[str, Any]]) -> None:
-        self._collection.update(ids=ids, metadatas=metadatas)
+        self._collection.update(ids=ids, metadatas=cast(Any, metadatas))
 
     def count(self) -> int:
         """Return total document count in the ChromaDB collection."""

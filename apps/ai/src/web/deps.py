@@ -1,4 +1,5 @@
 from typing import Optional
+
 from src.graph.client import Neo4jClient
 from src.vector.client import VectorKBClient
 

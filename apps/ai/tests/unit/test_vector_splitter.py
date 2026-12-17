@@ -1,6 +1,6 @@
 """Tests for Markdown-Aware and Semantic Text Splitter."""
 
-from src.vector.splitter import split_markdown_text, split_generic_text
+from src.vector.splitter import split_generic_text, split_markdown_text
 
 
 def test_split_markdown_short_text():

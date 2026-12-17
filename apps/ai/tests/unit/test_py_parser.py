@@ -1,4 +1,5 @@
 from pathlib import Path
+
 from src.parsing.parser import CodeParser
 
 FIXTURE_DIR = Path(__file__).parent.parent / "fixtures" / "python_sample"

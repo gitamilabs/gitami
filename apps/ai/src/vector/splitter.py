@@ -1,6 +1,5 @@
 """Markdown-Aware and Semantic Text Splitter for non-AST documents (PRs, Issues, Commits, Markdown files)."""
 
-import re
 from typing import List
 
 

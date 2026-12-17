@@ -1,8 +1,8 @@
-from dataclasses import dataclass
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Literal, Optional, Set
-import git
+
 from git import Repo
 
 from src.indexer.contracts import ChangedFile, ChangedFileType, DiffResult
@@ -120,8 +120,8 @@ class GitDiffer:
 
             for d in diff_index:
                 if d.renamed_file:
-                    old_path = d.a_path.replace("\\", "/").lstrip("/")
-                    new_path = d.b_path.replace("\\", "/").lstrip("/")
+                    old_path = (d.a_path or "").replace("\\", "/").lstrip("/")
+                    new_path = (d.b_path or "").replace("\\", "/").lstrip("/")
                     
                     old_is_code = self.discovery.is_indexable_path(old_path)
                     new_is_code = self.discovery.is_indexable_path(new_path)
@@ -158,7 +158,7 @@ class GitDiffer:
                         logical_paths_changed.add(new_path)
 
                 elif d.new_file:
-                    path = d.b_path.replace("\\", "/").lstrip("/")
+                    path = (d.b_path or "").replace("\\", "/").lstrip("/")
                     if self.discovery.is_indexable_path(path):
                         changed_files.append(
                             ChangedFile(
@@ -170,7 +170,7 @@ class GitDiffer:
                         logical_paths_changed.add(path)
 
                 elif d.deleted_file:
-                    path = d.a_path.replace("\\", "/").lstrip("/")
+                    path = (d.a_path or "").replace("\\", "/").lstrip("/")
                     if self.discovery.is_indexable_path(path):
                         changed_files.append(
                             ChangedFile(
@@ -183,7 +183,7 @@ class GitDiffer:
 
                 else:
                     # Modified file
-                    path = (d.b_path or d.a_path).replace("\\", "/").lstrip("/")
+                    path = (d.b_path or d.a_path or "").replace("\\", "/").lstrip("/")
                     if self.discovery.is_indexable_path(path):
                         changed_files.append(
                             ChangedFile(
@@ -197,7 +197,9 @@ class GitDiffer:
             # 4. Calculate change percentage against total indexable files at base
             base_file_count = 0
             for item in base_commit.tree.traverse():
-                if item.type == "blob" and self.discovery.is_indexable_path(item.path):
+                if getattr(item, "type", None) == "blob" and self.discovery.is_indexable_path(
+                    str(getattr(item, "path", ""))
+                ):
                     base_file_count += 1
 
             denominator = max(base_file_count, 1)

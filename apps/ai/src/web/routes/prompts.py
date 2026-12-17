@@ -1,5 +1,4 @@
 from fastapi import APIRouter, HTTPException
-
 from src.prompts import get_prompt_info, list_prompts, reset_prompt, update_prompt
 from src.web.schemas import PromptUpdateRequest
 

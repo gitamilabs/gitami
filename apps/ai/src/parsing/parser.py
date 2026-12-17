@@ -1,14 +1,15 @@
 from pathlib import Path
 from typing import Dict, Optional
-import tree_sitter_python as tspython
+
 import tree_sitter_javascript as tsjs
+import tree_sitter_python as tspython
 import tree_sitter_typescript as tsts
 from tree_sitter import Language, Parser
 
-from src.parsing.models import ParseResult, LanguageType
 from src.parsing.extractors.base import BaseExtractor
-from src.parsing.extractors.python import PythonExtractor
 from src.parsing.extractors.mern import MernExtractor
+from src.parsing.extractors.python import PythonExtractor
+from src.parsing.models import ParseResult
 
 
 class LanguageRegistry:

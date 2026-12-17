@@ -1,10 +1,11 @@
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
-from src.indexer.graph_indexer import GraphIndexer
+
+import pytest
 from src.graph.writer import upsert_call_edges
-from src.parsing.models import CallEdge, ParseResult, SymbolNode
+from src.indexer.contracts import ChangedFile, ChangedFileType, DiffResult, IndexStateStatus
+from src.indexer.graph_indexer import GraphIndexer
 from src.indexer.pipeline import RepositoryIndexer
-from src.indexer.contracts import DiffResult, ChangedFile, ChangedFileType, IndexStateStatus
+from src.parsing.models import CallEdge, SymbolNode
 
 
 @pytest.mark.asyncio

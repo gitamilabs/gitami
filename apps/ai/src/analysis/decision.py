@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from typing import List, Literal
+
 from src.analysis.blast_radius import BlastRadiusResult
 from src.analysis.conventions import ConventionViolation
 

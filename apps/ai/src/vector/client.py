@@ -548,6 +548,6 @@ class VectorKBClient:
     def collection(self):
         """Backward-compatibility property returning store or underlying collection."""
         if hasattr(self._store, "_collection"):
-            return self._store._collection
+            return getattr(self._store, "_collection")
         return self._store
 

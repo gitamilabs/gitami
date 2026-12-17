@@ -3,11 +3,10 @@ import hmac
 import time
 from typing import Set
 
+from src.config import settings
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
-
-from src.config import settings
 
 INTERNAL_AUTH_HEADER = "X-Gitami-Internal-Auth"
 DEFAULT_MAX_DRIFT_MS = 60_000

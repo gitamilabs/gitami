@@ -2,10 +2,10 @@
 
 import json
 import logging
-import os
 import re
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Any
+from typing import Any, List, Optional, Tuple
+
 from git import Repo
 
 from src.benchmark.config import BenchmarkConfig
@@ -124,7 +124,7 @@ class VulnGymAdapter(BenchmarkDataset):
         """Create a unified diff representation when target commit cannot be directly diffed."""
         line = line_start or 1
         lines = code_snippet.strip().splitlines()
-        added_lines = "\n".join(f"+{l}" for l in lines) if lines else "+<vulnerable code>"
+        added_lines = "\n".join(f"+{line_text}" for line_text in lines) if lines else "+<vulnerable code>"
         count = len(lines) or 1
         return (
             f"diff --git a/{file_path} b/{file_path}\n"
@@ -185,7 +185,6 @@ class VulnGymAdapter(BenchmarkDataset):
 
                 entry_point = entry.get("entry_point") or {}
                 ep_file = entry_point.get("file", crit_file)
-                ep_code = entry_point.get("code", "")
                 ep_desc = entry_point.get("desc", "")
                 ep_line_raw = entry_point.get("line")
                 ep_line_start, ep_line_end = parse_line_span(ep_line_raw)

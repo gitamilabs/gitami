@@ -1,6 +1,7 @@
 """Unit tests for the embedder factory."""
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock
 
 
 class MockSettings:
@@ -13,8 +14,8 @@ class MockSettings:
 
 
 def test_factory_returns_gemini():
-    from src.vector.embedders.gemini_embedder import GeminiEmbedder
     from src.vector.embedders.factory import get_embedding_function
+    from src.vector.embedders.gemini_embedder import GeminiEmbedder
 
     s = MockSettings()
     s.embedder = "gemini"
@@ -24,8 +25,8 @@ def test_factory_returns_gemini():
 
 
 def test_factory_returns_openai():
-    from src.vector.embedders.openai_embedder import OpenAIEmbedder
     from src.vector.embedders.factory import get_embedding_function
+    from src.vector.embedders.openai_embedder import OpenAIEmbedder
 
     s = MockSettings()
     s.embedder = "openai"
@@ -35,8 +36,8 @@ def test_factory_returns_openai():
 
 
 def test_factory_returns_fastembed():
-    from src.vector.embedders.fastembed_embedder import FastEmbedEmbedder
     from src.vector.embedders.factory import get_embedding_function
+    from src.vector.embedders.fastembed_embedder import FastEmbedEmbedder
 
     s = MockSettings()
     s.embedder = "fastembed"

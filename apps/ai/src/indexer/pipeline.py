@@ -489,6 +489,7 @@ class RepositoryIndexer:
                 if full_name:
                     resolved_target_sha = target_commit_sha
                 else:
+                    assert repo_dir is not None
                     with RepositorySnapshot(repo_dir, target_commit_sha) as snapshot:
                         resolved_target_sha = snapshot.resolved_commit_sha
             except Exception as snap_err:
@@ -561,6 +562,7 @@ class RepositoryIndexer:
                     access_token=access_token,
                 )
             else:
+                assert repo_dir is not None
                 diff_res = self.differ.compute_diff(repo_dir, resolved_base_sha, resolved_target_sha)
 
             # Check ancestry and out-of-order execution
@@ -693,6 +695,7 @@ class RepositoryIndexer:
                         access_token=access_token,
                     )
                 else:
+                    assert repo_dir is not None
                     snapshot_ctx = RepositorySnapshot(repo_dir, resolved_target_sha)
 
                 with snapshot_ctx as snapshot:
@@ -844,6 +847,7 @@ class RepositoryIndexer:
 
                         # Post-processing import resolution
                         try:
+                            assert self.graph_client is not None
                             await resolve_repo_imports(self.graph_client, repo_id=repo_id, branch=branch)
                         except Exception as res_err:
                             warnings.append(f"Import resolution notice: {res_err}")

@@ -1,8 +1,9 @@
-import pytest
 from pathlib import Path
 from unittest.mock import AsyncMock
-from src.indexer.pipeline import RepositoryIndexer
+
+import pytest
 from src.indexer.contracts import IndexJobStatus, IndexStateStatus
+from src.indexer.pipeline import RepositoryIndexer
 
 FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 

@@ -1,7 +1,8 @@
-import pytest
 from unittest.mock import AsyncMock
+
+import pytest
 from src.indexer.graph_indexer import GraphIndexer, make_entity_uid
-from src.parsing.models import ParseResult, SymbolNode, HeritageEdge
+from src.parsing.models import ParseResult, SymbolNode
 
 
 def test_deterministic_uid_generation():

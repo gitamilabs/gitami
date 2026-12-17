@@ -1,16 +1,15 @@
 import json
-import pytest
-from unittest.mock import AsyncMock, patch, MagicMock
-from httpx import AsyncClient, ASGITransport
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+from httpx import ASGITransport, AsyncClient
 from src.indexer.contracts import (
-    IndexJob,
-    IndexJobStatus,
-    IndexJobType,
-    RepositoryIndexState,
-    IndexStateStatus,
-    ValidationReport,
     IncrementalIndexingStats,
+    IndexJob,
+    IndexJobType,
+    IndexStateStatus,
+    RepositoryIndexState,
+    ValidationReport,
 )
 from src.web.app import app
 

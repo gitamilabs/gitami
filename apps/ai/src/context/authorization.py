@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Protocol, Set
+from typing import Dict, Optional, Protocol
 
 from src.context.contracts import AuthorizedScope, ContextRequest
 from src.graph.client import Neo4jClient

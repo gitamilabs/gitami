@@ -1,6 +1,6 @@
 """Gemini embedding model implementation using google-genai SDK."""
 import time
-from typing import List, Dict, Any
+from typing import Any, Dict, cast
 
 from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
 
@@ -36,7 +36,10 @@ class GeminiEmbedder(EmbeddingFunction):
                     model=self.model_name,
                     contents=list(input),
                 )
-                return [emb.values for emb in response.embeddings]
+                return cast(
+                    Embeddings,
+                    [emb.values or [0.0] * self.dimension for emb in (response.embeddings or [])],
+                )
             except Exception as e:
                 err_str = str(e)
                 if ("429" in err_str or "RESOURCE_EXHAUSTED" in err_str) and attempt < max_retries - 1:
@@ -51,12 +54,17 @@ class GeminiEmbedder(EmbeddingFunction):
                             model=self.model_name,
                             contents=doc,
                         )
-                        embeddings.append(res.embeddings[0].values)
+                        vals = (
+                            res.embeddings[0].values
+                            if res.embeddings and res.embeddings[0].values
+                            else None
+                        )
+                        embeddings.append(vals or [0.0] * self.dimension)
                     except Exception:
                         embeddings.append([0.0] * self.dimension)
-                return embeddings
+                return cast(Embeddings, embeddings)
 
-        return [[0.0] * self.dimension for _ in input]
+        return cast(Embeddings, [[0.0] * self.dimension for _ in input])
 
     def embed_query(self, input: Any) -> Embeddings:
         if isinstance(input, str):

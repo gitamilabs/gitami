@@ -1,8 +1,7 @@
-import io
-import os
 from pathlib import Path
-from typing import Dict, List, Optional, Set
-from git import Repo, Commit, Tree, Blob
+from typing import Dict, List, Optional
+
+from git import Blob, Commit, Repo, Tree
 
 
 class RepositorySnapshot:

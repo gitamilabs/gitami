@@ -1,6 +1,5 @@
 from fastapi import APIRouter
-
-from src.agents.llm_client import DualLLMClient, GEMINI_MODELS, GROQ_MODELS, LOCAL_MODELS
+from src.agents.llm_client import GEMINI_MODELS, GROQ_MODELS, LOCAL_MODELS, DualLLMClient
 from src.config import settings
 
 router = APIRouter(tags=["health"])

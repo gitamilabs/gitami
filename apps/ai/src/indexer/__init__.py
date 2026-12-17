@@ -1,11 +1,11 @@
 from src.indexer.contracts import (
-    IndexJob,
-    IndexJobType,
-    IndexJobStatus,
-    RepositoryIndexState,
-    IndexStateStatus,
     DiscoveredFile,
     IndexingStats,
+    IndexJob,
+    IndexJobStatus,
+    IndexJobType,
+    IndexStateStatus,
+    RepositoryIndexState,
     ValidationReport,
 )
 

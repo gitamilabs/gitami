@@ -1,21 +1,18 @@
 import hashlib
 import hmac
 import time
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-
 from src.config import settings
 from src.web.app import app
 from src.web.middleware.internal_auth import (
     INTERNAL_AUTH_HEADER,
-    DEFAULT_MAX_DRIFT_MS,
-    DEFAULT_WHITELIST_PATHS,
     InternalServiceAuthMiddleware,
     sign_internal_token,
     verify_internal_token,
 )
-
 
 # =============================================================================
 # 1. Configuration & Token Signing / Verification Helper Unit Tests

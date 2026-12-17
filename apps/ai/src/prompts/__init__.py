@@ -1,9 +1,36 @@
 """Central registry and management for AI system prompts."""
 
-from pathlib import Path
-from typing import Dict, Any, List, Optional
 import importlib
 import logging
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from src.prompts.chat_synthesis import PROMPT as CHAT_SYNTHESIS_SYSTEM_PROMPT
+from src.prompts.context_compressor import PROMPT as CONTEXT_COMPRESSOR_SYSTEM_PROMPT
+from src.prompts.fixer_orchestrator import PROMPT as FIXER_ORCHESTRATOR_SYSTEM_PROMPT
+from src.prompts.fixer_worker import PROMPT as FIXER_WORKER_SYSTEM_PROMPT
+from src.prompts.pr_orchestrator import PROMPT as PR_ORCHESTRATOR_SYSTEM_PROMPT
+from src.prompts.pr_reviewer_worker import PROMPT as PR_REVIEWER_WORKER_SYSTEM_PROMPT
+from src.prompts.pr_worker import PROMPT as PR_WORKER_SYSTEM_PROMPT
+from src.prompts.react_agent import PROMPT as REACT_AGENT_SYSTEM_PROMPT
+from src.prompts.tool_planner import PROMPT as TOOL_PLANNER_SYSTEM_PROMPT
+
+__all__ = [
+    "PROMPT_MODULES",
+    "list_prompts",
+    "get_prompt_info",
+    "update_prompt",
+    "reset_prompt",
+    "CHAT_SYNTHESIS_SYSTEM_PROMPT",
+    "CONTEXT_COMPRESSOR_SYSTEM_PROMPT",
+    "FIXER_ORCHESTRATOR_SYSTEM_PROMPT",
+    "FIXER_WORKER_SYSTEM_PROMPT",
+    "PR_ORCHESTRATOR_SYSTEM_PROMPT",
+    "PR_REVIEWER_WORKER_SYSTEM_PROMPT",
+    "PR_WORKER_SYSTEM_PROMPT",
+    "REACT_AGENT_SYSTEM_PROMPT",
+    "TOOL_PLANNER_SYSTEM_PROMPT",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +119,7 @@ PROMPT = {repr(new_text)}
     try:
         file_path.write_text(content, encoding="utf-8")
         # Update in-memory module
-        mod.PROMPT = new_text
+        setattr(mod, "PROMPT", new_text)
         return get_prompt_info(key)
     except Exception as e:
         logger.error(f"Failed to save prompt file {file_path}: {e}")
@@ -108,13 +135,4 @@ def reset_prompt(key: str) -> Optional[Dict[str, Any]]:
     return update_prompt(key, default_prompt)
 
 
-# Convenient lazy accessors/re-exports
-from src.prompts.react_agent import PROMPT as REACT_AGENT_SYSTEM_PROMPT
-from src.prompts.chat_synthesis import PROMPT as CHAT_SYNTHESIS_SYSTEM_PROMPT
-from src.prompts.context_compressor import PROMPT as CONTEXT_COMPRESSOR_SYSTEM_PROMPT
-from src.prompts.tool_planner import PROMPT as TOOL_PLANNER_SYSTEM_PROMPT
-from src.prompts.pr_orchestrator import PROMPT as PR_ORCHESTRATOR_SYSTEM_PROMPT
-from src.prompts.pr_worker import PROMPT as PR_WORKER_SYSTEM_PROMPT
-from src.prompts.pr_reviewer_worker import PROMPT as PR_REVIEWER_WORKER_SYSTEM_PROMPT
-from src.prompts.fixer_orchestrator import PROMPT as FIXER_ORCHESTRATOR_SYSTEM_PROMPT
-from src.prompts.fixer_worker import PROMPT as FIXER_WORKER_SYSTEM_PROMPT
+

@@ -1,20 +1,21 @@
 from contextlib import asynccontextmanager
 from typing import List, Optional
+
 from fastmcp import FastMCP
-from src.web.deps import (
-    get_shared_graph_client,
-    get_shared_vector_client,
-    close_shared_clients,
-)
 from src.mcp.tools import (
+    tool_get_blast_radius,
+    tool_get_file_content,
+    tool_get_file_dependencies,
     tool_get_repo_structure,
     tool_get_symbol_details,
-    tool_get_blast_radius,
-    tool_get_file_dependencies,
+    tool_hybrid_search,
     tool_search_symbols,
     tool_vector_search,
-    tool_hybrid_search,
-    tool_get_file_content,
+)
+from src.web.deps import (
+    close_shared_clients,
+    get_shared_graph_client,
+    get_shared_vector_client,
 )
 
 

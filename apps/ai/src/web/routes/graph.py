@@ -1,7 +1,6 @@
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
-
+from fastapi import APIRouter
 from src.analysis.graph_analysis import (
     build_networkx_graph,
     cluster_graph,
@@ -28,30 +27,27 @@ async def get_graph_data(
     """
     Returns actual Neo4j nodes and edges for the interactive knowledge graph.
     """
-    try:
-        graph_client = await get_shared_graph_client()
-        raw_data = await get_entire_graph(
-            graph_client,
-            repo_id=repo_id,
-            branch=branch,
-            max_nodes=max_nodes,
-            project_id=project_id,
-            root_directory=root_directory,
-        )
-        presentation = compute_graph_presentation(raw_data)
-        return {
-            "status": "success",
-            "repo_id": repo_id,
-            "branch": branch,
-            "nodes": presentation["nodes"],
-            "edges": presentation["edges"],
-            "communities": presentation["communities"],
-            "stats": presentation["stats"],
-            "total_nodes": presentation["stats"]["nodeCount"],
-            "total_edges": presentation["stats"]["edgeCount"],
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    graph_client = await get_shared_graph_client()
+    raw_data = await get_entire_graph(
+        graph_client,
+        repo_id=repo_id,
+        branch=branch,
+        max_nodes=max_nodes,
+        project_id=project_id,
+        root_directory=root_directory,
+    )
+    presentation = compute_graph_presentation(raw_data)
+    return {
+        "status": "success",
+        "repo_id": repo_id,
+        "branch": branch,
+        "nodes": presentation["nodes"],
+        "edges": presentation["edges"],
+        "communities": presentation["communities"],
+        "stats": presentation["stats"],
+        "total_nodes": presentation["stats"]["nodeCount"],
+        "total_edges": presentation["stats"]["edgeCount"],
+    }
 
 
 @router.get("/api/graph-report/{repo_id:path}")
@@ -60,27 +56,23 @@ async def get_graph_report(repo_id: str, branch: str = "main"):
     Generates and returns the Graphify architectural report (GRAPH_REPORT.md).
     Runs community clustering, god node detection, and import cycle analysis.
     """
-    try:
-        graph_client = await get_shared_graph_client()
-        graph_data = await get_entire_graph(graph_client, repo_id=repo_id, branch=branch)
-        G = build_networkx_graph(graph_data)
+    graph_client = await get_shared_graph_client()
+    graph_data = await get_entire_graph(graph_client, repo_id=repo_id, branch=branch)
+    G = build_networkx_graph(graph_data)
 
-        communities = cluster_graph(G)
-        god_nodes = find_god_nodes(G)
-        surprising = find_surprising_connections(G, communities)
-        cycles = find_import_cycles(G)
+    communities = cluster_graph(G)
+    god_nodes = find_god_nodes(G)
+    surprising = find_surprising_connections(G, communities)
+    cycles = find_import_cycles(G)
 
-        report_markdown = render_graph_report(
-            repo_id=repo_id,
-            nodes=graph_data["nodes"],
-            edges=graph_data["edges"],
-            communities=communities,
-            god_nodes=god_nodes,
-            surprising=surprising,
-            cycles=cycles,
-        )
+    report_markdown = render_graph_report(
+        repo_id=repo_id,
+        nodes=graph_data["nodes"],
+        edges=graph_data["edges"],
+        communities=communities,
+        god_nodes=god_nodes,
+        surprising=surprising,
+        cycles=cycles,
+    )
 
-        return {"status": "success", "repo_id": repo_id, "report_markdown": report_markdown}
-
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    return {"status": "success", "repo_id": repo_id, "report_markdown": report_markdown}

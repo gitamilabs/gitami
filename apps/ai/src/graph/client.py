@@ -1,7 +1,9 @@
 import asyncio
 import logging
-from typing import Any, Dict, List, Optional
-from neo4j import AsyncGraphDatabase, AsyncDriver
+from typing import Any, Dict, List, LiteralString, Optional, cast
+
+from neo4j import AsyncDriver, AsyncGraphDatabase
+
 from src.config import settings
 
 logger = logging.getLogger(__name__)
@@ -71,7 +73,7 @@ class Neo4jClient:
 
                 records, summary, keys = await asyncio.wait_for(
                     self._driver.execute_query(
-                        query,
+                        cast(LiteralString, query),
                         parameters_=(parameters or {}),
                         database_=self.database,
                     ),

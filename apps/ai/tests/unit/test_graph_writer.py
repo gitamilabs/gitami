@@ -1,7 +1,8 @@
-import pytest
 from unittest.mock import AsyncMock
-from src.graph.writer import upsert_symbols, upsert_call_edges, delete_repo_data
-from src.parsing.models import SymbolNode, CallEdge
+
+import pytest
+from src.graph.writer import delete_repo_data, upsert_symbols
+from src.parsing.models import SymbolNode
 
 
 @pytest.mark.asyncio

@@ -1,6 +1,6 @@
 """In-memory vector store for unit tests — zero external dependencies."""
 import math
-from typing import List, Optional, Dict, Any
+from typing import Any, Dict, List, Optional
 
 
 class MemoryStore:
@@ -28,19 +28,20 @@ class MemoryStore:
         metadatas: List[Dict[str, Any]],
         embeddings: Optional[List[List[float]]] = None,
     ) -> None:
-        if embeddings is None:
-            embeddings = self._embedder(documents)
+        resolved_embeddings: List[List[float]] = (
+            embeddings if embeddings is not None else [list(e) for e in self._embedder(documents)]
+        )
         for i, doc_id in enumerate(ids):
             if doc_id in self._ids:
                 idx = self._ids.index(doc_id)
                 self._docs[idx] = documents[i]
                 self._metas[idx] = metadatas[i]
-                self._embs[idx] = embeddings[i]
+                self._embs[idx] = resolved_embeddings[i]
             else:
                 self._ids.append(doc_id)
                 self._docs.append(documents[i])
                 self._metas.append(metadatas[i])
-                self._embs.append(embeddings[i])
+                self._embs.append(resolved_embeddings[i])
 
     def query(
         self,

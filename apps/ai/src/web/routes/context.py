@@ -1,9 +1,9 @@
 from dataclasses import asdict
-from fastapi import APIRouter, HTTPException
 
-from src.web.schemas import ContextApiRequest
+from fastapi import APIRouter, HTTPException
+from src.context import AuthorizationError, ContextEngine, ContextRequest
 from src.web.deps import get_shared_graph_client, get_shared_vector_client
-from src.context import ContextEngine, ContextRequest, AuthorizationError
+from src.web.schemas import ContextApiRequest
 
 router = APIRouter(tags=["Governed Context Engine"])
 
@@ -40,5 +40,3 @@ async def retrieve_project_context(project_id: str, body: ContextApiRequest):
         return asdict(res)
     except AuthorizationError as e:
         raise HTTPException(status_code=403, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))

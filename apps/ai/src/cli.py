@@ -1,14 +1,14 @@
 import asyncio
 import json
-import dataclasses
 from pathlib import Path
 from typing import Optional
+
 import click
 
+from src.benchmark.cli import benchmark_group
 from src.graph.client import Neo4jClient
-from src.vector.client import VectorKBClient
 from src.indexer.pipeline import RepositoryIndexer
-from src.indexer.contracts import IndexJobType
+from src.vector.client import VectorKBClient
 
 
 @click.group()
@@ -120,8 +120,9 @@ def eval_pr(repo_id: str, branch: str, repo_dir: str, base_ref: str, head_ref: s
         await graph_client.connect()
         vector_client = VectorKBClient()
         try:
-            from src.agents.review_agent import ReviewAgent
             from git import Repo
+
+            from src.agents.review_agent import ReviewAgent
 
             root = Path(repo_dir)
             try:
@@ -138,6 +139,7 @@ def eval_pr(repo_id: str, branch: str, repo_dir: str, base_ref: str, head_ref: s
                 base_branch=base_ref,
                 head_branch=head_ref,
                 title=f"PR review: {base_ref}..{head_ref}",
+                body="",
                 diff_text=raw_diff_text,
             )
             click.echo(json.dumps(result.to_dict(), indent=2))
@@ -165,8 +167,9 @@ def vector_search(query: str, repo_id: Optional[str], n_results: int):
 @main.command()
 def doctor():
     """Diagnose connectivity and health of Neo4j, Vector DB, and Gemini LLM."""
-    from src.config import settings
     import time
+
+    from src.config import settings
 
     async def _run():
         click.echo("Running AI Service diagnostics...\n")
@@ -179,7 +182,7 @@ def doctor():
             g_start = time.perf_counter()
             gc = Neo4jClient()
             await gc.connect()
-            recs = await gc.execute_query("RETURN 1 as ping")
+            await gc.execute_query("RETURN 1 as ping")
             neo_latency = (time.perf_counter() - g_start) * 1000
             node_counts = await gc.execute_query("MATCH (n) RETURN count(n) as cnt")
             cnt = node_counts[0]["cnt"] if node_counts else 0
@@ -307,8 +310,9 @@ def mcp():
 @click.option("--reload", is_flag=True, default=False, help="Enable auto-reload on code changes.")
 def serve(host: str, port: Optional[int], reload: bool):
     """Start FastAPI HTTP server for Chat API & Agent Tool Visualizer backend."""
-    import uvicorn
     import os
+
+    import uvicorn
     if port is None:
         port = int(os.environ.get("PORT", 8000))
     uvicorn.run("src.web.app:app", host=host, port=port, reload=reload)
@@ -352,12 +356,15 @@ def analyze(repo_id: str, branch: str, out_dir: str):
         graph_client = Neo4jClient()
         await graph_client.connect()
         try:
-            from src.graph.reader import get_entire_graph
             from src.analysis.graph_analysis import (
-                build_networkx_graph, cluster_graph, find_god_nodes, 
-                find_surprising_connections, find_import_cycles
+                build_networkx_graph,
+                cluster_graph,
+                find_god_nodes,
+                find_import_cycles,
+                find_surprising_connections,
             )
             from src.analysis.report import generate_graph_report
+            from src.graph.reader import get_entire_graph
             
             click.echo(f"Fetching graph from Neo4j for {repo_id}...")
             graph_data = await get_entire_graph(graph_client, repo_id=repo_id, branch=branch)
@@ -393,7 +400,6 @@ def analyze(repo_id: str, branch: str, out_dir: str):
 
 
 # Register Benchmark Subsystem Commands
-from src.benchmark.cli import benchmark_group
 main.add_command(benchmark_group)
 
 

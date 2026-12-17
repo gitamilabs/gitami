@@ -1,6 +1,7 @@
 import hashlib
 from pathlib import Path
-from typing import List, Set, Tuple, Optional
+from typing import List, Optional, Set, Tuple
+
 from src.indexer.contracts import DiscoveredFile
 from src.indexer.snapshot import RepositorySnapshot
 from src.parsing.parser import LanguageRegistry
@@ -38,8 +39,8 @@ class FileDiscovery:
 
     def __init__(
         self,
-        ignored_dirs: Set[str] = None,
-        ignored_extensions: Set[str] = None,
+        ignored_dirs: Optional[Set[str]] = None,
+        ignored_extensions: Optional[Set[str]] = None,
         max_file_size_bytes: int = 2 * 1024 * 1024,  # 2MB max for single source file
     ):
         self.ignored_dirs = ignored_dirs or IGNORED_DIRECTORIES

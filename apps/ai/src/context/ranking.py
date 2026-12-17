@@ -6,7 +6,6 @@ from typing import List, Optional
 
 from src.context.contracts import ContextItem, ContextItemType
 
-
 # ── Named Scoring Constants (Configurable, not hardcoded truth) ─────────────
 
 DEFAULT_EXACT_MATCH_SCORE: float = 1.0
@@ -41,7 +40,6 @@ class DeterministicRanker:
         """Calculate a deterministic relevance score for a context item."""
         q_tokens = [t.lower() for t in re.findall(r"\w+", query) if len(t) > 1]
         title_lower = item.title.lower()
-        content_lower = item.content.lower()
 
         # Check for exact token/symbol matches in title
         exact_title_match = any(t == title_lower or f".{t}" in title_lower or f"::{t}" in title_lower for t in q_tokens)

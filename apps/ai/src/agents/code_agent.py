@@ -1,14 +1,10 @@
-import json
 import logging
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from src.agents.base import BaseAgent, parse_llm_json
-from src.agents.llm_client import DualLLMClient
-from src.graph.client import Neo4jClient
-from src.vector.client import VectorKBClient
 
 logger = logging.getLogger(__name__)
 
@@ -232,7 +228,7 @@ class CodeAgent(BaseAgent):
                 "error": "No issues provided",
             }
 
-        target_files = list({i.get("file_path") for i in issues if i.get("file_path")})
+        target_files: List[str] = list({str(fp) for i in issues if (fp := i.get("file_path"))})
         issues_summary = "\n".join(
             f"- [{i.get('category', 'issue')}] {i.get('file_path')}:{i.get('line')}: {i.get('title', '')} - {i.get('description', '')}"
             for i in issues

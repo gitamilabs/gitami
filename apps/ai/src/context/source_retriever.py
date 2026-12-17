@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import List, Optional
 
 from src.context.contracts import (
     AuthorizedScope,
     ContextItem,
     ContextItemType,
-    ContextSource,
 )
 from src.context.provenance import create_source
 from src.indexer.snapshot import RepositorySnapshot
@@ -87,6 +86,7 @@ class SourceRetriever:
         if not lines and "/" in repo_id and not repo_id.startswith("local:"):
             try:
                 import urllib.request
+
                 from src.config import settings
 
                 token = getattr(settings, "github_token", None) or os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")

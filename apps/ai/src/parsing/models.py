@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import Literal, Optional, List
+from typing import List, Literal, Optional
 
 SymbolKind = Literal[
     "function",

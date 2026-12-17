@@ -1,6 +1,7 @@
-from typing import List, Optional, Dict
+from typing import Dict, List, Optional
+
 from src.graph.client import Neo4jClient
-from src.parsing.models import SymbolNode, CallEdge, ImportEdge
+from src.parsing.models import CallEdge, ImportEdge, SymbolNode
 
 
 async def upsert_file_and_symbols(client: Neo4jClient, repo_id: str, branch: str, file_path: str, language: str, symbols: List[SymbolNode]) -> int:
@@ -119,7 +120,7 @@ async def upsert_import_edges(client: Neo4jClient, repo_id: str, branch: str, im
         MERGE (f)-[r:IMPORTS]->(s)
         SET r.module_path = $module_path, r.line = $line
         """
-        result = await client.execute_query(internal_query, {
+        await client.execute_query(internal_query, {
             "repo_id": repo_id,
             "branch": branch,
             "importer_file": imp.importer_file,

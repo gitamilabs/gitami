@@ -1,5 +1,5 @@
 """BaseVectorStore protocol shared by all concrete vector store implementations."""
-from typing import Protocol, List, Optional, Dict, Any, runtime_checkable
+from typing import Any, Dict, List, Optional, Protocol, runtime_checkable
 
 
 @runtime_checkable

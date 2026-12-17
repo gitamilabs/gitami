@@ -6,13 +6,13 @@ import logging
 import os
 import re
 import urllib.request
-from pathlib import Path
-from typing import Dict, List, Optional
+from typing import List
+
 from git import Repo
 
+from src.agents.diff_parser import parse_git_diff
 from src.benchmark.config import BenchmarkConfig
 from src.benchmark.datasets.base import BenchmarkDataset, BenchmarkTestCase, GroundTruthIssue
-from src.agents.diff_parser import parse_git_diff
 
 logger = logging.getLogger(__name__)
 
@@ -189,7 +189,7 @@ class MartianAdapter(BenchmarkDataset):
                         case_id=case_id,
                         dataset_name="martian",
                         repo_name=repo_key,
-                        repo_url=REPO_UPSTREAM_MAP.get(repo_key, pr_url),
+                        repo_url=REPO_UPSTREAM_MAP.get(repo_key) or pr_url or "",
                         commit_or_ref=pr_url,
                         diff_text=diff_text,
                         language=language,

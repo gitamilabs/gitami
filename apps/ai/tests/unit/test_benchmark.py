@@ -3,21 +3,21 @@
 import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
-import pytest
 
+import pytest
 from src.benchmark.config import BenchmarkConfig
 from src.benchmark.datasets.base import BenchmarkTestCase, GroundTruthIssue
 from src.benchmark.datasets.vulngym_adapter import parse_line_span
+from src.benchmark.kb_lifecycle import BenchmarkKBContext
+from src.benchmark.report import (
+    BenchmarkReportGenerator,
+    compare_benchmark_runs,
+)
 from src.benchmark.scorer import (
     BenchmarkScorer,
     files_match,
     jaccard_similarity,
 )
-from src.benchmark.report import (
-    BenchmarkReportGenerator,
-    compare_benchmark_runs,
-)
-from src.benchmark.kb_lifecycle import BenchmarkKBContext
 
 
 def test_benchmark_config_defaults(tmp_path: Path):
@@ -241,8 +241,9 @@ async def test_kb_context_cleanup():
 @pytest.mark.asyncio
 async def test_runner_orchestration(tmp_path: Path, monkeypatch):
     from unittest.mock import patch
+
+    from src.agents.review_agent import ChecklistItem, ReviewResult
     from src.benchmark.runner import BenchmarkRunner
-    from src.agents.review_agent import ReviewResult, ChecklistItem
 
     # Setup isolated config
     cfg = BenchmarkConfig(

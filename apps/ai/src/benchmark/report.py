@@ -97,28 +97,28 @@ class BenchmarkReportGenerator:
         datasets_str = ", ".join(metadata.get("datasets", []))
 
         lines = [
-            f"# GitAmi Benchmark Evaluation Report",
-            f"",
+            "# GitAmi Benchmark Evaluation Report",
+            "",
             f"**Run Timestamp**: `{timestamp}`  ",
             f"**Datasets Evaluated**: `{datasets_str}`  ",
             f"**Total Cases**: `{aggregate_score.total_cases}`  ",
             f"**Mean Latency**: `{aggregate_score.mean_duration_seconds}s per case`  ",
-            f"",
-            f"## 1. Overall Performance Metrics",
-            f"",
-            f"| Metric | Value | Description |",
-            f"| :--- | :--- | :--- |",
+            "",
+            "## 1. Overall Performance Metrics",
+            "",
+            "| Metric | Value | Description |",
+            "| :--- | :--- | :--- |",
             f"| **Precision** | **{aggregate_score.precision * 100:.1f}%** | True Positives / Total Predictions ({aggregate_score.total_tp}/{aggregate_score.total_predicted}) |",
             f"| **Recall** | **{aggregate_score.recall * 100:.1f}%** | True Positives / Ground Truth Issues ({aggregate_score.total_tp}/{aggregate_score.total_ground_truth}) |",
             f"| **F1 Score** | **{aggregate_score.f1_score:.4f}** | Harmonic mean of Precision and Recall |",
             f"| **True Positives (TP)** | `{aggregate_score.total_tp}` | Successfully detected ground-truth defects |",
             f"| **False Positives (FP)** | `{aggregate_score.total_fp}` | Spurious or hallucinated issues |",
             f"| **False Negatives (FN)** | `{aggregate_score.total_fn}` | Missed ground-truth defects |",
-            f"",
-            f"## 2. Category Breakdown",
-            f"",
-            f"| Category | Detected | Total Ground Truth | Detection Rate |",
-            f"| :--- | :--- | :--- | :--- |",
+            "",
+            "## 2. Category Breakdown",
+            "",
+            "| Category | Detected | Total Ground Truth | Detection Rate |",
+            "| :--- | :--- | :--- | :--- |",
         ]
 
         for cat, stats in sorted(aggregate_score.category_breakdown.items()):
@@ -128,22 +128,22 @@ class BenchmarkReportGenerator:
             lines.append(f"| **{cat.capitalize()}** | {det} | {tot} | {rate:.1f}% |")
 
         lines.extend([
-            f"",
-            f"## 3. Severity Breakdown",
-            f"",
-            f"| Severity | Detection Rate |",
-            f"| :--- | :--- |",
+            "",
+            "## 3. Severity Breakdown",
+            "",
+            "| Severity | Detection Rate |",
+            "| :--- | :--- |",
         ])
 
         for sev, rate in sorted(aggregate_score.severity_detection_rates.items()):
             lines.append(f"| **{sev.capitalize()}** | {rate * 100:.1f}% |")
 
         lines.extend([
-            f"",
-            f"## 4. Per-Testcase Summary",
-            f"",
-            f"| Case ID | Dataset | Precision | Recall | F1 Score | TP/FP/FN | Latency |",
-            f"| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+            "",
+            "## 4. Per-Testcase Summary",
+            "",
+            "| Case ID | Dataset | Precision | Recall | F1 Score | TP/FP/FN | Latency |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
         ])
 
         for c in case_scores:
@@ -187,22 +187,22 @@ def compare_benchmark_runs(baseline_json_path: Path, candidate_json_path: Path) 
     delta_dur = c_dur - b_dur
 
     lines = [
-        f"# GitAmi Benchmark Comparison Report",
-        f"",
+        "# GitAmi Benchmark Comparison Report",
+        "",
         f"- **Baseline Run**: `{baseline_json_path.name}` ({base.get('metadata', {}).get('generated_at', 'N/A')})",
         f"- **Candidate Run**: `{candidate_json_path.name}` ({cand.get('metadata', {}).get('generated_at', 'N/A')})",
-        f"",
-        f"## Aggregate Metrics Comparison",
-        f"",
-        f"| Metric | Baseline | Candidate | Delta | Status |",
-        f"| :--- | :--- | :--- | :--- | :--- |",
+        "",
+        "## Aggregate Metrics Comparison",
+        "",
+        "| Metric | Baseline | Candidate | Delta | Status |",
+        "| :--- | :--- | :--- | :--- | :--- |",
         f"| **Precision** | {b_p * 100:.1f}% | {c_p * 100:.1f}% | {delta_p:+.1f}% | {'📈 Improved' if delta_p > 0 else '📉 Regressed' if delta_p < 0 else '➖ Unchanged'} |",
         f"| **Recall** | {b_r * 100:.1f}% | {c_r * 100:.1f}% | {delta_r:+.1f}% | {'📈 Improved' if delta_r > 0 else '📉 Regressed' if delta_r < 0 else '➖ Unchanged'} |",
         f"| **F1 Score** | {b_f1:.4f} | {c_f1:.4f} | {delta_f1:+.4f} | {'📈 Improved' if delta_f1 > 0 else '📉 Regressed' if delta_f1 < 0 else '➖ Unchanged'} |",
         f"| **Mean Latency** | {b_dur:.2f}s | {c_dur:.2f}s | {delta_dur:+.2f}s | {'⚡ Faster' if delta_dur < 0 else '⏳ Slower' if delta_dur > 0 else '➖ Same'} |",
-        f"",
-        f"## Case-Level Deltas",
-        f"",
+        "",
+        "## Case-Level Deltas",
+        "",
     ]
 
     # Map candidate cases by case_id

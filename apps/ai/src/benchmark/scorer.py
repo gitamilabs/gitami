@@ -1,7 +1,7 @@
 """Scoring and evaluation metrics engine for benchmark test runs."""
 
-import re
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set, Tuple
 

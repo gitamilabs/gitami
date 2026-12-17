@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
-from typing import List, Dict, Optional, Set
+from typing import Dict, Optional, Set
+
 from src.graph.client import Neo4jClient
 
 

@@ -1,4 +1,4 @@
-from src.analysis.blast_radius import BlastRadiusResult, AffectedSymbol
+from src.analysis.blast_radius import AffectedSymbol, BlastRadiusResult
 from src.analysis.conventions import ConventionViolation
 from src.analysis.decision import make_decision
 

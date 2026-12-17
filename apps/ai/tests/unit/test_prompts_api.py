@@ -1,9 +1,8 @@
 """Integration tests for AI service Prompts and Config REST API endpoints."""
 
-import pytest
 from fastapi.testclient import TestClient
+from src.prompts import get_prompt, reset_prompt
 from src.web.app import app
-from src.prompts import reset_prompt, get_prompt
 
 client = TestClient(app)
 

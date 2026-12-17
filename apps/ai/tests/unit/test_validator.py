@@ -1,5 +1,5 @@
-from src.indexer.validator import IndexValidator
 from src.indexer.contracts import IndexingStats
+from src.indexer.validator import IndexValidator
 
 
 def test_validator_success():

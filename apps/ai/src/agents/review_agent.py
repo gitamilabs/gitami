@@ -1,20 +1,14 @@
-import json
 import logging
 import re
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from src.agents.base import BaseAgent, parse_llm_json
 from src.agents.diff_parser import DiffHunk, extract_changed_symbols, parse_git_diff
-from src.agents.llm_client import DualLLMClient
-from src.analysis.blast_radius import compute_blast_radius
 from src.analysis.conventions import check_conventions, check_diff_conventions
-from src.analysis.decision import DecisionResult, Suggestion, Verdict
-from src.graph.client import Neo4jClient
-from src.mcp.tools import tool_get_blast_radius, tool_vector_search
-from src.vector.client import VectorKBClient
+from src.mcp.tools import tool_get_blast_radius
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +92,7 @@ class ReviewAgent(BaseAgent):
         items: List[ChecklistItem] = []
         for hunk in hunks:
             for item in hunk.added_lines:
-                line_no, line_str = item if isinstance(item, tuple) else (hunk.new_start, str(item))
+                line_no, line_str = item if isinstance(item, tuple) else (getattr(hunk, "new_start", 1), str(item))
                 for pattern, desc in self.SECURITY_PATTERNS:
                     if re.search(pattern, line_str):
                         items.append(
@@ -155,7 +149,7 @@ class ReviewAgent(BaseAgent):
         ]
         for hunk in hunks:
             for item in hunk.added_lines:
-                line_no, line_str = item if isinstance(item, tuple) else (hunk.new_start, str(item))
+                line_no, line_str = item if isinstance(item, tuple) else (getattr(hunk, "new_start", 1), str(item))
                 for marker in ai_markers:
                     if re.search(marker, line_str):
                         items.append(

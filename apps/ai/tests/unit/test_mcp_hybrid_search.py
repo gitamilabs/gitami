@@ -1,8 +1,10 @@
+import importlib
 import json
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from src.context.contracts import ContextItem, ContextItemType, ContextResult, ContextSource, RetrievalMetadata
 from src.mcp.tools import tool_hybrid_search
-from src.context.contracts import ContextResult, ContextItem, ContextItemType, ContextSource, RetrievalMetadata
 
 
 @pytest.mark.asyncio
@@ -68,4 +70,4 @@ async def test_tool_hybrid_search_invokes_context_engine_with_tenant_scoping():
 
 def test_kb_unified_is_deleted():
     with pytest.raises(ImportError):
-        import src.kb_unified
+        importlib.import_module("src.kb_unified")

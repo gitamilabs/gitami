@@ -1,5 +1,5 @@
 """User model and authentication logic."""
-from utils import validate_email, hash_password
+from utils import hash_password, validate_email
 
 
 class User:

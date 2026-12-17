@@ -1,12 +1,10 @@
-import pytest
-from unittest.mock import MagicMock, AsyncMock, patch
-from fastapi.testclient import TestClient
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+from fastapi.testclient import TestClient
 from src.indexer.pipeline import RepositoryIndexer
-from src.indexer.contracts import IndexJobType
 from src.parsing.models import ParseResult, SymbolNode
 from src.vector.stores.chroma_store import ChromaStore
-from src.vector.stores.memory_store import MemoryStore
 from src.web.app import app
 
 

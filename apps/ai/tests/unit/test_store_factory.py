@@ -1,6 +1,7 @@
 ﻿"""Unit tests for the vector store factory and in-memory store."""
-import pytest
 from unittest.mock import MagicMock
+
+import pytest
 
 
 class MockEmbedder:
@@ -26,16 +27,16 @@ def make_settings(vector_db="memory"):
 
 
 def test_factory_returns_memory_store():
-    from src.vector.stores.memory_store import MemoryStore
     from src.vector.stores.factory import get_vector_store
+    from src.vector.stores.memory_store import MemoryStore
 
     store = get_vector_store(make_settings("memory"), MockEmbedder())
     assert isinstance(store, MemoryStore)
 
 
 def test_factory_returns_chroma_store(monkeypatch):
-    from src.vector.stores.factory import get_vector_store
     from src.vector.stores.chroma_store import ChromaStore
+    from src.vector.stores.factory import get_vector_store
 
     mock_chroma_init = MagicMock(return_value=None)
     monkeypatch.setattr(ChromaStore, "__init__", mock_chroma_init)

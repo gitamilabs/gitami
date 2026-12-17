@@ -1,12 +1,10 @@
 import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
-from click.testing import CliRunner
-import pytest
 
+from click.testing import CliRunner
 from src.cli import main
 from src.indexer.contracts import IndexJobStatus
-
 
 FIXTURES_DIR = Path(__file__).parent.parent / "fixtures" / "python_sample"
 

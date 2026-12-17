@@ -1,7 +1,8 @@
 import re
 from dataclasses import dataclass, field
 from typing import List, Tuple
-from unidiff import PatchSet
+
+from unidiff.patch import PatchSet
 
 
 @dataclass

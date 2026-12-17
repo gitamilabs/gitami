@@ -1,14 +1,11 @@
 import json
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-from src.agents.base import BaseAgent, clean_json_text, parse_llm_json
-from src.agents.llm_client import DualLLMClient
-from src.graph.client import Neo4jClient
+from src.agents.base import BaseAgent, parse_llm_json
 from src.mcp.tools import tool_get_blast_radius, tool_vector_search
-from src.vector.client import VectorKBClient
 
 logger = logging.getLogger(__name__)
 

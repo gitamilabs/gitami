@@ -1,7 +1,7 @@
 import importlib
-import pytest
-from unittest.mock import MagicMock, AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 import src.config as cfg_module
 from src.graph.reader import get_entire_graph
 from src.indexer.pipeline import RepositoryIndexer
@@ -155,7 +155,7 @@ async def test_pipeline_stamps_project_and_team():
 
 def test_generate_doc_id_bounds_and_determinism():
     """Verify generate_doc_id strictly stays <= 64 bytes even with massive input values."""
-    from src.vector.client import generate_doc_id, MAX_DOC_ID_BYTES
+    from src.vector.client import MAX_DOC_ID_BYTES, generate_doc_id
 
     # Scenario matching the user's exact failure:
     # project_id = "64cdcea4-b86a-4c3d-b148-d4c9f46b9db8"

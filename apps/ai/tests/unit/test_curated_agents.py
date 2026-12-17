@@ -1,15 +1,13 @@
-import pytest
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
 from src.agents import (
+    CodeAgent,
+    DocAgent,
     InvestigationAgent,
     IssueAgent,
     ReviewAgent,
-    DocAgent,
-    CodeAgent,
-    FixPlan,
 )
-from src.agents.diff_parser import parse_git_diff
 
 
 @pytest.fixture

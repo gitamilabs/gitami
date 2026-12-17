@@ -1,7 +1,8 @@
 from typing import Optional
+
 from fastapi import APIRouter, Query
-from src.web.deps import get_shared_graph_client, get_shared_vector_client
 from src.graph.writer import delete_repo_data
+from src.web.deps import get_shared_graph_client, get_shared_vector_client
 
 router = APIRouter(prefix="/api/repos", tags=["Repositories"])
 

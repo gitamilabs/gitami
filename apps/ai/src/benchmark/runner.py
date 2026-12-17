@@ -1,6 +1,5 @@
 """Main benchmark execution runner orchestrating dataset loading, KB injection, agent review, and scoring."""
 
-import asyncio
 import logging
 import re
 import tempfile
@@ -10,6 +9,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from src.agents.diff_parser import extract_changed_symbols, parse_git_diff
+from src.agents.llm_client import DualLLMClient
+from src.agents.review_agent import ReviewAgent
 from src.benchmark.config import BenchmarkConfig
 from src.benchmark.datasets import get_dataset
 from src.benchmark.datasets.base import BenchmarkTestCase
@@ -18,9 +20,6 @@ from src.benchmark.report import BenchmarkReportGenerator
 from src.benchmark.scorer import AggregateScore, BenchmarkScorer, TestCaseScore
 from src.graph.client import Neo4jClient
 from src.vector.client import VectorKBClient
-from src.agents.llm_client import DualLLMClient
-from src.agents.review_agent import ReviewAgent
-from src.agents.diff_parser import parse_git_diff, extract_changed_symbols
 
 logger = logging.getLogger(__name__)
 

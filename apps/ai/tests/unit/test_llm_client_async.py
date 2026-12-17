@@ -1,13 +1,10 @@
-import asyncio
-import json
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 from fastapi.testclient import TestClient
-
-from src.agents.llm_client import DualLLMClient, GEMINI_MODELS, GROQ_MODELS
-from src.context import get_governed_engine, ContextEngine, ContextRequest
+from src.agents.llm_client import GEMINI_MODELS, GROQ_MODELS, DualLLMClient
+from src.context import ContextEngine, ContextRequest, get_governed_engine
 from src.web.app import app
-
 
 # ── 1. Model Harmonization Verification ─────────────────────────────────────
 
@@ -213,7 +210,7 @@ def test_chat_query_endpoint_hermetic():
         mock_gc.return_value = MagicMock()
         mock_vc.return_value = MagicMock()
 
-        from src.context.contracts import ContextResult, ContextItem, ContextItemType, ContextSource, RetrievalMetadata
+        from src.context.contracts import ContextItem, ContextItemType, ContextResult, ContextSource, RetrievalMetadata
 
         with patch("src.context.get_governed_engine") as mock_get_engine:
             mock_engine = MagicMock()

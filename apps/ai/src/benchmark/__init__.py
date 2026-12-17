@@ -6,9 +6,9 @@ and agentic review accuracy with automated cleanup and comprehensive metrics.
 """
 
 from src.benchmark.config import BenchmarkConfig
-from src.benchmark.runner import BenchmarkRunner, BenchmarkRunResult
+from src.benchmark.datasets.base import BenchmarkDataset, BenchmarkTestCase, GroundTruthIssue
 from src.benchmark.kb_lifecycle import BenchmarkKBContext
-from src.benchmark.datasets.base import BenchmarkTestCase, GroundTruthIssue, BenchmarkDataset
+from src.benchmark.runner import BenchmarkRunner, BenchmarkRunResult
 
 __all__ = [
     "BenchmarkConfig",

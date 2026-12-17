@@ -1,7 +1,8 @@
 import asyncio
 import json
-from src.agents.llm_client import DualLLMClient
+
 from src.agents.agent_loop import AutonomousAgentLoop
+from src.agents.llm_client import DualLLMClient
 from src.graph.client import Neo4jClient
 from src.vector.client import VectorKBClient
 
