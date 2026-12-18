@@ -584,7 +584,16 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       action: () => Response | Promise<Response>,
     ) {
       let forwardedHeaders: Headers | null = null;
+      let forwardedUrl = "";
+      let forwardedMethod = "GET";
+      let forwardedBody: string | Uint8Array | ArrayBuffer | null = null;
       mockFetch((url, init) => {
+        forwardedUrl = url;
+        forwardedMethod = (init?.method || "GET").toUpperCase();
+        forwardedBody =
+          typeof init?.body === "string" || init?.body instanceof Uint8Array || init?.body instanceof ArrayBuffer
+            ? init.body
+            : null;
         forwardedHeaders = new Headers(init?.headers);
         const isStream = url.includes("/stream");
         return Promise.resolve(
@@ -608,7 +617,11 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       const internalToken = forwardedHeaders!.get(INTERNAL_AUTH_HEADER);
       expect(internalToken).toBeDefined();
       expect(internalToken).not.toBeNull();
-      const verification = await verifyInternalServiceToken(internalToken!);
+      const verification = await verifyInternalServiceToken(internalToken!, {
+        method: forwardedMethod,
+        path: new URL(forwardedUrl).pathname,
+        body: forwardedBody,
+      });
       expect(verification.valid).toBe(true);
     }
 

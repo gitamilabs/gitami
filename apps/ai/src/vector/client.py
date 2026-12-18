@@ -75,6 +75,7 @@ class ContentType(str, Enum):
     PR = "pr"
     COMMIT = "commit"
     ISSUE = "issue"
+    DOC = "doc"
 
 
 class VectorKBClient:
@@ -107,25 +108,13 @@ class VectorKBClient:
         self._store.upsert(ids=[doc_id], documents=[sanitized_doc], metadatas=[metadata])
 
     def _normalize_where(self, where: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-        """Normalise a flat metadata dict into ChromaDB-style $and filter with key and casing normalization."""
+        """Normalise a flat metadata dict into ChromaDB-style $and filter with key normalization."""
         if not where:
             return None
         norm_dict = dict(where)
         # Normalize repo_id to repo
         if "repo_id" in norm_dict and "repo" not in norm_dict:
             norm_dict["repo"] = norm_dict.pop("repo_id")
-
-        # Resolve repository casing if repo is present
-        if "repo" in norm_dict and isinstance(norm_dict["repo"], str):
-            target_repo = norm_dict["repo"]
-            try:
-                distinct_repos = self.get_distinct_repos()
-                for dr in distinct_repos:
-                    if dr.lower() == target_repo.lower():
-                        norm_dict["repo"] = dr
-                        break
-            except Exception:
-                pass
 
         for key in ("$and", "$or"):
             if key in norm_dict:
@@ -305,7 +294,7 @@ class VectorKBClient:
                 "file_path": file_path,
                 "kind": rec.get("kind", "documentation"),
                 "name": raw_name,
-                "content_type": ContentType.PR.value if rec.get("kind") == "pr" else "doc",
+                "content_type": ContentType.PR.value if rec.get("kind") == "pr" else ContentType.DOC.value,
             }
             doc_ids.append(doc_id)
             documents.append(content)
@@ -426,6 +415,9 @@ class VectorKBClient:
         Update last_valid_commit and commit_hash for all entries in a repo/branch
         that still reference old_commit_hash.
         """
+        if old_commit_hash == new_commit_hash:
+            return
+
         while True:
             results = self._store.get(
                 where={
@@ -506,15 +498,8 @@ class VectorKBClient:
             )
         except Exception as e:
             logger.warning(f"Vector store query error with where={parsed_where}: {e}")
-            # If query failed with a combined filter, attempt querying with only the repo filter
-            if "repo" in norm_where:
-                try:
-                    repo_clause = self._normalize_where({"repo": norm_where["repo"]})
-                    res = self._store.query(query_texts=query_texts, n_results=n_results, where=repo_clause)
-                except Exception:
-                    res = {"documents": [[]], "metadatas": [[]], "distances": [[]]}
-            else:
-                res = {"documents": [[]], "metadatas": [[]], "distances": [[]]}
+            # Fail closed: never relax tenant/project filters on query error
+            res = {"documents": [[]], "metadatas": [[]], "distances": [[]]}
 
         # If scoped to a specific repo or project, NEVER relax the query to unrestricted global search.
         # Global fallback is only permissible when no repository or project constraint was provided.

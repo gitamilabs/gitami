@@ -1,7 +1,6 @@
 from fastapi import APIRouter
 from src.agents import CodeAgent, DocAgent, FixPlan, InvestigationAgent, IssueAgent
-from src.agents.llm_client import DualLLMClient
-from src.web.deps import get_shared_graph_client, get_shared_vector_client
+from src.web.deps import get_shared_graph_client, get_shared_llm_client, get_shared_vector_client
 from src.web.schemas import (
     CodeExecuteRequest,
     CodePlanRequest,
@@ -21,7 +20,7 @@ async def investigate_codebase(req: InvestigationRequest):
     - Up to 8-step iterative hypothesis testing loop for root cause debugging & incidents
     """
     agent = InvestigationAgent(
-        llm_client=DualLLMClient(),
+        llm_client=get_shared_llm_client(),
         graph_client=await get_shared_graph_client(),
         vector_client=get_shared_vector_client(),
     )
@@ -47,7 +46,7 @@ async def analyze_github_issue(req: IssueAnalyzeRequest):
     - AI Code Suspected flag
     """
     agent = IssueAgent(
-        llm_client=DualLLMClient(),
+        llm_client=get_shared_llm_client(),
         graph_client=await get_shared_graph_client(),
         vector_client=get_shared_vector_client(),
     )
@@ -71,7 +70,7 @@ async def generate_documentation(req: DocGenerateRequest):
     - Automatically feeds generated docs back into the Vector KB
     """
     agent = DocAgent(
-        llm_client=DualLLMClient(),
+        llm_client=get_shared_llm_client(),
         graph_client=await get_shared_graph_client(),
         vector_client=get_shared_vector_client(),
     )
@@ -106,7 +105,7 @@ async def plan_code_fix(req: CodePlanRequest):
     - Waits for maintainer approval before executing
     """
     agent = CodeAgent(
-        llm_client=DualLLMClient(),
+        llm_client=get_shared_llm_client(),
         graph_client=await get_shared_graph_client(),
         vector_client=get_shared_vector_client(),
     )
@@ -128,7 +127,7 @@ async def execute_code_fix(req: CodeExecuteRequest):
     - Synthesizes reproduction test and verified implementation patch for an approved plan
     """
     agent = CodeAgent(
-        llm_client=DualLLMClient(),
+        llm_client=get_shared_llm_client(),
         graph_client=await get_shared_graph_client(),
         vector_client=get_shared_vector_client(),
     )

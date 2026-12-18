@@ -20,27 +20,43 @@ DEFAULT_WHITELIST_PATHS: frozenset[str] = frozenset(
 )
 
 
+def _build_signing_payload(
+    ts_str: str,
+    method: str | None = None,
+    path: str | None = None,
+    body: bytes | None = None,
+) -> str:
+    """
+    Build the HMAC signing payload.
+    When method/path are supplied, binds signature to HTTP method, path, and SHA-256 of the body.
+    """
+    if method is None and path is None:
+        return ts_str
+    norm_method = (method or "").upper()
+    norm_path = path or ""
+    body_hash = hashlib.sha256(body or b"").hexdigest()
+    return f"{ts_str}.{norm_method}.{norm_path}.{body_hash}"
+
+
 def sign_internal_token(
     secret: str | None = None,
     timestamp_ms: int | None = None,
+    method: str | None = None,
+    path: str | None = None,
+    body: bytes | None = None,
 ) -> str:
     """
     Signs an internal service token formatted as `<timestamp>.<signature>` using HMAC-SHA256.
-
-    Args:
-        secret: Optional secret key. Defaults to settings.internal_api_secret.
-        timestamp_ms: Optional timestamp in milliseconds. Defaults to current Unix time.
-
-    Returns:
-        Token string `<timestamp>.<signature>`.
+    When method/path are supplied, binds the signature to the exact HTTP request.
     """
     effective_secret = secret if secret is not None else settings.internal_api_secret
     effective_ts = int(time.time() * 1000) if timestamp_ms is None else timestamp_ms
     ts_str = str(effective_ts)
+    payload = _build_signing_payload(ts_str, method=method, path=path, body=body)
 
     signature = hmac.new(
         effective_secret.encode("utf-8"),
-        ts_str.encode("utf-8"),
+        payload.encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
 
@@ -52,6 +68,9 @@ def verify_internal_token(
     secret: str | None = None,
     max_drift_ms: int = DEFAULT_MAX_DRIFT_MS,
     current_time_ms: int | None = None,
+    method: str | None = None,
+    path: str | None = None,
+    body: bytes | None = None,
 ) -> tuple[bool, str | None]:
     """
     Verifies an internal service token against the internal API secret and checks
@@ -95,9 +114,10 @@ def verify_internal_token(
         return False, "Invalid signature format: expected 64-character hexadecimal digest"
 
     effective_secret = secret if secret is not None else settings.internal_api_secret
+    payload = _build_signing_payload(timestamp_str, method=method, path=path, body=body)
     expected_sig = hmac.new(
         effective_secret.encode("utf-8"),
-        timestamp_str.encode("utf-8"),
+        payload.encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
 
@@ -160,10 +180,26 @@ class InternalServiceAuthMiddleware:
             await response(scope, receive, send)
             return
 
+        # Buffer raw body so the HMAC signature binds method, path, and body hash.
+        body_chunks: list[bytes] = []
+        more_body = True
+        while more_body:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            chunk = message.get("body", b"")
+            if chunk:
+                body_chunks.append(chunk)
+            more_body = message.get("more_body", False)
+        raw_body = b"".join(body_chunks)
+
         valid, reason = verify_internal_token(
             auth_header,
             secret=self.secret,
             max_drift_ms=self.max_drift_ms,
+            method=method,
+            path=path,
+            body=raw_body,
         )
 
         if not valid:
@@ -174,4 +210,13 @@ class InternalServiceAuthMiddleware:
             await response(scope, receive, send)
             return
 
-        await self.app(scope, receive, send)
+        body_sent = False
+
+        async def replay_receive():
+            nonlocal body_sent
+            if not body_sent:
+                body_sent = True
+                return {"type": "http.request", "body": raw_body, "more_body": False}
+            return await receive()
+
+        await self.app(scope, replay_receive, send)

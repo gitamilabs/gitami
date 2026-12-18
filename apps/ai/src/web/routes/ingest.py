@@ -108,13 +108,10 @@ async def ingest_repository(req: IngestRequest):
                     }
                     await queue_cb("COMPLETED", "COMPLETED", final_stats)
             except Exception as e:
-                await queue_cb("FAILED", "FAILED", {}, str(e))
+                logger.exception("Ingestion worker failed for repo %s", req.repo_id)
+                await queue_cb("FAILED", "FAILED", {}, f"Ingestion failed: {type(e).__name__}")
             finally:
                 await queue.put(None)
-                try:
-                    await graph_client.close()
-                except Exception:
-                    pass
 
         asyncio.create_task(worker())
 

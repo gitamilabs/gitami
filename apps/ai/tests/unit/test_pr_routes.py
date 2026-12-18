@@ -79,7 +79,7 @@ def test_pr_review_route_curated_agent(client):
         "diff_text": sample_diff,
     }
 
-    with patch("src.web.routes.pr.DualLLMClient") as mock_llm_cls:
+    with patch("src.web.routes.pr.get_shared_llm_client") as mock_llm_cls:
         mock_llm = MagicMock()
         mock_llm.run_orchestrator = AsyncMock(return_value='{"summary": "Review complete", "checklist": []}')
         mock_llm.run_worker = AsyncMock(return_value='{"issues": []}')
@@ -120,7 +120,7 @@ def test_pr_fix_route_code_agent(client):
         "existing_file_contents": {"src/math.ts": "export function divide(a, b) {\n  return a / b;\n}\n"},
     }
 
-    with patch("src.web.routes.pr.DualLLMClient") as mock_llm_cls:
+    with patch("src.web.routes.pr.get_shared_llm_client") as mock_llm_cls:
         mock_llm = MagicMock()
         mock_llm.run_orchestrator = AsyncMock(
             return_value="""{

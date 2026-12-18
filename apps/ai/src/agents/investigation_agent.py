@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from src.agents.base import BaseAgent, parse_llm_json
-from src.mcp.tools import tool_get_blast_radius, tool_vector_search
+from src.analysis.blast_radius import compute_blast_radius
+from src.mcp.tools import tool_vector_search
 
 logger = logging.getLogger(__name__)
 
@@ -226,18 +227,20 @@ class InvestigationAgent(BaseAgent):
                 evidence = f"Identified suspect area: {parsed.get('investigation_target', 'core logic')}"
 
             elif step == 2:
-                # Step 2: Query blast radius & dependencies
+                # Step 2: Query blast radius & dependencies (typed contract)
                 target_symbol = initial_context[0].get("symbol") if initial_context else None
                 if target_symbol:
-                    blast_json = await tool_get_blast_radius(
+                    blast_res = await compute_blast_radius(
                         self.graph_client,
                         repo_id=repo_id,
-                        changed_symbols=[target_symbol],
                         branch=branch,
+                        changed_symbols=[target_symbol],
                     )
-                    blast_data = parse_llm_json(blast_json)
-                    downstream = blast_data.get("downstream_affected_symbols", [])
-                    evidence = f"Call graph dependency analysis identified {len(downstream)} downstream dependents: {downstream[:4]}"
+                    downstream_names = [a.qualified_name for a in blast_res.affected_symbols]
+                    evidence = (
+                        f"Call graph dependency analysis ({blast_res.risk_level} risk) identified "
+                        f"{blast_res.total_affected} downstream dependents: {downstream_names[:4]}"
+                    )
                     current_confidence = min(0.95, current_confidence + 0.15)
                 else:
                     evidence = "No explicit symbol identified; examining file boundaries."
@@ -252,18 +255,20 @@ class InvestigationAgent(BaseAgent):
                     repo_id=repo_id,
                     n_results=3,
                 )
-                parsed_more = parse_llm_json(more_context, fallback_factory=list)
-                if isinstance(parsed_more, list) and parsed_more:
-                    top_match = parsed_more[0]
-                    file_p = top_match.get("metadata", {}).get("file_path") or "unknown"
+                parsed_more = parse_llm_json(more_context, fallback_factory=dict)
+                hits = parsed_more.get("results", []) if isinstance(parsed_more, dict) else []
+                if hits:
+                    top_match = hits[0]
+                    meta = top_match.get("metadata", {}) or {}
+                    file_p = meta.get("file_path") or "unknown"
                     evidence = f"Discovered related code path: {file_p}"
                     citations.append(
                         {
                             "id": len(citations) + 1,
                             "file_path": file_p,
-                            "symbol": top_match.get("metadata", {}).get("name"),
+                            "symbol": meta.get("symbol") or meta.get("name"),
                             "lines": [1, 50],
-                            "snippet": top_match.get("content", "")[:300],
+                            "snippet": (top_match.get("text") or top_match.get("content") or "")[:300],
                         }
                     )
                 else:

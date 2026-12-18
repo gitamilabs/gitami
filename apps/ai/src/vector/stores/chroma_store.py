@@ -64,22 +64,21 @@ class ChromaStore:
     def _validate_dimension(self, col):
         """
         Check that the stored embeddings match the current embedder dimension.
-        If not, log a warning and recreate the collection.
+        Fail fast instead of silently destroying existing tenant vectors.
         """
         try:
             probe = col.get(limit=1, include=["embeddings"])
-            stored_embeddings = probe.get("embeddings") or []
-            if stored_embeddings and len(stored_embeddings[0]) != self._embedder.dimension:
-                logger.warning(
-                    "ChromaStore: stored embedding dimension %d does not match "
-                    "current embedder dimension %d. Recreating collection to avoid "
-                    "query errors. Previous data will be lost.",
-                    len(stored_embeddings[0]),
-                    self._embedder.dimension,
-                )
-                return self._recreate_collection()
         except Exception as e:
             logger.debug(f"Chroma dimension probe: {e}")
+            return col
+
+        stored_embeddings = probe.get("embeddings") or []
+        if stored_embeddings and len(stored_embeddings[0]) != self._embedder.dimension:
+            raise RuntimeError(
+                f"ChromaStore embedding dimension mismatch: stored={len(stored_embeddings[0])}, "
+                f"configured={self._embedder.dimension}. Refusing to delete 'knowledge_base' collection. "
+                "Update EMBEDDER config or explicitly re-index into a fresh collection."
+            )
         return col
 
     def _recreate_collection(self):

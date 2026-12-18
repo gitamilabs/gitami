@@ -19,13 +19,13 @@ Next.js (apps/web)
     ↓  all traffic — authenticated, session-validated
 Bun / Hono (apps/api)          ← sole GitHub App owner
     ↓  governed job dispatch
-Python FastAPI (apps/ai)       ← all analysis and agents, no GitHub credentials
+Python FastAPI (apps/ai)       ← all analysis and agents, receives scoped short-lived tokens per job
 ```
 
 **Rules that must not be broken:**
 - The frontend talks **only** to Bun (`apps/api`). Never directly to Python.
 - Bun owns all GitHub App auth, webhooks, and Octokit calls.
-- Python never calls GitHub directly and never holds GitHub credentials.
+- Python never stores long-lived GitHub credentials (it only uses short-lived scoped installation tokens delegated per Index Job by Bun, per ADR 0001).
 - Python never receives raw GitHub webhooks.
 
 ---
@@ -155,7 +155,7 @@ Work in this sequence. Each step unblocks the next.
 
 ## Key Conventions
 
-- **Python agents** never call GitHub. They receive all repo data from Bun via job dispatch.
+- **Python agents** never store long-lived GitHub credentials or handle webhooks; any remote source/diff fetch uses short-lived scoped tokens delegated per job by Bun (per ADR 0001).
 - **LLM Engine:** Dual-LLM architecture using Gemini (Gemini 2.0 Flash as Primary Orchestrator & Agents) + Groq (Llama 3.3 70B as fast parallel worker & fallback), with an extensible gateway interface to support additional providers in the future.
 - **All agent outputs** are validated Pydantic models. No raw LLM strings passed between services.
 - **Code Agent** operates on a branch only. Declares `scoped_files` upfront. Any write outside that list aborts the run immediately.

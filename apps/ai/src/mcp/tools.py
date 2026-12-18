@@ -124,6 +124,7 @@ async def tool_get_blast_radius(
     return json.dumps(
         {
             "risk_score": res.risk_score,
+            "risk_level": res.risk_level,
             "total_affected": res.total_affected,
             "changed_symbols": res.changed_symbols,
             "affected_symbols": [
@@ -268,7 +269,16 @@ async def tool_hybrid_search(
 
 async def tool_get_file_content(repo_id: str, file_path: str, branch: str = "main") -> str:
     """Fetch raw source code, documentation, or configuration file contents from repository (GitHub remote or in-memory)."""
-    clean_path = file_path.strip().lstrip("/").lstrip("\\")
+    clean_path = file_path.strip().replace("\\", "/").lstrip("/")
+    if not clean_path or ".." in Path(clean_path).parts or "\x00" in clean_path:
+        return json.dumps(
+            {
+                "error": f"Invalid file path '{file_path}'",
+                "file_path": file_path,
+                "content": "",
+            },
+            indent=2,
+        )
     token = getattr(settings, "github_token", None) or os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
 
     headers = {"User-Agent": "GitAmi-Agent"}
@@ -317,8 +327,9 @@ async def tool_get_file_content(repo_id: str, file_path: str, branch: str = "mai
         repo_slug = repo_id.replace("/", "_")
         cand_dirs = [Path(repos_dir) / repo_name, Path(repos_dir) / repo_slug]
         for cd in cand_dirs:
-            p = cd / clean_path
-            if p.exists() and p.is_file():
+            cd_resolved = cd.resolve()
+            p = (cd_resolved / clean_path).resolve()
+            if p.is_relative_to(cd_resolved) and p.exists() and p.is_file():
                 target_file = p
                 break
 

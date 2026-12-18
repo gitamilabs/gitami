@@ -45,7 +45,10 @@ describe("AI Service Client Seam", () => {
 
     const token = capturedHeaders?.get(INTERNAL_AUTH_HEADER);
     expect(token).toBeTruthy();
-    const verification = await verifyInternalServiceToken(token!);
+    const verification = await verifyInternalServiceToken(token!, {
+      method: "GET",
+      path: "/api/repos",
+    });
     expect(verification.valid).toBe(true);
   });
 

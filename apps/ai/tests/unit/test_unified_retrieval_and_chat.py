@@ -220,7 +220,7 @@ def test_post_api_chat_delegates_to_autonomous_agent_loop():
     with (
         patch("src.web.routes.chat.get_shared_graph_client", new_callable=AsyncMock) as mock_gc,
         patch("src.web.routes.chat.get_shared_vector_client") as mock_vc,
-        patch("src.web.routes.chat.DualLLMClient") as mock_llm_cls,
+        patch("src.web.routes.chat.get_shared_llm_client") as mock_llm_cls,
         patch("src.web.routes.chat.AutonomousAgentLoop.run", new_callable=AsyncMock) as mock_run,
     ):
         mock_gc.return_value = MagicMock()

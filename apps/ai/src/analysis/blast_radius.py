@@ -23,6 +23,14 @@ class BlastRadiusResult:
     def total_affected(self) -> int:
         return len(self.affected_symbols)
 
+    @property
+    def risk_level(self) -> str:
+        if self.risk_score >= 10.0 or self.total_affected > 10:
+            return "HIGH"
+        if self.risk_score >= 4.0 or self.total_affected > 3:
+            return "MEDIUM"
+        return "LOW"
+
 
 async def compute_blast_radius(
     client: Neo4jClient, repo_id: str, branch: str, changed_symbols: List[str], max_depth: int = 3

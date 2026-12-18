@@ -192,8 +192,19 @@ describe("Internal Service Authentication & HMAC Signing", () => {
         const token = interceptedHeaders!.get(INTERNAL_AUTH_HEADER);
         expect(token).not.toBeNull();
 
-        const verification = await verifyInternalServiceToken(token!, { secret: testSecret });
+        const verification = await verifyInternalServiceToken(token!, {
+          secret: testSecret,
+          method: "GET",
+          path: "/api/repos",
+        });
         expect(verification.valid).toBe(true);
+
+        const replayWrongPath = await verifyInternalServiceToken(token!, {
+          secret: testSecret,
+          method: "DELETE",
+          path: "/api/repos/foo/bar",
+        });
+        expect(replayWrongPath.valid).toBe(false);
       } finally {
         globalThis.fetch = originalFetch;
       }

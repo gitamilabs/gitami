@@ -240,8 +240,8 @@ def test_protected_endpoint_rejects_invalid_signature(auth_test_client):
 
 
 def test_protected_endpoint_accepts_valid_internal_token(auth_test_client):
-    """Requests with valid X-Gitami-Internal-Auth token return 200 OK."""
-    valid_token = sign_internal_token()
+    """Requests with valid request-bound X-Gitami-Internal-Auth token return 200 OK."""
+    valid_token = sign_internal_token(method="GET", path="/api/config")
 
     response = auth_test_client.get(
         "/api/config",
@@ -251,6 +251,53 @@ def test_protected_endpoint_accepts_valid_internal_token(auth_test_client):
     data = response.json()
     assert "vector_db" in data
     assert "models" in data
+
+
+def test_protected_endpoint_rejects_replayed_token_on_different_path(auth_test_client):
+    """A token signed for GET /api/config must be rejected if replayed against another path or method."""
+    token_for_config = sign_internal_token(method="GET", path="/api/config")
+    res_wrong_path = auth_test_client.get(
+        "/api/repos",
+        headers={INTERNAL_AUTH_HEADER: token_for_config},
+    )
+    assert res_wrong_path.status_code == 401
+
+    res_wrong_method = auth_test_client.delete(
+        "/api/repos/foo/bar",
+        headers={INTERNAL_AUTH_HEADER: token_for_config},
+    )
+    assert res_wrong_method.status_code == 401
+
+
+def test_protected_endpoint_rejects_tampered_body():
+    """A token signed for one request body must be rejected if body bytes change."""
+    custom_app = FastAPI()
+    secret = "body_binding_test_secret_32_bytes_ok"
+    custom_app.add_middleware(InternalServiceAuthMiddleware, secret=secret)
+
+    @custom_app.post("/echo")
+    async def echo_route(payload: dict):
+        return payload
+
+    client = TestClient(custom_app)
+    original_body = b'{"action":"read"}'
+    tampered_body = b'{"action":"delete"}'
+    token = sign_internal_token(secret=secret, method="POST", path="/echo", body=original_body)
+
+    res_ok = client.post(
+        "/echo",
+        content=original_body,
+        headers={"Content-Type": "application/json", INTERNAL_AUTH_HEADER: token},
+    )
+    assert res_ok.status_code == 200
+    assert res_ok.json() == {"action": "read"}
+
+    res_tampered = client.post(
+        "/echo",
+        content=tampered_body,
+        headers={"Content-Type": "application/json", INTERNAL_AUTH_HEADER: token},
+    )
+    assert res_tampered.status_code == 401
 
 
 def test_middleware_options_preflight_allowed(auth_test_client):
@@ -295,12 +342,12 @@ def test_middleware_custom_secret_isolated_app():
     assert res_unauth.status_code == 401
 
     # Secure route fails with default secret token
-    token_wrong = sign_internal_token(secret="wrong_secret")
+    token_wrong = sign_internal_token(secret="wrong_secret", method="GET", path="/custom/secure")
     res_wrong = client.get("/custom/secure", headers={INTERNAL_AUTH_HEADER: token_wrong})
     assert res_wrong.status_code == 401
 
-    # Secure route succeeds with custom secret token
-    token_right = sign_internal_token(secret=custom_secret)
+    # Secure route succeeds with custom secret token bound to method + path
+    token_right = sign_internal_token(secret=custom_secret, method="GET", path="/custom/secure")
     res_right = client.get("/custom/secure", headers={INTERNAL_AUTH_HEADER: token_right})
     assert res_right.status_code == 200
     assert res_right.json() == {"secure": True}

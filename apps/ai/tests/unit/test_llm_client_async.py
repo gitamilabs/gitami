@@ -201,7 +201,7 @@ def test_chat_query_endpoint_hermetic():
     with (
         patch("src.web.routes.chat.get_shared_graph_client", new_callable=AsyncMock) as mock_gc,
         patch("src.web.routes.chat.get_shared_vector_client") as mock_vc,
-        patch("src.web.routes.chat.DualLLMClient") as mock_llm_cls,
+        patch("src.web.routes.chat.get_shared_llm_client") as mock_llm_cls,
     ):
         mock_llm_instance = MagicMock()
         mock_llm_instance.call_orchestrator_json = AsyncMock(
@@ -267,7 +267,7 @@ def test_chat_stream_endpoint_hermetic():
     with (
         patch("src.web.routes.chat.get_shared_graph_client", new_callable=AsyncMock) as mock_gc,
         patch("src.web.routes.chat.get_shared_vector_client") as mock_vc,
-        patch("src.web.routes.chat.DualLLMClient") as mock_llm_cls,
+        patch("src.web.routes.chat.get_shared_llm_client") as mock_llm_cls,
     ):
         mock_llm_instance = MagicMock()
         mock_llm_cls.return_value = mock_llm_instance

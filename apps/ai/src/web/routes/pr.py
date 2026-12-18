@@ -1,9 +1,8 @@
 from fastapi import APIRouter, Depends
 from src.agents import CodeAgent, ReviewAgent
-from src.agents.llm_client import DualLLMClient
 from src.graph.client import Neo4jClient
 from src.vector.client import VectorKBClient
-from src.web.deps import get_shared_graph_client, get_shared_vector_client
+from src.web.deps import get_shared_graph_client, get_shared_llm_client, get_shared_vector_client
 from src.web.schemas import PRFixRequest, PRReviewRequest
 
 router = APIRouter(tags=["pr"])
@@ -31,7 +30,7 @@ async def review_pull_request(
             "status": "skipped_ai_fix",
         }
 
-    llm_client = DualLLMClient()
+    llm_client = get_shared_llm_client()
 
     raw_diff = req.diff_text or ""
     if not raw_diff:
@@ -119,7 +118,7 @@ async def fix_pull_request_issues(
     Curated Code Agent (Surgical Remediation Mode):
     Uses two-stage fix planning and line-level patching to produce verified file fixes.
     """
-    llm_client = DualLLMClient()
+    llm_client = get_shared_llm_client()
 
     agent = CodeAgent(
         llm_client=llm_client,

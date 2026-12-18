@@ -7,8 +7,8 @@ from typing import Any, Dict, List, Optional
 
 from src.agents.base import BaseAgent, parse_llm_json
 from src.agents.diff_parser import DiffHunk, extract_changed_symbols, parse_git_diff
+from src.analysis.blast_radius import compute_blast_radius
 from src.analysis.conventions import check_conventions, check_diff_conventions
-from src.mcp.tools import tool_get_blast_radius
 
 logger = logging.getLogger(__name__)
 
@@ -206,22 +206,37 @@ class ReviewAgent(BaseAgent):
 
         checklist: List[ChecklistItem] = []
 
-        # 2. Blast Radius Analysis via Neo4j
+        # 2. Blast Radius Analysis via Neo4j (typed contract)
         blast_data: Dict[str, Any] = {}
+        downstream_count = 0
         try:
-            blast_json = await tool_get_blast_radius(
+            blast_res = await compute_blast_radius(
                 self.graph_client,
                 repo_id=repo_id,
-                changed_symbols=changed_symbols,
                 branch=base_branch,
+                changed_symbols=changed_symbols,
             )
-            blast_data = parse_llm_json(blast_json)
-            downstream = blast_data.get("downstream_affected_symbols", [])
-            if len(downstream) > 10:
+            downstream_count = blast_res.total_affected
+            blast_data = {
+                "risk_score": blast_res.risk_score,
+                "risk_level": blast_res.risk_level,
+                "total_affected": blast_res.total_affected,
+                "changed_symbols": blast_res.changed_symbols,
+                "affected_symbols": [
+                    {
+                        "qualified_name": a.qualified_name,
+                        "file_path": a.file_path,
+                        "depth": a.depth,
+                        "fan_in": a.fan_in,
+                    }
+                    for a in blast_res.affected_symbols
+                ],
+            }
+            if downstream_count > 10:
                 checklist.append(
                     ChecklistItem(
                         id=str(uuid.uuid4()),
-                        title=f"High Blast Radius: {len(downstream)} downstream symbols affected",
+                        title=f"High Blast Radius: {downstream_count} downstream symbols affected",
                         description=f"Changes to {changed_symbols[:3]} impact a wide surface area across the project.",
                         category="blast_radius",
                         severity="warning",
@@ -304,8 +319,8 @@ class ReviewAgent(BaseAgent):
 
         risk += blocking_count * 25
         risk += warning_count * 10
-        if blast_data.get("downstream_affected_symbols"):
-            risk += min(20, len(blast_data["downstream_affected_symbols"]) * 2)
+        if downstream_count > 0:
+            risk += min(20, downstream_count * 2)
         risk_score = min(100, max(0, risk))
 
         # 9. Determine Verdict

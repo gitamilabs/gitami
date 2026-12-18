@@ -122,6 +122,9 @@ class PRFixRequest(BaseModel):
     issues: List[Dict[str, Any]]
     diff_text: str = ""
     existing_file_contents: Optional[Dict[str, str]] = None
+    project_id: Optional[str] = None
+    team_id: Optional[str] = None
+    user_id: Optional[str] = None
 
 
 class InvestigationRequest(BaseModel):
@@ -131,6 +134,9 @@ class InvestigationRequest(BaseModel):
     is_incident: bool = False
     incident_context: Optional[Dict[str, Any]] = None
     max_steps: Optional[int] = 8
+    project_id: Optional[str] = None
+    team_id: Optional[str] = None
+    user_id: Optional[str] = None
 
 
 class IssueAnalyzeRequest(BaseModel):
@@ -141,6 +147,9 @@ class IssueAnalyzeRequest(BaseModel):
     author: Optional[str] = "unknown"
     labels: Optional[List[str]] = []
     existing_issues: Optional[List[Dict[str, Any]]] = None
+    project_id: Optional[str] = None
+    team_id: Optional[str] = None
+    user_id: Optional[str] = None
 
 
 class DocGenerateRequest(BaseModel):
@@ -150,6 +159,9 @@ class DocGenerateRequest(BaseModel):
     branch: Optional[str] = "main"
     feed_to_kb: bool = True
     merged_prs: Optional[List[Dict[str, Any]]] = None
+    project_id: Optional[str] = None
+    team_id: Optional[str] = None
+    user_id: Optional[str] = None
 
 
 class CodePlanRequest(BaseModel):
@@ -159,9 +171,15 @@ class CodePlanRequest(BaseModel):
     trigger_source: str = "review"
     affected_files: Optional[List[str]] = None
     branch: Optional[str] = "main"
+    project_id: Optional[str] = None
+    team_id: Optional[str] = None
+    user_id: Optional[str] = None
 
 
 class CodeExecuteRequest(BaseModel):
     plan: Dict[str, Any]
     existing_file_contents: Dict[str, str]
     maintainer_notes: Optional[str] = None
+    project_id: Optional[str] = None
+    team_id: Optional[str] = None
+    user_id: Optional[str] = None

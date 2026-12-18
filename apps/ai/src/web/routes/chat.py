@@ -1,8 +1,7 @@
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 from src.agents.agent_loop import AutonomousAgentLoop
-from src.agents.llm_client import DualLLMClient
-from src.web.deps import get_shared_graph_client, get_shared_vector_client
+from src.web.deps import get_shared_graph_client, get_shared_llm_client, get_shared_vector_client
 from src.web.schemas import ChatRequest, ChatResponse, Citation, ToolStep
 
 router = APIRouter(tags=["chat"])
@@ -17,7 +16,7 @@ async def agent_chat_stream(req: ChatRequest):
     """
     graph_client = await get_shared_graph_client()
     vector_client = get_shared_vector_client()
-    llm_client = DualLLMClient()
+    llm_client = get_shared_llm_client()
     agent_loop = AutonomousAgentLoop(llm_client=llm_client)
 
     history_payload = [{"role": m.role, "content": m.content} for m in req.history] if req.history else None
@@ -54,7 +53,7 @@ async def agent_chat_query(req: ChatRequest):
     """
     graph_client = await get_shared_graph_client()
     vector_client = get_shared_vector_client()
-    llm_client = DualLLMClient()
+    llm_client = get_shared_llm_client()
     agent_loop = AutonomousAgentLoop(llm_client=llm_client)
 
     history_payload = [{"role": m.role, "content": m.content} for m in req.history] if req.history else None

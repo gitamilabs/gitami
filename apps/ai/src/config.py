@@ -2,7 +2,10 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_DEV_INTERNAL_API_SECRET = "gitami_dev_internal_api_secret_default_32bytes"
 
 _env_file = Path(__file__).resolve().parent.parent / ".env"
 if "PYTEST_CURRENT_TEST" not in os.environ and _env_file.exists():
@@ -59,7 +62,19 @@ class Settings(BaseSettings):
 
     # ── Internal Service Authentication ───────────────────────────────────────
     # Shared secret for gateway-to-ai service HMAC-SHA256 authentication
-    internal_api_secret: str = "gitami_dev_internal_api_secret_default_32bytes"
+    internal_api_secret: str = DEFAULT_DEV_INTERNAL_API_SECRET
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self) -> "Settings":
+        env_name = (
+            (os.environ.get("ENVIRONMENT") or os.environ.get("APP_ENV") or os.environ.get("NODE_ENV") or "")
+            .strip()
+            .lower()
+        )
+        if env_name == "production":
+            if not self.internal_api_secret or self.internal_api_secret == DEFAULT_DEV_INTERNAL_API_SECRET:
+                raise ValueError("INTERNAL_API_SECRET must be explicitly set to a strong secret in production.")
+        return self
 
     model_config = SettingsConfigDict(
         env_file=(

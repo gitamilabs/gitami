@@ -6,12 +6,50 @@ export const DEFAULT_MAX_DRIFT_MS = 60000;
 export interface InternalAuthOptions {
   secret?: string;
   timestamp?: number | string;
+  method?: string;
+  path?: string;
+  body?: string | Uint8Array | ArrayBuffer | null;
 }
 
 export interface VerifyInternalAuthOptions {
   secret?: string;
   maxDriftMs?: number;
   currentTime?: number;
+  method?: string;
+  path?: string;
+  body?: string | Uint8Array | ArrayBuffer | null;
+}
+
+async function sha256Hex(body?: string | Uint8Array | ArrayBuffer | null): Promise<string> {
+  let bytes: Uint8Array;
+  if (!body) {
+    bytes = new Uint8Array(0);
+  } else if (typeof body === "string") {
+    bytes = new TextEncoder().encode(body);
+  } else if (body instanceof ArrayBuffer) {
+    bytes = new Uint8Array(body);
+  } else {
+    bytes = body;
+  }
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function buildSigningPayload(
+  timestamp: string,
+  method?: string,
+  path?: string,
+  body?: string | Uint8Array | ArrayBuffer | null,
+): Promise<string> {
+  if (method === undefined && path === undefined) {
+    return timestamp;
+  }
+  const normMethod = (method || "").toUpperCase();
+  const normPath = path || "";
+  const bodyHash = await sha256Hex(body);
+  return `${timestamp}.${normMethod}.${normPath}.${bodyHash}`;
 }
 
 export interface VerificationResult {
@@ -50,10 +88,11 @@ export async function signInternalServiceToken(
     ["sign"],
   );
 
+  const payload = await buildSigningPayload(timestamp, options.method, options.path, options.body);
   const signatureBuffer = await crypto.subtle.sign(
     "HMAC",
     key,
-    encoder.encode(timestamp),
+    encoder.encode(payload),
   );
 
   const signatureHex = Array.from(new Uint8Array(signatureBuffer))
@@ -117,11 +156,12 @@ export async function verifyInternalServiceToken(
       ["verify"],
     );
 
+    const payload = await buildSigningPayload(timestampStr, options.method, options.path, options.body);
     const isValid = await crypto.subtle.verify(
       "HMAC",
       key,
       sigBytes,
-      encoder.encode(timestampStr),
+      encoder.encode(payload),
     );
 
     if (!isValid) {
@@ -155,7 +195,25 @@ export async function fetchWithInternalAuth(
   init: RequestInit = {},
   options?: InternalAuthOptions,
 ): Promise<Response> {
-  const authHeaders = await getInternalAuthHeaders(options);
+  const method = (init.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
+  const urlStr = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+  let path = "";
+  try {
+    path = new URL(urlStr).pathname;
+  } catch {
+    path = urlStr;
+  }
+  const body =
+    typeof init.body === "string" || init.body instanceof Uint8Array || init.body instanceof ArrayBuffer
+      ? init.body
+      : null;
+
+  const authHeaders = await getInternalAuthHeaders({
+    ...options,
+    method: options?.method ?? method,
+    path: options?.path ?? path,
+    body: options?.body !== undefined ? options.body : body,
+  });
   const headers = new Headers(init.headers);
   headers.set(INTERNAL_AUTH_HEADER, authHeaders[INTERNAL_AUTH_HEADER]);
 

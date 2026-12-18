@@ -72,7 +72,7 @@ def test_chat_route_hides_internal_exception_details():
     with (
         patch("src.web.routes.chat.get_shared_graph_client", AsyncMock(return_value=MagicMock())),
         patch("src.web.routes.chat.get_shared_vector_client", return_value=MagicMock()),
-        patch("src.web.routes.chat.DualLLMClient"),
+        patch("src.web.routes.chat.get_shared_llm_client"),
         patch("src.web.routes.chat.AutonomousAgentLoop") as mock_loop_cls,
     ):
         mock_loop_cls.return_value.run = AsyncMock(side_effect=RuntimeError(secret))
@@ -86,7 +86,7 @@ def test_pr_review_route_hides_internal_exception_details():
     with (
         patch("src.web.deps.get_shared_graph_client", AsyncMock(return_value=MagicMock())),
         patch("src.web.deps.get_shared_vector_client", return_value=MagicMock()),
-        patch("src.web.routes.pr.DualLLMClient"),
+        patch("src.web.routes.pr.get_shared_llm_client"),
         patch("src.web.routes.pr.ReviewAgent") as mock_agent_cls,
     ):
         mock_agent_cls.return_value.run = AsyncMock(side_effect=RuntimeError(secret))
@@ -109,7 +109,7 @@ def test_investigate_route_hides_internal_exception_details():
     with (
         patch("src.web.routes.agents.get_shared_graph_client", AsyncMock(return_value=MagicMock())),
         patch("src.web.routes.agents.get_shared_vector_client", return_value=MagicMock()),
-        patch("src.web.routes.agents.DualLLMClient"),
+        patch("src.web.routes.agents.get_shared_llm_client"),
         patch("src.web.routes.agents.InvestigationAgent") as mock_agent_cls,
     ):
         mock_agent_cls.return_value.run = AsyncMock(side_effect=RuntimeError(secret))
