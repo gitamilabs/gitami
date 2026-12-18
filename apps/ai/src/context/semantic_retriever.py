@@ -106,7 +106,13 @@ class SemanticRetriever:
                     continue
 
                 hit_proj = meta.get("project_id")
-                if hit_proj and scope.project_id and scope.project_id != "default" and hit_proj != "default" and hit_proj != scope.project_id:
+                if (
+                    hit_proj
+                    and scope.project_id
+                    and scope.project_id != "default"
+                    and hit_proj != "default"
+                    and hit_proj != scope.project_id
+                ):
                     logger.warning(
                         f"Cross-project vector leakage prevented! Hit project '{hit_proj}' does not match authorized scope project '{scope.project_id}'"
                     )
@@ -119,7 +125,7 @@ class SemanticRetriever:
 
                 # Convert distance to normalized similarity (0.0 - 1.0)
                 raw_sim = max(0.0, min(1.0, 1.0 - float(dist)))
-                is_degraded = (repo_status == "DEGRADED_VECTOR")
+                is_degraded = repo_status == "DEGRADED_VECTOR"
                 sim_score = raw_sim * 0.5 if is_degraded else raw_sim
                 rel_score = round(raw_sim * 0.4 if is_degraded else raw_sim * 0.8, 4)
 
@@ -133,7 +139,9 @@ class SemanticRetriever:
                     confidence=sim_score,
                 )
 
-                title_text = f"Code: {symbol} in {file_path}" if symbol and file_path else f"Snippet: {file_path or doc_id}"
+                title_text = (
+                    f"Code: {symbol} in {file_path}" if symbol and file_path else f"Snippet: {file_path or doc_id}"
+                )
 
                 meta_dict = {
                     "similarity": sim_score,

@@ -30,14 +30,18 @@ async def ingest_repository(req: IngestRequest):
     async def stream_progress():
         queue = asyncio.Queue()
 
-        async def queue_cb(stage: str, status: str, stage_stats: Optional[Dict[str, Any]] = None, stage_error: Optional[str] = None):
-            await queue.put({
-                "stage": stage,
-                "status": status,
-                "stats": stage_stats or {},
-                "error": stage_error,
-                "timestamp": time.time(),
-            })
+        async def queue_cb(
+            stage: str, status: str, stage_stats: Optional[Dict[str, Any]] = None, stage_error: Optional[str] = None
+        ):
+            await queue.put(
+                {
+                    "stage": stage,
+                    "status": status,
+                    "stats": stage_stats or {},
+                    "error": stage_error,
+                    "timestamp": time.time(),
+                }
+            )
 
         async def worker():
             try:
@@ -200,14 +204,18 @@ async def reindex_repository(req: ReindexRequest):
     async def stream_progress():
         queue = asyncio.Queue()
 
-        async def queue_cb(stage: str, status: str, stage_stats: Optional[Dict[str, Any]] = None, stage_error: Optional[str] = None):
-            await queue.put({
-                "stage": stage,
-                "status": status,
-                "stats": stage_stats or {},
-                "error": stage_error,
-                "timestamp": time.time(),
-            })
+        async def queue_cb(
+            stage: str, status: str, stage_stats: Optional[Dict[str, Any]] = None, stage_error: Optional[str] = None
+        ):
+            await queue.put(
+                {
+                    "stage": stage,
+                    "status": status,
+                    "stats": stage_stats or {},
+                    "error": stage_error,
+                    "timestamp": time.time(),
+                }
+            )
 
         async def worker():
             try:

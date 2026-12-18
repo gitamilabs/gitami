@@ -79,9 +79,29 @@ def extract_changed_symbols(hunks: List[DiffHunk], raw_diff_text: str) -> List[s
     ]
 
     reserved_words = {
-        "if", "for", "while", "switch", "catch", "return", "try", "finally",
-        "else", "import", "from", "export", "default", "type", "interface",
-        "void", "null", "undefined", "true", "false", "new", "this", "super",
+        "if",
+        "for",
+        "while",
+        "switch",
+        "catch",
+        "return",
+        "try",
+        "finally",
+        "else",
+        "import",
+        "from",
+        "export",
+        "default",
+        "type",
+        "interface",
+        "void",
+        "null",
+        "undefined",
+        "true",
+        "false",
+        "new",
+        "this",
+        "super",
     }
 
     # Prioritize added lines first to find new/modified definitions
@@ -106,4 +126,3 @@ def extract_changed_symbols(hunks: List[DiffHunk], raw_diff_text: str) -> List[s
                     symbols.add(m)
 
     return list(symbols)
-

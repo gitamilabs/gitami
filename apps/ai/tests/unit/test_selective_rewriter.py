@@ -13,9 +13,7 @@ async def test_find_affected_files_detects_incoming_callers():
     """Verify find_affected_files queries callers, importers, and dependents."""
     mock_client = AsyncMock()
     # Mock Neo4j execute_query returning caller file
-    mock_client.execute_query.return_value = [
-        {"affected_files": ["src/service.py", "src/client.ts"]}
-    ]
+    mock_client.execute_query.return_value = [{"affected_files": ["src/service.py", "src/client.ts"]}]
 
     indexer = GraphIndexer(mock_client)
     affected = await indexer.find_affected_files("test-repo", ["src/math.py"])
@@ -74,10 +72,10 @@ async def test_callee_deletion_and_symbol_reconciliation_cleans_dangling_edges()
     mock_client.reset_mock()
     # Mock existing symbols
     mock_client.execute_query.side_effect = [
-        [{"uid": "func:test-repo:src/math.py::old_func"}, {"uid": "func:test-repo:src/math.py::kept_func"}], # fetch
-        [], # update file
-        [], # delete stale
-        [], # upsert active
+        [{"uid": "func:test-repo:src/math.py::old_func"}, {"uid": "func:test-repo:src/math.py::kept_func"}],  # fetch
+        [],  # update file
+        [],  # delete stale
+        [],  # upsert active
     ]
 
     kept_sym = SymbolNode(
@@ -122,9 +120,7 @@ async def test_selective_caller_rewiring_does_not_touch_unrelated_files():
         base_commit_sha="sha1",
         target_commit_sha="sha2",
         is_ancestor=True,
-        changed_files=[
-            ChangedFile(path="src/math.py", change_type=ChangedFileType.MODIFIED)
-        ],
+        changed_files=[ChangedFile(path="src/math.py", change_type=ChangedFileType.MODIFIED)],
         change_percentage=0.05,
         is_safe_incremental=True,
     )
@@ -138,7 +134,8 @@ async def test_selective_caller_rewiring_does_not_touch_unrelated_files():
             {"paths": ["src/math.py", "src/service.py", "src/unrelated.py"]},
             {"names": ["calculate", "run", "unrelated_task"]},
             {"names": []},
-        ] if "paths" in query or "names" in query
+        ]
+        if "paths" in query or "names" in query
         else []
     )
 
@@ -149,13 +146,17 @@ async def test_selective_caller_rewiring_does_not_touch_unrelated_files():
 
     # In-memory snapshot provider
     read_paths = []
+
     class MockSnapshot:
         def __init__(self, *args, **kwargs):
             self.resolved_commit_sha = "sha2"
+
         def __enter__(self):
             return self
+
         def __exit__(self, *args):
             pass
+
         def read_bytes(self, path):
             read_paths.append(path)
             if path == "src/math.py":

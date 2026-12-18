@@ -39,6 +39,7 @@ def detect_communities(G: nx.DiGraph) -> Dict[int, List[str]]:
     # 1. Primary: Leiden algorithm via graspologic
     try:
         from graspologic.partition import leiden
+
         node_to_comm = leiden(undirected_G)
         result: Dict[int, List[str]] = {}
         for node, c_id in node_to_comm.items():
@@ -95,6 +96,7 @@ def handle_oversized_communities(
         if len(sub_G) > 0:
             try:
                 from graspologic.partition import leiden
+
                 sub_partition = leiden(sub_G)
                 sub_groups: Dict[int, List[str]] = {}
                 for node, sub_c in sub_partition.items():
@@ -129,9 +131,16 @@ _DOMAIN_RULES: Tuple[_DomainRule, ...] = (
     _DomainRule("Admin User Management", (frozenset({"admin"}),)),
     _DomainRule("Database Relations", (frozenset({"relation", "relations"}), frozenset({"schema", "db", "drizzle"}))),
     _DomainRule("User Account Schema", (frozenset({"schema", "user", "users"}), frozenset({"table", "pg", "column"}))),
-    _DomainRule("Authentication & Auth Middleware", (frozenset({"auth", "jwt", "token", "password", "oauth", "session"}),)),
-    _DomainRule("API Routes & Controllers", (frozenset({"route", "routes", "router", "controller", "controllers", "endpoint", "endpoints"}),)),
-    _DomainRule("Core Infrastructure & Config", (frozenset({"config", "env", "constant", "constants", "logger", "settings"}),)),
+    _DomainRule(
+        "Authentication & Auth Middleware", (frozenset({"auth", "jwt", "token", "password", "oauth", "session"}),)
+    ),
+    _DomainRule(
+        "API Routes & Controllers",
+        (frozenset({"route", "routes", "router", "controller", "controllers", "endpoint", "endpoints"}),),
+    ),
+    _DomainRule(
+        "Core Infrastructure & Config", (frozenset({"config", "env", "constant", "constants", "logger", "settings"}),)
+    ),
     _DomainRule("Middlewares & Error Handling", (frozenset({"middleware", "middlewares", "error", "errors"}),)),
     _DomainRule("Test Suites & Mocks", (frozenset({"test", "tests", "spec", "specs", "mock", "mocks"}),)),
 )
@@ -250,14 +259,16 @@ def compute_graph_presentation(graph_data: Dict[str, Any]) -> Dict[str, Any]:
             node_to_comm_id[m] = c_id
             node_to_comm_label[m] = label
 
-        community_summaries.append({
-            "id": c_id,
-            "label": label,
-            "size": len(members),
-            "color": pal["bg"],
-            "borderColor": pal["border"],
-            "paletteName": pal["name"],
-        })
+        community_summaries.append(
+            {
+                "id": c_id,
+                "label": label,
+                "size": len(members),
+                "color": pal["bg"],
+                "borderColor": pal["border"],
+                "paletteName": pal["name"],
+            }
+        )
 
     # PageRank for importance
     try:
@@ -283,27 +294,29 @@ def compute_graph_presentation(graph_data: Dict[str, Any]) -> Dict[str, Any]:
 
         pal = PALETTE[c_id % len(PALETTE)]
 
-        formatted_nodes.append({
-            "id": n_id,
-            "label": node.get("label") or n_id.split("/")[-1],
-            "type": node.get("type", "Symbol"),
-            "communityId": c_id,
-            "communityLabel": c_label,
-            "communityColor": pal["bg"],
-            "communityBorder": pal["border"],
-            "degree": total_deg,
-            "inDegree": in_deg,
-            "outDegree": out_deg,
-            "importance": round(imp * 1000, 2),
-            "level": node.get("level", 3),
-            "path": node.get("path", ""),
-            "parentId": node.get("parentId"),
-            "childCount": node.get("childCount", 0),
-            "isFolder": node.get("isFolder", False),
-            "isFile": node.get("isFile", False),
-            "isRoot": node.get("isRoot", False),
-            "props": node.get("props", {}),
-        })
+        formatted_nodes.append(
+            {
+                "id": n_id,
+                "label": node.get("label") or n_id.split("/")[-1],
+                "type": node.get("type", "Symbol"),
+                "communityId": c_id,
+                "communityLabel": c_label,
+                "communityColor": pal["bg"],
+                "communityBorder": pal["border"],
+                "degree": total_deg,
+                "inDegree": in_deg,
+                "outDegree": out_deg,
+                "importance": round(imp * 1000, 2),
+                "level": node.get("level", 3),
+                "path": node.get("path", ""),
+                "parentId": node.get("parentId"),
+                "childCount": node.get("childCount", 0),
+                "isFolder": node.get("isFolder", False),
+                "isFile": node.get("isFile", False),
+                "isRoot": node.get("isRoot", False),
+                "props": node.get("props", {}),
+            }
+        )
 
     # Format edges
     formatted_edges = []
@@ -311,27 +324,45 @@ def compute_graph_presentation(graph_data: Dict[str, Any]) -> Dict[str, Any]:
         src = edge["source"]
         tgt = edge["target"]
         rel = edge.get("relation", "DEPENDS_ON")
-        formatted_edges.append({
-            "id": f"edge-{idx}-{src}-{tgt}",
-            "source": src,
-            "target": tgt,
-            "relation": rel,
-            "type": rel,
-            "props": edge.get("props", {}),
-        })
+        formatted_edges.append(
+            {
+                "id": f"edge-{idx}-{src}-{tgt}",
+                "source": src,
+                "target": tgt,
+                "relation": rel,
+                "type": rel,
+                "props": edge.get("props", {}),
+            }
+        )
 
     raw_stats = graph_data.get("stats", {})
     extracted_cnt = raw_stats.get(
         "extractedCount",
-        sum(1 for n in formatted_nodes if n.get("props", {}).get("provenance") != "INFERRED" and n.get("type") not in ("Directory", "Repository", "Inferred"))
+        sum(
+            1
+            for n in formatted_nodes
+            if n.get("props", {}).get("provenance") != "INFERRED"
+            and n.get("type") not in ("Directory", "Repository", "Inferred")
+        ),
     )
     inferred_cnt = raw_stats.get(
         "inferredCount",
-        sum(1 for n in formatted_nodes if n.get("props", {}).get("provenance") == "INFERRED" or n.get("type") == "Inferred")
+        sum(
+            1
+            for n in formatted_nodes
+            if n.get("props", {}).get("provenance") == "INFERRED" or n.get("type") == "Inferred"
+        ),
     )
     dir_cnt = raw_stats.get("directoryCount", sum(1 for n in formatted_nodes if n.get("type") == "Directory"))
     file_cnt = raw_stats.get("fileCount", sum(1 for n in formatted_nodes if n.get("type") == "File"))
-    sym_cnt = raw_stats.get("symbolCount", sum(1 for n in formatted_nodes if n.get("type") not in ("Directory", "File", "Repository", "Package", "Inferred")))
+    sym_cnt = raw_stats.get(
+        "symbolCount",
+        sum(
+            1
+            for n in formatted_nodes
+            if n.get("type") not in ("Directory", "File", "Repository", "Package", "Inferred")
+        ),
+    )
 
     return {
         "nodes": formatted_nodes,
@@ -362,14 +393,16 @@ def find_god_nodes(G: nx.DiGraph, top_n: int = 10) -> List[Dict[str, Any]]:
     for node, deg in total_degrees.items():
         node_data = G.nodes[node]
         if node_data.get("type") in ("Symbol", "Package"):
-            hub_nodes.append({
-                "id": node,
-                "label": node_data.get("label", node),
-                "type": node_data.get("type"),
-                "degree": deg,
-                "in_degree": in_degrees.get(node, 0),
-                "out_degree": out_degrees.get(node, 0)
-            })
+            hub_nodes.append(
+                {
+                    "id": node,
+                    "label": node_data.get("label", node),
+                    "type": node_data.get("type"),
+                    "degree": deg,
+                    "in_degree": in_degrees.get(node, 0),
+                    "out_degree": out_degrees.get(node, 0),
+                }
+            )
 
     hub_nodes.sort(key=lambda x: x["degree"], reverse=True)
     return hub_nodes[:top_n]
@@ -388,15 +421,17 @@ def find_surprising_connections(G: nx.DiGraph, communities: Dict[int, List[str]]
         comm_v = node_to_comm.get(v)
 
         if comm_u is not None and comm_v is not None and comm_u != comm_v:
-            surprising.append({
-                "source": u,
-                "source_label": G.nodes[u].get("label", u),
-                "source_community": comm_u,
-                "target": v,
-                "target_label": G.nodes[v].get("label", v),
-                "target_community": comm_v,
-                "relation": data.get("relation", "UNKNOWN")
-            })
+            surprising.append(
+                {
+                    "source": u,
+                    "source_label": G.nodes[u].get("label", u),
+                    "source_community": comm_u,
+                    "target": v,
+                    "target_label": G.nodes[v].get("label", v),
+                    "target_community": comm_v,
+                    "relation": data.get("relation", "UNKNOWN"),
+                }
+            )
 
     return surprising[:50]
 

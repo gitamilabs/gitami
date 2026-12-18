@@ -8,6 +8,7 @@ from src.web.app import app
 
 # ── 1. Model Harmonization Verification ─────────────────────────────────────
 
+
 def test_gemini_models_harmonization():
     """Verify hallucinated/non-existent Gemini models are removed and official models are present."""
     # Disallowed hallucinated models
@@ -42,6 +43,7 @@ def test_get_default_model():
 
 
 # ── 2. Async Google GenAI Client & _call_gemini ─────────────────────────────
+
 
 @pytest.mark.asyncio
 async def test_call_gemini_invokes_async_aio_generate_content():
@@ -99,6 +101,7 @@ async def test_call_gemini_json_mode_and_model_fallback():
 
 # ── 3. Async Groq Client & _call_groq ───────────────────────────────────────
 
+
 @pytest.mark.asyncio
 async def test_call_groq_uses_async_groq_and_awaits():
     """_call_groq uses AsyncGroq and awaits client.chat.completions.create."""
@@ -143,9 +146,7 @@ async def test_call_groq_json_mode_and_fallback():
     mock_completion.choices = [mock_choice]
 
     mock_groq_client = MagicMock()
-    mock_groq_client.chat.completions.create = AsyncMock(
-        side_effect=[Exception("503 Rate limit"), mock_completion]
-    )
+    mock_groq_client.chat.completions.create = AsyncMock(side_effect=[Exception("503 Rate limit"), mock_completion])
 
     with patch.object(client, "_get_groq_client", return_value=mock_groq_client):
         res = await client._call_groq(
@@ -162,6 +163,7 @@ async def test_call_groq_json_mode_and_fallback():
 
 
 # ── 4. Canonical get_governed_engine Factory ─────────────────────────────────
+
 
 @pytest.mark.asyncio
 async def test_get_governed_engine_factory():
@@ -191,19 +193,23 @@ async def test_get_governed_engine_factory():
 
 # ── 5. Chat Route Hermetic Async Unblocking Tests ────────────────────────────
 
+
 def test_chat_query_endpoint_hermetic():
     """Verify /api/chat works asynchronously without event loop blocking."""
     test_client = TestClient(app)
 
-    with patch("src.web.routes.chat.get_shared_graph_client", new_callable=AsyncMock) as mock_gc, \
-         patch("src.web.routes.chat.get_shared_vector_client") as mock_vc, \
-         patch("src.web.routes.chat.DualLLMClient") as mock_llm_cls:
-
+    with (
+        patch("src.web.routes.chat.get_shared_graph_client", new_callable=AsyncMock) as mock_gc,
+        patch("src.web.routes.chat.get_shared_vector_client") as mock_vc,
+        patch("src.web.routes.chat.DualLLMClient") as mock_llm_cls,
+    ):
         mock_llm_instance = MagicMock()
-        mock_llm_instance.call_orchestrator_json = AsyncMock(side_effect=[
-            '{"thought": "Retrieving context", "action": "call_tool", "tool_name": "retrieve_context", "tool_args": {"query": "how to auth"}}',
-            '{"thought": "Done", "action": "final_answer", "answer": "Synthesized answer [1]"}',
-        ])
+        mock_llm_instance.call_orchestrator_json = AsyncMock(
+            side_effect=[
+                '{"thought": "Retrieving context", "action": "call_tool", "tool_name": "retrieve_context", "tool_args": {"query": "how to auth"}}',
+                '{"thought": "Done", "action": "final_answer", "answer": "Synthesized answer [1]"}',
+            ]
+        )
         mock_llm_instance.run_orchestrator = AsyncMock(return_value="Synthesized answer [1]")
         mock_llm_cls.return_value = mock_llm_instance
 
@@ -243,10 +249,7 @@ def test_chat_query_endpoint_hermetic():
             mock_engine.retrieve = AsyncMock(return_value=real_result)
             mock_get_engine.return_value = mock_engine
 
-            resp = test_client.post("/api/chat", json={
-                "repo_id": "test/repo",
-                "message": "how does login work?"
-            })
+            resp = test_client.post("/api/chat", json={"repo_id": "test/repo", "message": "how does login work?"})
 
             assert resp.status_code == 200
             data = resp.json()
@@ -261,10 +264,11 @@ def test_chat_stream_endpoint_hermetic():
     """Verify /api/chat/stream streams events without event loop deadlock."""
     test_client = TestClient(app)
 
-    with patch("src.web.routes.chat.get_shared_graph_client", new_callable=AsyncMock) as mock_gc, \
-         patch("src.web.routes.chat.get_shared_vector_client") as mock_vc, \
-         patch("src.web.routes.chat.DualLLMClient") as mock_llm_cls:
-
+    with (
+        patch("src.web.routes.chat.get_shared_graph_client", new_callable=AsyncMock) as mock_gc,
+        patch("src.web.routes.chat.get_shared_vector_client") as mock_vc,
+        patch("src.web.routes.chat.DualLLMClient") as mock_llm_cls,
+    ):
         mock_llm_instance = MagicMock()
         mock_llm_cls.return_value = mock_llm_instance
 
@@ -272,16 +276,14 @@ def test_chat_stream_endpoint_hermetic():
         mock_vc.return_value = MagicMock()
 
         with patch("src.web.routes.chat.AutonomousAgentLoop.run_stream") as mock_run_stream:
+
             async def fake_stream(*args, **kwargs):
                 yield 'data: {"type": "thought", "content": "thinking"}\n\n'
                 yield 'data: {"type": "done", "total_latency_ms": 100}\n\n'
 
             mock_run_stream.side_effect = fake_stream
 
-            resp = test_client.post("/api/chat/stream", json={
-                "repo_id": "test/repo",
-                "message": "stream check"
-            })
+            resp = test_client.post("/api/chat/stream", json={"repo_id": "test/repo", "message": "stream check"})
 
             assert resp.status_code == 200
             content = resp.text

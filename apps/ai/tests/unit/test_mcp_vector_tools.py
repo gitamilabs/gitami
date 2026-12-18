@@ -21,6 +21,7 @@ class TestMCPVectorTools(unittest.IsolatedAsyncioTestCase):
     def tearDown(self):
         del self.vector_client
         import time
+
         time.sleep(0.5)
         try:
             shutil.rmtree(self.test_dir, ignore_errors=True)
@@ -35,14 +36,11 @@ class TestMCPVectorTools(unittest.IsolatedAsyncioTestCase):
             symbol="login",
             signature="def login(user, password):",
             description="Authenticates user against system database.",
-            commit_hash="abc1234"
+            commit_hash="abc1234",
         )
 
         res_str = await tool_vector_search(
-            vector_client=self.vector_client,
-            query_text="auth",
-            repo_id="org/repo",
-            n_results=3
+            vector_client=self.vector_client, query_text="auth", repo_id="org/repo", n_results=3
         )
 
         res = json.loads(res_str)
@@ -59,7 +57,7 @@ class TestMCPVectorTools(unittest.IsolatedAsyncioTestCase):
             vector_client=self.vector_client,
             repo_id="org/repo",
             query_text="login",
-            branch="main"
+            branch="main",
         )
 
         res = json.loads(res_str)
@@ -67,5 +65,5 @@ class TestMCPVectorTools(unittest.IsolatedAsyncioTestCase):
         self.assertIn("graph_hits", res)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()

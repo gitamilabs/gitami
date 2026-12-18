@@ -4,14 +4,18 @@ from src.graph.client import Neo4jClient
 from src.parsing.models import CallEdge, ImportEdge, SymbolNode
 
 
-async def upsert_file_and_symbols(client: Neo4jClient, repo_id: str, branch: str, file_path: str, language: str, symbols: List[SymbolNode]) -> int:
+async def upsert_file_and_symbols(
+    client: Neo4jClient, repo_id: str, branch: str, file_path: str, language: str, symbols: List[SymbolNode]
+) -> int:
     """Create a File node and its Symbol nodes with DEFINES relationships."""
     # 1. Create or merge the File node
     file_query = """
     MERGE (f:File {repo_id: $repo_id, branch: $branch, file_path: $file_path})
     SET f.language = $language
     """
-    await client.execute_query(file_query, {"repo_id": repo_id, "branch": branch, "file_path": file_path, "language": language})
+    await client.execute_query(
+        file_query, {"repo_id": repo_id, "branch": branch, "file_path": file_path, "language": language}
+    )
 
     if not symbols:
         return 1
@@ -120,14 +124,17 @@ async def upsert_import_edges(client: Neo4jClient, repo_id: str, branch: str, im
         MERGE (f)-[r:IMPORTS]->(s)
         SET r.module_path = $module_path, r.line = $line
         """
-        await client.execute_query(internal_query, {
-            "repo_id": repo_id,
-            "branch": branch,
-            "importer_file": imp.importer_file,
-            "imported_symbol": imp.imported_symbol,
-            "module_path": imp.module_path,
-            "line": imp.line,
-        })
+        await client.execute_query(
+            internal_query,
+            {
+                "repo_id": repo_id,
+                "branch": branch,
+                "importer_file": imp.importer_file,
+                "imported_symbol": imp.imported_symbol,
+                "module_path": imp.module_path,
+                "line": imp.line,
+            },
+        )
 
         # If no internal match found, create a Package dependency node
         ext_query = """
@@ -136,14 +143,17 @@ async def upsert_import_edges(client: Neo4jClient, repo_id: str, branch: str, im
         MERGE (f)-[r:DEPENDS_ON]->(pkg)
         SET r.imported_symbol = $imported_symbol, r.line = $line
         """
-        await client.execute_query(ext_query, {
-            "repo_id": repo_id,
-            "branch": branch,
-            "importer_file": imp.importer_file,
-            "module_path": imp.module_path,
-            "imported_symbol": imp.imported_symbol,
-            "line": imp.line,
-        })
+        await client.execute_query(
+            ext_query,
+            {
+                "repo_id": repo_id,
+                "branch": branch,
+                "importer_file": imp.importer_file,
+                "module_path": imp.module_path,
+                "imported_symbol": imp.imported_symbol,
+                "line": imp.line,
+            },
+        )
 
     return len(imports)
 
@@ -177,7 +187,7 @@ async def repair_graph_hierarchy(client: Neo4jClient, repo_id: Optional[str] = N
 
     files = await client.execute_query(
         f"MATCH (f:File) {where_clause} RETURN f.repo_id as repo_id, f.file_path as path, f.commit_sha as commit_sha, f.branch as branch",
-        params
+        params,
     )
     all_dirs = set()
     for f in files:
@@ -221,8 +231,7 @@ async def repair_graph_hierarchy(client: Neo4jClient, repo_id: Optional[str] = N
     # Delete existing CONTAINS edges for the target scope
     if repo_id:
         del_res = await client.execute_query(
-            "MATCH (a)-[r:CONTAINS]->(b) WHERE a.repo_id = $repo_id DELETE r RETURN count(r) as c",
-            {"repo_id": repo_id}
+            "MATCH (a)-[r:CONTAINS]->(b) WHERE a.repo_id = $repo_id DELETE r RETURN count(r) as c", {"repo_id": repo_id}
         )
     else:
         del_res = await client.execute_query("MATCH ()-[r:CONTAINS]->() DELETE r RETURN count(r) as c")
@@ -232,11 +241,13 @@ async def repair_graph_hierarchy(client: Neo4jClient, repo_id: Optional[str] = N
         """
         MATCH (d:Directory)
         WHERE NOT d.path CONTAINS '/'
-        """ + (" AND d.repo_id = $repo_id" if repo_id else "") + """
+        """
+        + (" AND d.repo_id = $repo_id" if repo_id else "")
+        + """
         MATCH (r:Repository {repo_id: d.repo_id})
         MERGE (r)-[:CONTAINS]->(d)
         """,
-        params
+        params,
     )
 
     # Wire Directory -> Subdirectory
@@ -244,12 +255,14 @@ async def repair_graph_hierarchy(client: Neo4jClient, repo_id: Optional[str] = N
         """
         MATCH (sub:Directory)
         WHERE sub.path CONTAINS '/'
-        """ + (" AND sub.repo_id = $repo_id" if repo_id else "") + """
+        """
+        + (" AND sub.repo_id = $repo_id" if repo_id else "")
+        + """
         WITH sub, substring(sub.path, 0, size(sub.path) - size(split(sub.path, '/')[-1]) - 1) as parent_path
         MATCH (parent:Directory {path: parent_path, repo_id: sub.repo_id})
         MERGE (parent)-[:CONTAINS]->(sub)
         """,
-        params
+        params,
     )
 
     # Wire Directory -> File
@@ -257,12 +270,14 @@ async def repair_graph_hierarchy(client: Neo4jClient, repo_id: Optional[str] = N
         """
         MATCH (f:File)
         WHERE f.file_path CONTAINS '/'
-        """ + (" AND f.repo_id = $repo_id" if repo_id else "") + """
+        """
+        + (" AND f.repo_id = $repo_id" if repo_id else "")
+        + """
         WITH f, substring(f.file_path, 0, size(f.file_path) - size(split(f.file_path, '/')[-1]) - 1) as parent_path
         MATCH (parent:Directory {path: parent_path, repo_id: f.repo_id})
         MERGE (parent)-[:CONTAINS]->(f)
         """,
-        params
+        params,
     )
 
     # Wire Repository -> Root File
@@ -270,11 +285,13 @@ async def repair_graph_hierarchy(client: Neo4jClient, repo_id: Optional[str] = N
         """
         MATCH (f:File)
         WHERE NOT f.file_path CONTAINS '/'
-        """ + (" AND f.repo_id = $repo_id" if repo_id else "") + """
+        """
+        + (" AND f.repo_id = $repo_id" if repo_id else "")
+        + """
         MATCH (r:Repository {repo_id: f.repo_id})
         MERGE (r)-[:CONTAINS]->(f)
         """,
-        params
+        params,
     )
 
     return {
@@ -294,8 +311,7 @@ async def repair_import_edges(client: Neo4jClient, repo_id: Optional[str] = None
 
     # 1. Delete any legacy File -> Symbol IMPORTS relationships (e.g. pointing to variables or functions)
     del_sym_imports = await client.execute_query(
-        f"MATCH (f:File)-[r:IMPORTS]->(s:Symbol) {where_repo} DELETE r RETURN count(r) as c",
-        params
+        f"MATCH (f:File)-[r:IMPORTS]->(s:Symbol) {where_repo} DELETE r RETURN count(r) as c", params
     )
 
     # 2. Re-wire all file dependencies as direct File -> File IMPORTS relationships
@@ -310,11 +326,10 @@ async def repair_import_edges(client: Neo4jClient, repo_id: Optional[str] = None
             r2.commit_sha = r.commit_sha
         RETURN count(r2) as c
         """,
-        params
+        params,
     )
 
     return {
         "deleted_symbol_imports": del_sym_imports[0]["c"] if del_sym_imports else 0,
         "ensured_file_imports": add_file_imports[0]["c"] if add_file_imports else 0,
     }
-

@@ -12,14 +12,14 @@ logger = logging.getLogger(__name__)
 
 class AuthorizationError(Exception):
     """Raised when access to an unauthorized project or repository is attempted."""
+
     pass
 
 
 class ProjectAuthResolver(Protocol):
     """Protocol for resolving authorized repositories and root paths for a project."""
-    async def resolve_project_repositories(
-        self, project_id: str
-    ) -> Dict[str, Optional[Path]]:
+
+    async def resolve_project_repositories(self, project_id: str) -> Dict[str, Optional[Path]]:
         """Return mapping of repo_id -> optional filesystem Path."""
         ...
 
@@ -31,16 +31,12 @@ class StaticAuthResolver:
         # project_id -> {repo_id: Path or None}
         self._project_repos: Dict[str, Dict[str, Optional[Path]]] = project_repos or {}
 
-    def register_project_repo(
-        self, project_id: str, repo_id: str, repo_path: Optional[str | Path] = None
-    ) -> None:
+    def register_project_repo(self, project_id: str, repo_id: str, repo_path: Optional[str | Path] = None) -> None:
         if project_id not in self._project_repos:
             self._project_repos[project_id] = {}
         self._project_repos[project_id][repo_id] = Path(repo_path).resolve() if repo_path else None
 
-    async def resolve_project_repositories(
-        self, project_id: str
-    ) -> Dict[str, Optional[Path]]:
+    async def resolve_project_repositories(self, project_id: str) -> Dict[str, Optional[Path]]:
         return dict(self._project_repos.get(project_id, {}))
 
 
@@ -50,9 +46,7 @@ class Neo4jAuthResolver:
     def __init__(self, client: Neo4jClient):
         self.client = client
 
-    async def resolve_project_repositories(
-        self, project_id: str
-    ) -> Dict[str, Optional[Path]]:
+    async def resolve_project_repositories(self, project_id: str) -> Dict[str, Optional[Path]]:
         query = """
         MATCH (r:Repository)
         WHERE r.project_id = $project_id OR r.repo_id = $project_id
@@ -92,7 +86,7 @@ class ContextAuthorizer:
         """
         Validates that request.project_id is valid and all requested repositories
         are authorized for this project.
-        
+
         Raises:
             AuthorizationError: If project has no access, or if any requested
                                 repository is outside the authorized project scope.

@@ -132,10 +132,12 @@ async def test_context_engine_end_to_end_integration():
 
         try:
             # 4. Instantiate Context Engine with explicit static authorization resolver
-            auth_resolver = StaticAuthResolver({
-                test_project: {test_repo_id: repo_dir},
-                "other_project": {"foreign_repo": None},
-            })
+            auth_resolver = StaticAuthResolver(
+                {
+                    test_project: {test_repo_id: repo_dir},
+                    "other_project": {"foreign_repo": None},
+                }
+            )
             authorizer = ContextAuthorizer(resolver=auth_resolver, graph_client=client)
             engine = ContextEngine(
                 graph_client=client,

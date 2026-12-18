@@ -255,11 +255,12 @@ async def test_runner_orchestration(tmp_path: Path, monkeypatch):
     )
 
     # Mock Neo4jClient and VectorKBClient so test doesn't require live databases running
-    with patch("src.benchmark.runner.Neo4jClient") as mock_neo_cls, \
-         patch("src.benchmark.runner.VectorKBClient") as mock_vec_cls, \
-         patch("src.benchmark.runner.ReviewAgent") as mock_agent_cls, \
-         patch("src.benchmark.runner.get_dataset") as mock_get_ds:
-
+    with (
+        patch("src.benchmark.runner.Neo4jClient") as mock_neo_cls,
+        patch("src.benchmark.runner.VectorKBClient") as mock_vec_cls,
+        patch("src.benchmark.runner.ReviewAgent") as mock_agent_cls,
+        patch("src.benchmark.runner.get_dataset") as mock_get_ds,
+    ):
         mock_neo = MagicMock()
         mock_neo.connect = AsyncMock()
         mock_neo.close = AsyncMock()
@@ -269,30 +270,32 @@ async def test_runner_orchestration(tmp_path: Path, monkeypatch):
         mock_vec_cls.return_value = mock_vec
 
         mock_agent = MagicMock()
-        mock_agent.run = AsyncMock(return_value=ReviewResult(
-            repo_id="test_repo",
-            pr_number=1,
-            risk_score=70,
-            verdict="SUGGEST",
-            summary="High risk",
-            checklist=[
-                ChecklistItem(
-                    id="chk-1",
-                    title="SQL Injection vulnerability",
-                    description="Unsanitized user input in query",
-                    category="security",
-                    severity="error",
-                    file_path="server/api.py",
-                    line=42,
-                    suggested_fix="Use parameterized query",
-                )
-            ],
-            blast_radius={"risk_level": "HIGH"},
-            changed_files=["server/api.py"],
-            changed_symbols=[],
-            claude_code_export="",
-            latency_ms=100,
-        ))
+        mock_agent.run = AsyncMock(
+            return_value=ReviewResult(
+                repo_id="test_repo",
+                pr_number=1,
+                risk_score=70,
+                verdict="SUGGEST",
+                summary="High risk",
+                checklist=[
+                    ChecklistItem(
+                        id="chk-1",
+                        title="SQL Injection vulnerability",
+                        description="Unsanitized user input in query",
+                        category="security",
+                        severity="error",
+                        file_path="server/api.py",
+                        line=42,
+                        suggested_fix="Use parameterized query",
+                    )
+                ],
+                blast_radius={"risk_level": "HIGH"},
+                changed_files=["server/api.py"],
+                changed_symbols=[],
+                claude_code_export="",
+                latency_ms=100,
+            )
+        )
         mock_agent_cls.return_value = mock_agent
 
         # Mock dataset adapter

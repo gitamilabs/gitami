@@ -184,12 +184,8 @@ class BenchmarkScorer:
         recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
         f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) > 0 else 0.0
 
-        unmatched_preds = [
-            p for i, p in enumerate(predicted_issues) if i not in matched_pred_indices
-        ]
-        unmatched_gts = [
-            gt for i, gt in enumerate(ground_truth) if i not in matched_gt_indices
-        ]
+        unmatched_preds = [p for i, p in enumerate(predicted_issues) if i not in matched_pred_indices]
+        unmatched_gts = [gt for i, gt in enumerate(ground_truth) if i not in matched_gt_indices]
 
         return TestCaseScore(
             case_id=case_id,

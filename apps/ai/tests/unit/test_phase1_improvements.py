@@ -181,6 +181,6 @@ async def test_mcp_tool_retrieve_context():
     )
 
     import json
+
     parsed = json.loads(res_json_str)
     assert "items" in parsed or "query" in parsed or "total_items" in parsed
-

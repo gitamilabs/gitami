@@ -23,10 +23,23 @@ def main():
 @click.option("--repo-dir", required=True, type=click.Path(exists=True), help="Path to cloned repository.")
 @click.option("--branch", default="main", help="Target branch name.")
 @click.option("--project-id", default="default", help="Parent Project identifier.")
-@click.option("--validate-only", is_flag=True, default=False, help="Run discovery, AST parsing, and validation without writing to Neo4j.")
-@click.option("--enable-semantic", is_flag=True, default=False, help="Enable semantic vector indexing in addition to structural graph indexing.")
-def index(repo_id: str, commit: str, repo_dir: str, branch: str, project_id: str, validate_only: bool, enable_semantic: bool):
+@click.option(
+    "--validate-only",
+    is_flag=True,
+    default=False,
+    help="Run discovery, AST parsing, and validation without writing to Neo4j.",
+)
+@click.option(
+    "--enable-semantic",
+    is_flag=True,
+    default=False,
+    help="Enable semantic vector indexing in addition to structural graph indexing.",
+)
+def index(
+    repo_id: str, commit: str, repo_dir: str, branch: str, project_id: str, validate_only: bool, enable_semantic: bool
+):
     """Run canonical V1 repository indexing against an explicit commit SHA."""
+
     async def _run():
         graph_client = None
         if not validate_only:
@@ -73,6 +86,7 @@ def index(repo_id: str, commit: str, repo_dir: str, branch: str, project_id: str
 @click.option("--enable-semantic", is_flag=True, default=False, help="Enable semantic vector indexing.")
 def init(repo_id: str, branch: str, repo_dir: str, commit: str, enable_semantic: bool):
     """Run repository initialization indexing job (compatibility wrapper over V1 Indexer)."""
+
     async def _run():
         graph_client = Neo4jClient()
         try:
@@ -115,6 +129,7 @@ def init(repo_id: str, branch: str, repo_dir: str, commit: str, enable_semantic:
 @click.option("--agent/--no-agent", default=True, help="Enable Agentic LLM PR reviewer mode.")
 def eval_pr(repo_id: str, branch: str, repo_dir: str, base_ref: str, head_ref: str, agent: bool):
     """Run PR evaluation job using graph structural and vector semantic context."""
+
     async def _run():
         graph_client = Neo4jClient()
         await graph_client.connect()
@@ -155,8 +170,10 @@ def eval_pr(repo_id: str, branch: str, repo_dir: str, base_ref: str, head_ref: s
 @click.option("--n-results", default=5, help="Number of results to return.")
 def vector_search(query: str, repo_id: Optional[str], n_results: int):
     """Run semantic similarity search on vector knowledge base."""
+
     async def _run():
         from src.mcp.tools import tool_vector_search
+
         vector_client = VectorKBClient()
         res = await tool_vector_search(vector_client, query_text=query, repo_id=repo_id, n_results=n_results)
         click.echo(res)
@@ -283,13 +300,17 @@ def graph_repair(repo_id: Optional[str]):
 @click.option("--n-results", default=5, help="Number of results to return.")
 def hybrid_search(repo_id: str, query: str, branch: str, n_results: int):
     """Run hybrid search combining semantic vector search and structural graph lookup."""
+
     async def _run():
         graph_client = Neo4jClient()
         await graph_client.connect()
         vector_client = VectorKBClient()
         try:
             from src.mcp.tools import tool_hybrid_search
-            res = await tool_hybrid_search(graph_client, vector_client, repo_id=repo_id, query_text=query, branch=branch, n_results=n_results)
+
+            res = await tool_hybrid_search(
+                graph_client, vector_client, repo_id=repo_id, query_text=query, branch=branch, n_results=n_results
+            )
             click.echo(res)
         finally:
             await graph_client.close()
@@ -301,6 +322,7 @@ def hybrid_search(repo_id: str, query: str, branch: str, n_results: int):
 def mcp():
     """Start FastMCP server for Knowledge Base tool integration."""
     from src.mcp.server import run_mcp_server
+
     run_mcp_server()
 
 
@@ -313,11 +335,10 @@ def serve(host: str, port: Optional[int], reload: bool):
     import os
 
     import uvicorn
+
     if port is None:
         port = int(os.environ.get("PORT", 8000))
     uvicorn.run("src.web.app:app", host=host, port=port, reload=reload)
-
-
 
 
 @main.command()
@@ -325,12 +346,14 @@ def serve(host: str, port: Optional[int], reload: bool):
 @click.option("--branch", help="Optional target branch to clean.")
 def reset(repo_id: str, branch: Optional[str]):
     """Reset and purge Knowledge Base data (Vector DB & Graph DB) for a repository."""
+
     async def _run():
         graph_client = Neo4jClient()
         await graph_client.connect()
         vector_client = VectorKBClient()
         try:
             from src.graph.writer import delete_repo_data
+
             await delete_repo_data(graph_client, repo_id=repo_id, branch=branch)
             try:
                 where_clause = {"repo": repo_id}
@@ -339,7 +362,10 @@ def reset(repo_id: str, branch: Optional[str]):
                 vector_client.delete(where=where_clause)
             except Exception:
                 pass
-            click.echo(f"Successfully purged Knowledge Base data for repo '{repo_id}'" + (f" (branch: {branch})" if branch else ""))
+            click.echo(
+                f"Successfully purged Knowledge Base data for repo '{repo_id}'"
+                + (f" (branch: {branch})" if branch else "")
+            )
         finally:
             await graph_client.close()
 
@@ -352,6 +378,7 @@ def reset(repo_id: str, branch: Optional[str]):
 @click.option("--out-dir", default="graphify-out", help="Output directory for the reports.")
 def analyze(repo_id: str, branch: str, out_dir: str):
     """Run Graphify architectural analysis (God nodes, communities, cycles) and generate report."""
+
     async def _run():
         graph_client = Neo4jClient()
         await graph_client.connect()
@@ -365,12 +392,14 @@ def analyze(repo_id: str, branch: str, out_dir: str):
             )
             from src.analysis.report import generate_graph_report
             from src.graph.reader import get_entire_graph
-            
+
             click.echo(f"Fetching graph from Neo4j for {repo_id}...")
             graph_data = await get_entire_graph(graph_client, repo_id=repo_id, branch=branch)
-            click.echo(f"Building NetworkX graph with {len(graph_data['nodes'])} nodes and {len(graph_data['edges'])} edges...")
+            click.echo(
+                f"Building NetworkX graph with {len(graph_data['nodes'])} nodes and {len(graph_data['edges'])} edges..."
+            )
             G = build_networkx_graph(graph_data)
-            
+
             click.echo("Running Louvain community detection...")
             communities = cluster_graph(G)
             click.echo("Detecting God Nodes...")
@@ -379,7 +408,7 @@ def analyze(repo_id: str, branch: str, out_dir: str):
             surprising = find_surprising_connections(G, communities)
             click.echo("Finding import cycles...")
             cycles = find_import_cycles(G)
-            
+
             click.echo(f"Generating report in {out_dir}...")
             generate_graph_report(
                 repo_id=repo_id,
@@ -391,8 +420,10 @@ def analyze(repo_id: str, branch: str, out_dir: str):
                 cycles=cycles,
                 out_dir=out_dir,
             )
-            click.echo(f"Successfully generated architectural report at: {(Path(out_dir) / 'GRAPH_REPORT.md').resolve()}")
-            
+            click.echo(
+                f"Successfully generated architectural report at: {(Path(out_dir) / 'GRAPH_REPORT.md').resolve()}"
+            )
+
         finally:
             await graph_client.close()
 

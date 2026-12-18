@@ -7,7 +7,7 @@ from git import Blob, Commit, Repo, Tree
 class RepositorySnapshot:
     """
     Isolated snapshot of a repository at an explicit commit SHA.
-    
+
     Extracts files directly from the Git object database at the target commit,
     ensuring immunity to local working-tree dirty edits or branch switches.
     """
@@ -56,7 +56,8 @@ class RepositorySnapshot:
             # Fallback for non-git directories
             self.resolved_commit_sha = (
                 self.requested_commit_sha
-                if self.requested_commit_sha not in ("HEAD", "main", "master", "trunk", "dev") and self.requested_commit_sha
+                if self.requested_commit_sha not in ("HEAD", "main", "master", "trunk", "dev")
+                and self.requested_commit_sha
                 else "synthetic-commit-0000000000000000000000000000000000000000"
             )
 

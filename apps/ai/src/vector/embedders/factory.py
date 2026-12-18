@@ -1,4 +1,5 @@
 """Factory: resolve EMBEDDER env key -> concrete BaseEmbedder instance."""
+
 import logging
 
 from src.vector.embedders.fastembed_embedder import FastEmbedEmbedder
@@ -43,7 +44,4 @@ def get_embedding_function(settings) -> GeminiEmbedder | OpenAIEmbedder | FastEm
         case "fastembed":
             return FastEmbedEmbedder(model_name=settings.fastembed_model)
         case _:
-            raise ValueError(
-                f"Unknown EMBEDDER='{settings.embedder}'. "
-                f"Valid options: {', '.join(_VALID_EMBEDDERS)}"
-            )
+            raise ValueError(f"Unknown EMBEDDER='{settings.embedder}'. Valid options: {', '.join(_VALID_EMBEDDERS)}")

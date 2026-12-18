@@ -16,8 +16,10 @@ def test_cli_index_validate_only():
         main,
         [
             "index",
-            "--repo-id", "test/repo",
-            "--repo-dir", str(FIXTURES_DIR),
+            "--repo-id",
+            "test/repo",
+            "--repo-dir",
+            str(FIXTURES_DIR),
             "--validate-only",
         ],
     )
@@ -39,8 +41,10 @@ def test_cli_init_compatibility_command():
             main,
             [
                 "init",
-                "--repo-id", "test/repo",
-                "--repo-dir", str(FIXTURES_DIR),
+                "--repo-id",
+                "test/repo",
+                "--repo-dir",
+                str(FIXTURES_DIR),
             ],
         )
 
@@ -65,6 +69,7 @@ def test_cli_eval_pr_with_mock_agent(tmp_path: Path):
     # Create git directory stub
     (tmp_path / "main.py").write_text("print('hello')\n")
     import git
+
     repo = git.Repo.init(tmp_path)
     repo.index.add(["main.py"])
     c1 = repo.index.commit("Initial")
@@ -81,19 +86,25 @@ def test_cli_eval_pr_with_mock_agent(tmp_path: Path):
         "summary": "Clean patch",
     }
 
-    with patch("src.graph.client.Neo4jClient.connect", AsyncMock()), \
-         patch("src.graph.client.Neo4jClient.close", AsyncMock()), \
-         patch("src.cli.VectorKBClient", MagicMock()), \
-         patch("src.agents.review_agent.ReviewAgent.run", AsyncMock(return_value=mock_review_result)):
+    with (
+        patch("src.graph.client.Neo4jClient.connect", AsyncMock()),
+        patch("src.graph.client.Neo4jClient.close", AsyncMock()),
+        patch("src.cli.VectorKBClient", MagicMock()),
+        patch("src.agents.review_agent.ReviewAgent.run", AsyncMock(return_value=mock_review_result)),
+    ):
         runner = CliRunner()
         result = runner.invoke(
             main,
             [
                 "eval-pr",
-                "--repo-id", "test/repo",
-                "--repo-dir", str(tmp_path),
-                "--base-ref", c1.hexsha,
-                "--head-ref", c2.hexsha,
+                "--repo-id",
+                "test/repo",
+                "--repo-dir",
+                str(tmp_path),
+                "--base-ref",
+                c1.hexsha,
+                "--head-ref",
+                c2.hexsha,
             ],
         )
 

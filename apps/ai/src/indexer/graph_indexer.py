@@ -24,7 +24,7 @@ def make_entity_uid(
 ) -> str:
     """
     Generate a deterministic, branch-independent, commit-independent UID for any code entity.
-    
+
     Format:
         {kind}:{repo_id}:{norm_path}::{scoped_name}[#{occurrence}]
     """
@@ -45,7 +45,7 @@ def compute_symbol_uids(
     """
     Compute deterministic UIDs for all symbols in a file, disambiguating
     duplicate declarations in the same lexical scope with deterministic #0, #1 suffixes.
-    
+
     Returns:
         List of (SymbolNode, label, uid)
     """
@@ -105,7 +105,7 @@ def compute_symbol_uids(
 class GraphIndexer:
     """
     Indexes repository AST structures into Neo4j following the V1 Graph Ontology.
-    
+
     Guarantees:
     1. Deterministic entity identity independent of Git branch.
     2. Full idempotency on repeat runs via Neo4j uniqueness constraints and MERGE.
@@ -214,19 +214,21 @@ class GraphIndexer:
 
             if len(parts) == 1:
                 # File is at repository root
-                all_files.append({
-                    "uid": file_uid,
-                    "file_path": norm_path,
-                    "name": norm_path,
-                    "language": pr.language,
-                    "parent_dir": "",
-                    "repo_id": repo_id,
-                    "project_id": project_id,
-                    "team_id": team_id or "",
-                    "commit_sha": commit_sha,
-                    "branch": branch,
-                    "indexed_at": now_str,
-                })
+                all_files.append(
+                    {
+                        "uid": file_uid,
+                        "file_path": norm_path,
+                        "name": norm_path,
+                        "language": pr.language,
+                        "parent_dir": "",
+                        "repo_id": repo_id,
+                        "project_id": project_id,
+                        "team_id": team_id or "",
+                        "commit_sha": commit_sha,
+                        "branch": branch,
+                        "indexed_at": now_str,
+                    }
+                )
             else:
                 # File is within directories, e.g. src/controllers/admin.controller.ts
                 dir_parts = parts[:-1]
@@ -250,20 +252,22 @@ class GraphIndexer:
                         }
 
                 parent_dir = current_dir
-                all_files.append({
-                    "uid": file_uid,
-                    "file_path": norm_path,
-                    "name": parts[-1],
-                    "language": pr.language,
-                    "parent_dir": parent_dir,
-                    "parent_dir_uid": f"dir:{repo_id}:{parent_dir}",
-                    "repo_id": repo_id,
-                    "project_id": project_id,
-                    "team_id": team_id or "",
-                    "commit_sha": commit_sha,
-                    "branch": branch,
-                    "indexed_at": now_str,
-                })
+                all_files.append(
+                    {
+                        "uid": file_uid,
+                        "file_path": norm_path,
+                        "name": parts[-1],
+                        "language": pr.language,
+                        "parent_dir": parent_dir,
+                        "parent_dir_uid": f"dir:{repo_id}:{parent_dir}",
+                        "repo_id": repo_id,
+                        "project_id": project_id,
+                        "team_id": team_id or "",
+                        "commit_sha": commit_sha,
+                        "branch": branch,
+                        "indexed_at": now_str,
+                    }
+                )
 
         # 1. Upsert all Directory nodes
         if all_dirs:
@@ -402,25 +406,27 @@ class GraphIndexer:
             computed = compute_symbol_uids(repo_id, norm_path, pr.symbols)
 
             for sym, label, uid in computed:
-                by_label[label].append({
-                    "uid": uid,
-                    "file_uid": file_uid,
-                    "name": sym.name,
-                    "file_path": norm_path,
-                    "language": sym.language,
-                    "start_line": sym.start_line,
-                    "end_line": sym.end_line,
-                    "signature": sym.signature,
-                    "docstring": sym.docstring,
-                    "qualified_name": sym.qualified_name,
-                    "class_name": sym.class_name,
-                    "repo_id": repo_id,
-                    "project_id": project_id,
-                    "team_id": team_id or "",
-                    "commit_sha": commit_sha,
-                    "branch": branch,
-                    "indexed_at": now_str,
-                })
+                by_label[label].append(
+                    {
+                        "uid": uid,
+                        "file_uid": file_uid,
+                        "name": sym.name,
+                        "file_path": norm_path,
+                        "language": sym.language,
+                        "start_line": sym.start_line,
+                        "end_line": sym.end_line,
+                        "signature": sym.signature,
+                        "docstring": sym.docstring,
+                        "qualified_name": sym.qualified_name,
+                        "class_name": sym.class_name,
+                        "repo_id": repo_id,
+                        "project_id": project_id,
+                        "team_id": team_id or "",
+                        "commit_sha": commit_sha,
+                        "branch": branch,
+                        "indexed_at": now_str,
+                    }
+                )
                 total_symbols += 1
 
         # Execute batched upserts for each label
@@ -482,25 +488,25 @@ class GraphIndexer:
 
         return total_symbols
 
-    async def index_heritage(
-        self, repo_id: str, commit_sha: str, parse_results: List[ParseResult]
-    ) -> int:
+    async def index_heritage(self, repo_id: str, commit_sha: str, parse_results: List[ParseResult]) -> int:
         """Upsert EXTENDS and IMPLEMENTS relationships from AST heritage."""
         heritage_edges = []
         for pr in parse_results:
             norm_path = pr.file_path.replace("\\", "/").lstrip("/")
             for h in pr.heritage:
                 subclass_uid = make_entity_uid(repo_id, "class", norm_path, h.subclass_name)
-                heritage_edges.append({
-                    "subclass_uid": subclass_uid,
-                    "subclass_name": h.subclass_name,
-                    "target_name": h.target_name,
-                    "kind": h.kind,
-                    "file_path": norm_path,
-                    "line": h.line,
-                    "repo_id": repo_id,
-                    "commit_sha": commit_sha,
-                })
+                heritage_edges.append(
+                    {
+                        "subclass_uid": subclass_uid,
+                        "subclass_name": h.subclass_name,
+                        "target_name": h.target_name,
+                        "kind": h.kind,
+                        "file_path": norm_path,
+                        "line": h.line,
+                        "repo_id": repo_id,
+                        "commit_sha": commit_sha,
+                    }
+                )
 
         if not heritage_edges:
             return 0
@@ -580,7 +586,9 @@ class GraphIndexer:
         )
         db_inferred = (
             set(repo_inferred_records[0]["names"])
-            if repo_inferred_records and isinstance(repo_inferred_records, list) and repo_inferred_records[0].get("names")
+            if repo_inferred_records
+            and isinstance(repo_inferred_records, list)
+            and repo_inferred_records[0].get("names")
             else set()
         )
 
@@ -603,31 +611,31 @@ class GraphIndexer:
                     target_file = resolve_python_path(norm_path, mod, known_files)
 
                 if target_file:
-                    file_dep_batch.append({
-                        "importer_uid": file_uid,
-                        "target_uid": f"file:{repo_id}:{target_file}",
-                        "module_path": mod,
-                        "line": imp.line,
-                        "commit_sha": commit_sha,
-                    })
-                else:
-                    if mod and not mod.startswith("."):
-                        clean_pkg = (
-                            mod.split("/")[0]
-                            if not mod.startswith("@")
-                            else "/".join(mod.split("/")[:2])
-                        )
-                        package_batch.append({
-                            "pkg_uid": f"pkg:{repo_id}:{clean_pkg}",
-                            "name": clean_pkg,
-                            "file_uid": file_uid,
-                            "imported_symbol": imp.imported_symbol,
+                    file_dep_batch.append(
+                        {
+                            "importer_uid": file_uid,
+                            "target_uid": f"file:{repo_id}:{target_file}",
                             "module_path": mod,
                             "line": imp.line,
-                            "repo_id": repo_id,
-                            "branch": branch,
                             "commit_sha": commit_sha,
-                        })
+                        }
+                    )
+                else:
+                    if mod and not mod.startswith("."):
+                        clean_pkg = mod.split("/")[0] if not mod.startswith("@") else "/".join(mod.split("/")[:2])
+                        package_batch.append(
+                            {
+                                "pkg_uid": f"pkg:{repo_id}:{clean_pkg}",
+                                "name": clean_pkg,
+                                "file_uid": file_uid,
+                                "imported_symbol": imp.imported_symbol,
+                                "module_path": mod,
+                                "line": imp.line,
+                                "repo_id": repo_id,
+                                "branch": branch,
+                                "commit_sha": commit_sha,
+                            }
+                        )
 
         # 2. Inferred hubs and calls processing
         callee_counts = Counter()
@@ -668,23 +676,27 @@ class GraphIndexer:
                     continue
 
                 if c.caller_symbol.endswith("::<module>"):
-                    file_call_batch.append({
-                        "file_uid": file_uid,
-                        "callee_name": callee,
-                        "file_path": norm_path,
-                        "line": c.line,
-                        "repo_id": repo_id,
-                        "commit_sha": commit_sha,
-                    })
+                    file_call_batch.append(
+                        {
+                            "file_uid": file_uid,
+                            "callee_name": callee,
+                            "file_path": norm_path,
+                            "line": c.line,
+                            "repo_id": repo_id,
+                            "commit_sha": commit_sha,
+                        }
+                    )
                 else:
-                    call_batch.append({
-                        "caller_symbol": c.caller_symbol,
-                        "callee_name": callee,
-                        "file_path": norm_path,
-                        "line": c.line,
-                        "repo_id": repo_id,
-                        "commit_sha": commit_sha,
-                    })
+                    call_batch.append(
+                        {
+                            "caller_symbol": c.caller_symbol,
+                            "callee_name": callee,
+                            "file_path": norm_path,
+                            "line": c.line,
+                            "repo_id": repo_id,
+                            "commit_sha": commit_sha,
+                        }
+                    )
 
         # Upsert Inferred nodes
         if inferred_batch:
@@ -789,9 +801,7 @@ class GraphIndexer:
         total_relationships = len(file_dep_batch) + len(package_batch)
         return calls_count, total_relationships
 
-    async def index_tests(
-        self, repo_id: str, commit_sha: str, parse_results: List[ParseResult]
-    ) -> int:
+    async def index_tests(self, repo_id: str, commit_sha: str, parse_results: List[ParseResult]) -> int:
         """Upsert deterministic TESTS relationships connecting Test nodes to targets."""
         test_edges = []
         for pr in parse_results:
@@ -802,12 +812,14 @@ class GraphIndexer:
                     # Test calls target
                     for call in pr.calls:
                         if call.caller_symbol == sym.qualified_name:
-                            test_edges.append({
-                                "repo_id": repo_id,
-                                "test_uid": test_uid,
-                                "target_name": call.callee_name,
-                                "commit_sha": commit_sha,
-                            })
+                            test_edges.append(
+                                {
+                                    "repo_id": repo_id,
+                                    "test_uid": test_uid,
+                                    "target_name": call.callee_name,
+                                    "commit_sha": commit_sha,
+                                }
+                            )
                     # Test name convention test_<func> or <func>Test
                     clean_target = sym.name
                     if clean_target.startswith("test_"):
@@ -815,12 +827,14 @@ class GraphIndexer:
                     elif clean_target.endswith("Test"):
                         clean_target = clean_target[:-4]
                     if clean_target and clean_target != sym.name:
-                        test_edges.append({
-                            "repo_id": repo_id,
-                            "test_uid": test_uid,
-                            "target_name": clean_target,
-                            "commit_sha": commit_sha,
-                        })
+                        test_edges.append(
+                            {
+                                "repo_id": repo_id,
+                                "test_uid": test_uid,
+                                "target_name": clean_target,
+                                "commit_sha": commit_sha,
+                            }
+                        )
 
         if not test_edges:
             return 0
@@ -887,11 +901,11 @@ class GraphIndexer:
         Reconcile symbols for a modified file:
         S_old = symbols currently owned by file in graph
         S_new = symbols extracted from new AST
-        
+
         Deletes S_old - S_new (stale symbols)
         Updates S_old ∩ S_new (retained symbols)
         Creates S_new - S_old (added symbols)
-        
+
         Returns:
             (created_count, updated_count, deleted_count)
         """
@@ -933,7 +947,7 @@ class GraphIndexer:
                 "project_id": project_id,
                 "team_id": team_id or "",
                 "indexed_at": now_str,
-            }
+            },
         )
 
         # 4. Delete stale symbols canonically owned by this file
@@ -947,29 +961,40 @@ class GraphIndexer:
 
         # 5. Group new & updated symbols by label
         by_label: Dict[str, List[Dict[str, Any]]] = {
-            "Class": [], "Function": [], "Method": [], "Interface": [], "Type": [], "Test": [],
-            "Schema": [], "Enum": [], "Router": [], "Relation": [], "Variable": []
+            "Class": [],
+            "Function": [],
+            "Method": [],
+            "Interface": [],
+            "Type": [],
+            "Test": [],
+            "Schema": [],
+            "Enum": [],
+            "Router": [],
+            "Relation": [],
+            "Variable": [],
         }
         for sym, label, uid in computed:
-            by_label[label].append({
-                "uid": uid,
-                "file_uid": file_uid,
-                "name": sym.name,
-                "file_path": norm_path,
-                "language": sym.language,
-                "start_line": sym.start_line,
-                "end_line": sym.end_line,
-                "signature": sym.signature,
-                "docstring": sym.docstring,
-                "qualified_name": sym.qualified_name,
-                "class_name": sym.class_name,
-                "repo_id": repo_id,
-                "project_id": project_id,
-                "team_id": team_id or "",
-                "commit_sha": commit_sha,
-                "branch": branch,
-                "indexed_at": now_str,
-            })
+            by_label[label].append(
+                {
+                    "uid": uid,
+                    "file_uid": file_uid,
+                    "name": sym.name,
+                    "file_path": norm_path,
+                    "language": sym.language,
+                    "start_line": sym.start_line,
+                    "end_line": sym.end_line,
+                    "signature": sym.signature,
+                    "docstring": sym.docstring,
+                    "qualified_name": sym.qualified_name,
+                    "class_name": sym.class_name,
+                    "repo_id": repo_id,
+                    "project_id": project_id,
+                    "team_id": team_id or "",
+                    "commit_sha": commit_sha,
+                    "branch": branch,
+                    "indexed_at": now_str,
+                }
+            )
 
         # 6. Upsert active symbols
         for label, batch in by_label.items():
@@ -1003,8 +1028,7 @@ class GraphIndexer:
                 r.commit_sha = item.commit_sha
             """
             await self.client.execute_query(
-                query,
-                {"parser_version": PARSER_VERSION, "schema_version": SCHEMA_VERSION, "batch": batch}
+                query, {"parser_version": PARSER_VERSION, "schema_version": SCHEMA_VERSION, "batch": batch}
             )
 
         # 7. Re-wire HAS_METHOD for methods in this file
@@ -1161,8 +1185,7 @@ class GraphIndexer:
 
         norm_paths = [p.replace("\\", "/").lstrip("/") for p in affected_files]
         affected_parse_results = [
-            pr for pr in parse_results
-            if pr.file_path.replace("\\", "/").lstrip("/") in norm_paths
+            pr for pr in parse_results if pr.file_path.replace("\\", "/").lstrip("/") in norm_paths
         ]
         if not affected_parse_results:
             return 0
@@ -1182,4 +1205,3 @@ class GraphIndexer:
             logger.warning(f"Notice during affected import resolution: {e}")
 
         return heritage_count + calls_count + imports_count + tests_count
-

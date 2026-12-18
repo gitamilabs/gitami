@@ -63,7 +63,15 @@ def test_vector_client_batch_resilience():
     client._store.upsert.side_effect = mock_upsert
 
     entries = [
-        {"repo": "r", "branch": "b", "file_path": f"f_{i}.py", "symbol": f"s_{i}", "signature": "sig", "description": "desc", "commit_hash": "c"}
+        {
+            "repo": "r",
+            "branch": "b",
+            "file_path": f"f_{i}.py",
+            "symbol": f"s_{i}",
+            "signature": "sig",
+            "description": "desc",
+            "commit_hash": "c",
+        }
         for i in range(2)
     ]
     res = client.add_code_entries_batch(entries)

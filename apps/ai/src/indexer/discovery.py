@@ -25,12 +25,34 @@ IGNORED_DIRECTORIES: Set[str] = {
 }
 
 IGNORED_EXTENSIONS: Set[str] = {
-    ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico",
-    ".woff", ".woff2", ".ttf", ".eot",
-    ".mp4", ".mp3", ".zip", ".tar", ".gz", ".tgz", ".7z",
-    ".pdf", ".exe", ".dll", ".so", ".dylib", ".bin",
-    ".pyc", ".pyd", ".pyo",
-    ".lock", ".lockb",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".svg",
+    ".ico",
+    ".woff",
+    ".woff2",
+    ".ttf",
+    ".eot",
+    ".mp4",
+    ".mp3",
+    ".zip",
+    ".tar",
+    ".gz",
+    ".tgz",
+    ".7z",
+    ".pdf",
+    ".exe",
+    ".dll",
+    ".so",
+    ".dylib",
+    ".bin",
+    ".pyc",
+    ".pyd",
+    ".pyo",
+    ".lock",
+    ".lockb",
 }
 
 
@@ -70,7 +92,7 @@ class FileDiscovery:
         """
         Scan snapshot files, filter noise, compute sha256 hashes.
         If root_directory is provided, only files within that subdirectory are discovered.
-        
+
         Returns:
             (discovered_files, skipped_count)
         """

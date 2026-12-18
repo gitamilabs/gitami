@@ -29,8 +29,7 @@ def test_graph_routes_hide_internal_exception_details(endpoint: str, caplog):
 
     _assert_internal_error_hidden(resp, secret)
     assert any(
-        secret in rec.getMessage() or (rec.exc_info and secret in str(rec.exc_info[1]))
-        for rec in caplog.records
+        secret in rec.getMessage() or (rec.exc_info and secret in str(rec.exc_info[1])) for rec in caplog.records
     )
 
 

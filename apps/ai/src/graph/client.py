@@ -30,6 +30,7 @@ class Neo4jClient:
             config_kwargs: Dict[str, Any] = {}
             try:
                 from neo4j import NotificationDisabledClassification
+
                 config_kwargs["notifications_disabled_classifications"] = [
                     NotificationDisabledClassification.UNRECOGNIZED
                 ]
@@ -82,8 +83,10 @@ class Neo4jClient:
                 return [record.data() for record in records]
             except Exception as e:
                 if attempt < retries - 1:
-                    wait_time = 1.0 * (2 ** attempt)
-                    logger.warning(f"Neo4j execute_query attempt {attempt + 1} failed: {e}. Retrying in {wait_time}s...")
+                    wait_time = 1.0 * (2**attempt)
+                    logger.warning(
+                        f"Neo4j execute_query attempt {attempt + 1} failed: {e}. Retrying in {wait_time}s..."
+                    )
                     await asyncio.sleep(wait_time)
                 else:
                     logger.error(f"Neo4j execute_query final attempt failed: {e}")

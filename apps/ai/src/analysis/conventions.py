@@ -112,7 +112,12 @@ def check_diff_conventions(raw_diff_text: str) -> List[ConventionViolation]:
         ("RULE-006", r"console\.(log|debug|warn|error)\(", "warning", "Debug console statement left in code"),
         ("RULE-007", r"print\(.*DEBUG", "info", "Debug print statement detected in diff"),
         ("RULE-008", r"(?:TODO|FIXME|HACK|XXX):", "info", "TODO/FIXME marker introduced in PR diff"),
-        ("RULE-009", r"(?i)(api_key|password|secret|private_key|token)\s*[:=]\s*['\"][A-Za-z0-9_\-\.]{12,}['\"]", "error", "Potential hardcoded credential or secret detected"),
+        (
+            "RULE-009",
+            r"(?i)(api_key|password|secret|private_key|token)\s*[:=]\s*['\"][A-Za-z0-9_\-\.]{12,}['\"]",
+            "error",
+            "Potential hardcoded credential or secret detected",
+        ),
     ]
 
     current_file = "diff"

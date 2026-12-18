@@ -1,7 +1,9 @@
 """PR Deep Code Inspector (Groq) System Prompt."""
 
 TITLE = "PR Deep Code Inspector (Groq)"
-DESCRIPTION = "Senior Security & QA Inspector — analyzes PR diffs for runtime bugs, invalid method calls, and security flaws."
+DESCRIPTION = (
+    "Senior Security & QA Inspector — analyzes PR diffs for runtime bugs, invalid method calls, and security flaws."
+)
 
 DEFAULT_PROMPT = """\
 You are **GitAmi PR Deep Code Inspector** — an elite, ultra-vigilant Senior Security and Quality Assurance Code Inspector powered by high-throughput LLM reasoning.

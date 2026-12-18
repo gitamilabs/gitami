@@ -117,14 +117,13 @@ def test_pr_fix_route_code_agent(client):
                 "suggested_fix": "Add check",
             }
         ],
-        "existing_file_contents": {
-            "src/math.ts": "export function divide(a, b) {\n  return a / b;\n}\n"
-        },
+        "existing_file_contents": {"src/math.ts": "export function divide(a, b) {\n  return a / b;\n}\n"},
     }
 
     with patch("src.web.routes.pr.DualLLMClient") as mock_llm_cls:
         mock_llm = MagicMock()
-        mock_llm.run_orchestrator = AsyncMock(return_value='''{
+        mock_llm.run_orchestrator = AsyncMock(
+            return_value="""{
             "summary": "Fix division by zero",
             "files_to_touch": ["src/math.ts"],
             "approach": "Add b === 0 guard",
@@ -134,15 +133,18 @@ def test_pr_fix_route_code_agent(client):
             "patch_diff": "--- a/src/math.ts\\n+++ b/src/math.ts\\n",
             "pr_title": "fix(math): check zero",
             "pr_description_markdown": "Fixes zero division"
-        }''')
-        mock_llm.run_worker = AsyncMock(return_value='''
+        }"""
+        )
+        mock_llm.run_worker = AsyncMock(
+            return_value="""
 <<<FILE: src/math.ts>>>
 export function divide(a, b) {
   if (b === 0) throw new Error("ZeroDivision");
   return a / b;
 }
 <<<ENDFILE>>>
-''')
+"""
+        )
         mock_llm_cls.return_value = mock_llm
 
         response = client.post("/api/pr/fix", json=payload)

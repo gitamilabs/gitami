@@ -1,4 +1,5 @@
 """Application entry point — ties all modules together."""
+
 from user_model import User, create_user
 from utils import format_response
 

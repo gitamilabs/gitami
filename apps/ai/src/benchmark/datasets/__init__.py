@@ -9,9 +9,11 @@ _DATASET_REGISTRY: Dict[str, Type[BenchmarkDataset]] = {}
 
 def register_dataset(name: str):
     """Decorator to register a benchmark dataset adapter."""
+
     def decorator(cls: Type[BenchmarkDataset]):
         _DATASET_REGISTRY[name.lower()] = cls
         return cls
+
     return decorator
 
 
@@ -22,6 +24,7 @@ def get_dataset(name: str) -> BenchmarkDataset:
     if "martian" not in _DATASET_REGISTRY or "vulngym" not in _DATASET_REGISTRY:
         from src.benchmark.datasets.martian_adapter import MartianAdapter
         from src.benchmark.datasets.vulngym_adapter import VulnGymAdapter
+
         _DATASET_REGISTRY["martian"] = MartianAdapter
         _DATASET_REGISTRY["vulngym"] = VulnGymAdapter
 
@@ -37,6 +40,7 @@ def list_datasets() -> List[str]:
     if "martian" not in _DATASET_REGISTRY or "vulngym" not in _DATASET_REGISTRY:
         from src.benchmark.datasets.martian_adapter import MartianAdapter
         from src.benchmark.datasets.vulngym_adapter import VulnGymAdapter
+
         _DATASET_REGISTRY["martian"] = MartianAdapter
         _DATASET_REGISTRY["vulngym"] = VulnGymAdapter
     return sorted(list(_DATASET_REGISTRY.keys()))

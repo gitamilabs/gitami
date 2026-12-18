@@ -22,16 +22,13 @@ def estimate_item_tokens(item: ContextItem) -> int:
     return max(1, (total_chars + 3) // 4)
 
 
-
 class ContextBudgeter:
     """
     Enforces item-count and token-budget limits on ranked candidate items.
     Drops lower-ranked items first, preserving highest-value context.
     """
 
-    def apply_budget(
-        self, items: List[ContextItem], budget: ContextBudget
-    ) -> Tuple[List[ContextItem], bool]:
+    def apply_budget(self, items: List[ContextItem], budget: ContextBudget) -> Tuple[List[ContextItem], bool]:
         """
         Takes already ranked items and selects top items fitting within budget.
         Returns:

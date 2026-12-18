@@ -9,6 +9,7 @@ from src.vector.client import VectorKBClient
 
 async def test_query():
     import pytest
+
     graph = Neo4jClient()
     try:
         await asyncio.wait_for(graph.verify_connectivity(), timeout=1.5)
@@ -53,7 +54,9 @@ async def test_query():
         elif t == "citations":
             print(f"\n[CITATIONS] ({len(data.get('citations', []))}):")
             for c in data.get("citations", []):
-                print(f"  - [{c.get('id')}] {c.get('file_path')} (lines: {c.get('lines')}): {c.get('snippet')[:100]}...")
+                print(
+                    f"  - [{c.get('id')}] {c.get('file_path')} (lines: {c.get('lines')}): {c.get('snippet')[:100]}..."
+                )
 
     await graph.close()
 

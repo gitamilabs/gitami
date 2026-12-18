@@ -18,6 +18,7 @@ from src.web.middleware.internal_auth import (
 # 1. Configuration & Token Signing / Verification Helper Unit Tests
 # =============================================================================
 
+
 def test_config_defines_internal_api_secret():
     """Verify that settings defines internal_api_secret with the expected fallback."""
     assert hasattr(settings, "internal_api_secret")
@@ -140,6 +141,7 @@ def test_verify_internal_token_different_secret():
 # =============================================================================
 # 2. FastAPI Middleware HTTP Acceptance Criteria (using FastAPI TestClient)
 # =============================================================================
+
 
 @pytest.fixture
 def auth_test_client():

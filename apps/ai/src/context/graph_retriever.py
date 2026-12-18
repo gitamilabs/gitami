@@ -75,12 +75,7 @@ class GraphRetriever:
         for rec in records:
             props = rec.get("props", {})
             labels = rec.get("labels", [])
-            uid = (
-                props.get("uid")
-                or props.get("qualified_name")
-                or props.get("file_path")
-                or props.get("name")
-            )
+            uid = props.get("uid") or props.get("qualified_name") or props.get("file_path") or props.get("name")
             if not uid or uid in seen_uids:
                 continue
 
@@ -90,7 +85,9 @@ class GraphRetriever:
             repo_id = props.get("repo_id", "")
             file_path = props.get("file_path", "")
             name = props.get("name", uid)
-            kind = props.get("kind") or next((lbl for lbl in labels if lbl != "Symbol"), labels[0] if labels else "symbol")
+            kind = props.get("kind") or next(
+                (lbl for lbl in labels if lbl != "Symbol"), labels[0] if labels else "symbol"
+            )
             sig = props.get("signature", "")
             doc = props.get("docstring", "")
             start_line = props.get("start_line")

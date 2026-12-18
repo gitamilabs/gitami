@@ -142,10 +142,7 @@ async def purge_all_benchmark_data(
     purged_nodes = 0
     # Purge orphaned Neo4j benchmark nodes
     try:
-        query = (
-            "MATCH (n) WHERE n.repo_id STARTS WITH $prefix "
-            "DETACH DELETE n RETURN count(n) AS cnt"
-        )
+        query = "MATCH (n) WHERE n.repo_id STARTS WITH $prefix DETACH DELETE n RETURN count(n) AS cnt"
         records = await graph_client.execute_query(query, {"prefix": prefix})
         if records:
             purged_nodes = records[0].get("cnt", 0)

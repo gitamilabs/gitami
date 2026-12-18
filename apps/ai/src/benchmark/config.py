@@ -12,16 +12,12 @@ class BenchmarkConfig:
 
     # Storage for cloned benchmark repositories (can be deleted independently)
     repos_dir: Path = field(
-        default_factory=lambda: Path(
-            os.environ.get("BENCHMARK_REPOS_DIR", r"D:\gitami-benchmark-repos")
-        )
+        default_factory=lambda: Path(os.environ.get("BENCHMARK_REPOS_DIR", r"D:\gitami-benchmark-repos"))
     )
 
     # Output directory for Markdown and JSON evaluation reports
     results_dir: Path = field(
-        default_factory=lambda: Path(
-            os.environ.get("BENCHMARK_RESULTS_DIR", "./benchmark_results")
-        )
+        default_factory=lambda: Path(os.environ.get("BENCHMARK_RESULTS_DIR", "./benchmark_results"))
     )
 
     # Subsample test cases (e.g. 3 or 5 for quick testing, None for full suite)

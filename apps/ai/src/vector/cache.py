@@ -42,7 +42,7 @@ class VectorCacheManager:
         min_entries: int = 5,
     ) -> Optional[Dict[str, Any]]:
         """Check if an ingestion manifest exists and meets the minimum chunk threshold.
-        
+
         Returns the manifest dict if valid, or None if a cache miss.
         """
         # Skip cache for HEAD / empty commit markers to ensure fresh indexing during active dev
@@ -58,7 +58,7 @@ class VectorCacheManager:
         try:
             manifest = json.loads(path.read_text(encoding="utf-8"))
             vector_count = manifest.get("vector_entries_count", 0)
-            
+
             # Skip cache for very small documents below threshold
             if vector_count < min_entries:
                 logger.info(f"Cache skipped for small document ({vector_count} entries < {min_entries} threshold)")

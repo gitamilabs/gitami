@@ -48,7 +48,7 @@ class PythonExtractor(BaseExtractor):
             decs = []
             for child in node.children:
                 if child.type == "decorator":
-                    decs.append(code_bytes[child.start_byte:child.end_byte].decode("utf-8", errors="ignore").strip())
+                    decs.append(code_bytes[child.start_byte : child.end_byte].decode("utf-8", errors="ignore").strip())
                     # Extract calls occurring inside the decorator (e.g. @tasks.loop(minutes=1))
                     for dec_child in child.children:
                         if dec_child.type == "call":
@@ -62,14 +62,12 @@ class PythonExtractor(BaseExtractor):
         elif node.type in ("function_definition", "class_definition"):
             name_node = node.child_by_field_name("name")
             if name_node:
-                symbol_name = code_bytes[name_node.start_byte:name_node.end_byte].decode("utf-8", errors="ignore")
+                symbol_name = code_bytes[name_node.start_byte : name_node.end_byte].decode("utf-8", errors="ignore")
                 is_class = node.type == "class_definition"
 
                 file_name = file_path.replace("\\", "/").split("/")[-1]
                 is_test = (
-                    symbol_name.startswith("test_")
-                    or file_name.startswith("test_")
-                    or file_name.endswith("_test.py")
+                    symbol_name.startswith("test_") or file_name.startswith("test_") or file_name.endswith("_test.py")
                 ) and not is_class
 
                 if is_class:
@@ -89,16 +87,20 @@ class PythonExtractor(BaseExtractor):
 
                 # Extract signature line with decorators prepended if present
                 sig_prefix = ("\n".join(decorators) + "\n") if decorators else ""
-                sig_text = sig_prefix + code_bytes[node.start_byte:name_node.end_byte].decode("utf-8", errors="ignore")
+                sig_text = sig_prefix + code_bytes[node.start_byte : name_node.end_byte].decode(
+                    "utf-8", errors="ignore"
+                )
                 params_node = node.child_by_field_name("parameters")
                 if params_node:
-                    sig_text += code_bytes[params_node.start_byte:params_node.end_byte].decode("utf-8", errors="ignore")
+                    sig_text += code_bytes[params_node.start_byte : params_node.end_byte].decode(
+                        "utf-8", errors="ignore"
+                    )
 
                 # Extract docstring if present
                 docstring = self._extract_docstring(node, code_bytes)
 
                 # Extract full source code body
-                code_body = code_bytes[node.start_byte:node.end_byte].decode("utf-8", errors="ignore")
+                code_body = code_bytes[node.start_byte : node.end_byte].decode("utf-8", errors="ignore")
 
                 superclasses: list[str] = []
                 if is_class:
@@ -106,7 +108,7 @@ class PythonExtractor(BaseExtractor):
                     if superclasses_node:
                         for child in superclasses_node.children:
                             if child.type in ("identifier", "attribute"):
-                                sc_name = code_bytes[child.start_byte:child.end_byte].decode("utf-8", errors="ignore")
+                                sc_name = code_bytes[child.start_byte : child.end_byte].decode("utf-8", errors="ignore")
                                 if sc_name:
                                     superclasses.append(sc_name)
                                     result.heritage.append(
@@ -153,10 +155,10 @@ class PythonExtractor(BaseExtractor):
                 left_node = node.child_by_field_name("left")
                 right_node = node.child_by_field_name("right")
                 if left_node and left_node.type == "identifier":
-                    symbol_name = code_bytes[left_node.start_byte:left_node.end_byte].decode("utf-8", errors="ignore")
+                    symbol_name = code_bytes[left_node.start_byte : left_node.end_byte].decode("utf-8", errors="ignore")
                     if len(symbol_name) > 1 and not (symbol_name.startswith("__") and symbol_name.endswith("__")):
                         right_text = (
-                            code_bytes[right_node.start_byte:right_node.end_byte].decode("utf-8", errors="ignore")
+                            code_bytes[right_node.start_byte : right_node.end_byte].decode("utf-8", errors="ignore")
                             if right_node
                             else ""
                         )
@@ -164,7 +166,7 @@ class PythonExtractor(BaseExtractor):
                         if any(fw in right_text for fw in ("Flask(", "FastAPI(", "APIRouter(")):
                             kind = "router"
 
-                        code_body = code_bytes[node.start_byte:node.end_byte].decode("utf-8", errors="ignore")
+                        code_body = code_bytes[node.start_byte : node.end_byte].decode("utf-8", errors="ignore")
                         qualified_name = f"{file_path}::{symbol_name}"
                         sig_text = (
                             f"{symbol_name} = {right_text[:60]}"
@@ -197,7 +199,7 @@ class PythonExtractor(BaseExtractor):
             line = node.start_point[0] + 1
 
             if func_node:
-                callee_name = code_bytes[func_node.start_byte:func_node.end_byte].decode("utf-8", errors="ignore")
+                callee_name = code_bytes[func_node.start_byte : func_node.end_byte].decode("utf-8", errors="ignore")
                 result.calls.append(
                     CallEdge(
                         caller_symbol=caller_symbol,
@@ -211,7 +213,7 @@ class PythonExtractor(BaseExtractor):
                 if func_node.type == "attribute":
                     obj_node = func_node.child_by_field_name("object")
                     if obj_node and obj_node.type == "identifier":
-                        obj_name = code_bytes[obj_node.start_byte:obj_node.end_byte].decode("utf-8", errors="ignore")
+                        obj_name = code_bytes[obj_node.start_byte : obj_node.end_byte].decode("utf-8", errors="ignore")
                         if obj_name not in ("self", "cls") and len(obj_name) > 1:
                             result.calls.append(
                                 CallEdge(
@@ -227,7 +229,7 @@ class PythonExtractor(BaseExtractor):
             if args_node:
                 for arg in args_node.children:
                     if arg.type == "identifier":
-                        arg_name = code_bytes[arg.start_byte:arg.end_byte].decode("utf-8", errors="ignore")
+                        arg_name = code_bytes[arg.start_byte : arg.end_byte].decode("utf-8", errors="ignore")
                         if arg_name not in ("True", "False", "None") and len(arg_name) > 1:
                             result.calls.append(
                                 CallEdge(
@@ -241,7 +243,9 @@ class PythonExtractor(BaseExtractor):
                         kw_val = arg.child_by_field_name("value")
                         if kw_val:
                             if kw_val.type == "identifier":
-                                val_name = code_bytes[kw_val.start_byte:kw_val.end_byte].decode("utf-8", errors="ignore")
+                                val_name = code_bytes[kw_val.start_byte : kw_val.end_byte].decode(
+                                    "utf-8", errors="ignore"
+                                )
                                 if val_name not in ("True", "False", "None") and len(val_name) > 1:
                                     result.calls.append(
                                         CallEdge(
@@ -252,7 +256,9 @@ class PythonExtractor(BaseExtractor):
                                         )
                                     )
                             elif kw_val.type == "attribute":
-                                val_name = code_bytes[kw_val.start_byte:kw_val.end_byte].decode("utf-8", errors="ignore")
+                                val_name = code_bytes[kw_val.start_byte : kw_val.end_byte].decode(
+                                    "utf-8", errors="ignore"
+                                )
                                 result.calls.append(
                                     CallEdge(
                                         caller_symbol=caller_symbol,
@@ -279,7 +285,11 @@ class PythonExtractor(BaseExtractor):
             if child.type == "expression_statement":
                 str_child = child.child(0)
                 if str_child and str_child.type == "string":
-                    return code_bytes[str_child.start_byte:str_child.end_byte].decode("utf-8", errors="ignore").strip("\"'\n ")
+                    return (
+                        code_bytes[str_child.start_byte : str_child.end_byte]
+                        .decode("utf-8", errors="ignore")
+                        .strip("\"'\n ")
+                    )
         return ""
 
     def _extract_imports_from_node(self, node: Node, code_bytes: bytes, file_path: str) -> list[ImportEdge]:
@@ -288,24 +298,30 @@ class PythonExtractor(BaseExtractor):
         if node.type == "import_statement":
             for child in node.children:
                 if child.type == "dotted_name":
-                    name = code_bytes[child.start_byte:child.end_byte].decode("utf-8", errors="ignore")
-                    import_edges.append(ImportEdge(importer_file=file_path, imported_symbol=name, module_path=name, line=line))
+                    name = code_bytes[child.start_byte : child.end_byte].decode("utf-8", errors="ignore")
+                    import_edges.append(
+                        ImportEdge(importer_file=file_path, imported_symbol=name, module_path=name, line=line)
+                    )
                 elif child.type == "aliased_import":
                     name_child = child.child_by_field_name("name")
                     if name_child:
-                        name = code_bytes[name_child.start_byte:name_child.end_byte].decode("utf-8", errors="ignore")
-                        import_edges.append(ImportEdge(importer_file=file_path, imported_symbol=name, module_path=name, line=line))
+                        name = code_bytes[name_child.start_byte : name_child.end_byte].decode("utf-8", errors="ignore")
+                        import_edges.append(
+                            ImportEdge(importer_file=file_path, imported_symbol=name, module_path=name, line=line)
+                        )
         elif node.type == "import_from_statement":
             module_name = ""
             module_node = node.child_by_field_name("module_name")
             if module_node:
-                module_name = code_bytes[module_node.start_byte:module_node.end_byte].decode("utf-8", errors="ignore")
+                module_name = code_bytes[module_node.start_byte : module_node.end_byte].decode("utf-8", errors="ignore")
 
             for child in node.children:
                 if child.type == "aliased_import":
                     name_child = child.child_by_field_name("name")
                     if name_child:
-                        sym_name = code_bytes[name_child.start_byte:name_child.end_byte].decode("utf-8", errors="ignore")
+                        sym_name = code_bytes[name_child.start_byte : name_child.end_byte].decode(
+                            "utf-8", errors="ignore"
+                        )
                         import_edges.append(
                             ImportEdge(
                                 importer_file=file_path,
@@ -315,7 +331,7 @@ class PythonExtractor(BaseExtractor):
                             )
                         )
                 elif child.type in ("dotted_name", "identifier") and child != module_node:
-                    sym_name = code_bytes[child.start_byte:child.end_byte].decode("utf-8", errors="ignore")
+                    sym_name = code_bytes[child.start_byte : child.end_byte].decode("utf-8", errors="ignore")
                     if sym_name not in ("import", "from"):
                         import_edges.append(
                             ImportEdge(

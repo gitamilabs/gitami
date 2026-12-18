@@ -1,4 +1,5 @@
-﻿"""OpenAI embedding model implementation using the openai SDK."""
+"""OpenAI embedding model implementation using the openai SDK."""
+
 from typing import List
 
 
@@ -18,6 +19,7 @@ class OpenAIEmbedder:
                 "Add OPENAI_API_KEY=<your-key> to your .env file."
             )
         from openai import OpenAI
+
         self._client = OpenAI(api_key=api_key)
         self.model = model
         self.dimension: int = 3072 if "large" in model else 1536

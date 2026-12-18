@@ -178,13 +178,17 @@ async def test_agent_loop_uses_local_orchestrator():
     )
     agent = AutonomousAgentLoop(llm_client=client)
 
-    decision_json = json.dumps({
-        "action": "final_answer",
-        "thought": "Synthesizing answer locally",
-        "answer": "This is a local agentic response.",
-    })
+    decision_json = json.dumps(
+        {
+            "action": "final_answer",
+            "thought": "Synthesizing answer locally",
+            "answer": "This is a local agentic response.",
+        }
+    )
 
-    with patch.object(client, "call_orchestrator_json", new_callable=AsyncMock, return_value=decision_json) as mock_orch:
+    with patch.object(
+        client, "call_orchestrator_json", new_callable=AsyncMock, return_value=decision_json
+    ) as mock_orch:
         res = await agent._call_llm_json("Prompt", "System")
         assert res == decision_json
         mock_orch.assert_called_once_with("Prompt", "System")

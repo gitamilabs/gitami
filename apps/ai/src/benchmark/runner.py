@@ -193,6 +193,7 @@ class BenchmarkRunner:
                 # Clean up temporary staging directory if created
                 if stage_dir and stage_dir.exists():
                     import shutil
+
                     shutil.rmtree(stage_dir, ignore_errors=True)
 
             case_duration = round(time.time() - case_start, 3)
@@ -209,8 +210,8 @@ class BenchmarkRunner:
 
             logger.info(
                 f"Result '{case.case_id}': TP={score.true_positives}, FP={score.false_positives}, "
-                f"FN={score.false_negatives} | Precision={score.precision*100:.1f}%, "
-                f"Recall={score.recall*100:.1f}%, F1={score.f1_score:.3f}"
+                f"FN={score.false_negatives} | Precision={score.precision * 100:.1f}%, "
+                f"Recall={score.recall * 100:.1f}%, F1={score.f1_score:.3f}"
             )
 
             # Live checkpoint: continuously update latest report files on disk after each test case
@@ -243,9 +244,7 @@ class BenchmarkRunner:
 
             # Check if current dataset just completed its cases
             current_ds_name = case.dataset_name
-            is_last_case_of_dataset = (
-                idx == len(all_cases) or all_cases[idx].dataset_name != current_ds_name
-            )
+            is_last_case_of_dataset = idx == len(all_cases) or all_cases[idx].dataset_name != current_ds_name
             if is_last_case_of_dataset:
                 ds_scores = [s for s in case_scores if s.dataset_name == current_ds_name]
                 if ds_scores:
@@ -272,8 +271,8 @@ class BenchmarkRunner:
         logger.info(
             f"\n=== Benchmark Complete in {total_duration}s ==="
             f"\nTotal Cases: {aggregate.total_cases}"
-            f"\nPrecision: {aggregate.precision*100:.1f}%"
-            f"\nRecall: {aggregate.recall*100:.1f}%"
+            f"\nPrecision: {aggregate.precision * 100:.1f}%"
+            f"\nRecall: {aggregate.recall * 100:.1f}%"
             f"\nF1 Score: {aggregate.f1_score:.4f}"
         )
 

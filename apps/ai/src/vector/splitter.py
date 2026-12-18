@@ -35,7 +35,7 @@ def split_text_by_separators(
 
     # Split into raw parts by the chosen separator
     splits = text.split(chosen_sep)
-    
+
     # Merge splits back together up to chunk_size
     chunks: List[str] = []
     current_chunk: List[str] = []
@@ -48,7 +48,7 @@ def split_text_by_separators(
             combined = chosen_sep.join(current_chunk).strip()
             if combined:
                 chunks.append(combined)
-            
+
             # Compute overlap: retain last few items if possible
             overlap_parts: List[str] = []
             overlap_len = 0
@@ -63,7 +63,7 @@ def split_text_by_separators(
 
         # If a single split itself exceeds chunk_size, recurse on remaining separators
         if len(split) > chunk_size:
-            remaining_seps = separators[separators.index(chosen_sep) + 1:]
+            remaining_seps = separators[separators.index(chosen_sep) + 1 :]
             if remaining_seps:
                 sub_chunks = split_text_by_separators(split, remaining_seps, chunk_size, chunk_overlap)
                 for sc in sub_chunks:
@@ -91,7 +91,7 @@ def split_markdown_text(
     chunk_overlap: int = 80,
 ) -> List[str]:
     """Split markdown text respecting markdown structural hierarchy.
-    
+
     Hierarchy: Headings (#, ##, ###, ####), Code blocks, Double newlines, Single newlines, Sentences, Words.
     """
     markdown_separators = [

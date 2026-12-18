@@ -107,10 +107,7 @@ class IssueAgent(BaseAgent):
             max_items=3,
             max_tokens=1500,
         )
-        context_str = "\n".join(
-            f"[{c['type']}] {c['title']} ({c.get('file_path', '')})"
-            for c in governed_context
-        )
+        context_str = "\n".join(f"[{c['type']}] {c['title']} ({c.get('file_path', '')})" for c in governed_context)
 
         # 4. Invoke LLM for structured triage
         triage_prompt = (
@@ -183,8 +180,7 @@ class IssueAgent(BaseAgent):
             domain_tags=domains,
             suggested_labels=labels,
             recommended_action=parsed.get(
-                "recommended_action",
-                "Assign to maintainer and run Investigation Agent if root cause is unknown."
+                "recommended_action", "Assign to maintainer and run Investigation Agent if root cause is unknown."
             ),
             summary=parsed.get("summary", f"Triage complete for issue #{issue_number}: {title}"),
             latency_ms=elapsed_ms,

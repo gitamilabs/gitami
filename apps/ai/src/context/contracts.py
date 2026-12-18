@@ -23,6 +23,7 @@ class ContextItemType(str, Enum):
 @dataclass
 class ContextSource:
     """Authentic provenance for a context item. No fabricated fields."""
+
     kind: str  # "graph", "semantic", "source_code", "git_commit", "github_pr", "github_issue"
     repository_id: str
     file_path: Optional[str] = None
@@ -44,6 +45,7 @@ class ContextSource:
 @dataclass
 class ContextItem:
     """Single unit of structured evidence returned by Context Engine."""
+
     id: str
     type: ContextItemType
     title: str
@@ -72,6 +74,7 @@ class ContextItem:
 @dataclass
 class AuthorizedScope:
     """Security boundary representing authorized project and repository access."""
+
     project_id: str
     allowed_repo_ids: Set[str]
     repo_paths: Dict[str, Path] = field(default_factory=dict)
@@ -121,6 +124,7 @@ class RetrievalMetadata:
 @dataclass
 class ContextResult:
     """Deterministic, structured context evidence returned to Agents/Chat."""
+
     query: str
     project_id: str
     items: List[ContextItem]

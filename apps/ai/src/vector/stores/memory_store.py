@@ -1,4 +1,5 @@
 """In-memory vector store for unit tests — zero external dependencies."""
+
 import math
 from typing import Any, Dict, List, Optional
 
@@ -67,10 +68,10 @@ class MemoryStore:
 
     def delete(self, where: Dict[str, Any]) -> None:
         keep = [i for i, m in enumerate(self._metas) if not self._matches(m, where)]
-        self._ids    = [self._ids[i]   for i in keep]
-        self._docs   = [self._docs[i]  for i in keep]
-        self._metas  = [self._metas[i] for i in keep]
-        self._embs   = [self._embs[i]  for i in keep]
+        self._ids = [self._ids[i] for i in keep]
+        self._docs = [self._docs[i] for i in keep]
+        self._metas = [self._metas[i] for i in keep]
+        self._embs = [self._embs[i] for i in keep]
 
     def get(
         self,
@@ -88,8 +89,8 @@ class MemoryStore:
         end = start + limit if limit is not None else len(matches)
         selected = matches[start:end]
         return {
-            "ids":       [self._ids[i]   for i in selected],
-            "documents": [self._docs[i]  for i in selected],
+            "ids": [self._ids[i] for i in selected],
+            "documents": [self._docs[i] for i in selected],
             "metadatas": [self._metas[i] for i in selected],
         }
 
@@ -107,14 +108,13 @@ class MemoryStore:
         """Return list of unique repositories in the memory store."""
         return sorted(list(set(m["repo"] for m in self._metas if isinstance(m, dict) and "repo" in m and m["repo"])))
 
-
     # ── Private helpers ───────────────────────────────────────────────────────
 
     @staticmethod
     def _cosine_distance(a: List[float], b: List[float]) -> float:
         dot = sum(x * y for x, y in zip(a, b))
-        mag_a = math.sqrt(sum(x ** 2 for x in a)) or 1.0
-        mag_b = math.sqrt(sum(x ** 2 for x in b)) or 1.0
+        mag_a = math.sqrt(sum(x**2 for x in a)) or 1.0
+        mag_b = math.sqrt(sum(x**2 for x in b)) or 1.0
         return 1.0 - (dot / (mag_a * mag_b))
 
     @staticmethod

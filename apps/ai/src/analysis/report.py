@@ -55,7 +55,9 @@ def generate_graph_report(
         lines.append("| Source (Comm) | Relation | Target (Comm) |")
         lines.append("|---------------|----------|---------------|")
         for s in surprising:
-            lines.append(f"| `{s['source_label']}` ({s['source_community']}) | {s['relation']} | `{s['target_label']}` ({s['target_community']}) |")
+            lines.append(
+                f"| `{s['source_label']}` ({s['source_community']}) | {s['relation']} | `{s['target_label']}` ({s['target_community']}) |"
+            )
 
     lines.append("")
     lines.append("## Import Cycles")
@@ -64,7 +66,7 @@ def generate_graph_report(
         lines.append("*No import cycles detected.*")
     else:
         for idx, cycle in enumerate(cycles):
-            lines.append(f"**Cycle {idx+1}**:")
+            lines.append(f"**Cycle {idx + 1}**:")
             cycle_str = " -> ".join([f"`{node}`" for node in cycle]) + f" -> `{cycle[0]}`"
             lines.append(f"- {cycle_str}")
 

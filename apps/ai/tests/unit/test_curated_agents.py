@@ -13,7 +13,8 @@ from src.agents import (
 @pytest.fixture
 def mock_llm_client():
     mock = MagicMock()
-    mock.run_orchestrator = AsyncMock(return_value="""{
+    mock.run_orchestrator = AsyncMock(
+        return_value="""{
         "verdict": "Root cause confirmed",
         "root_cause": "Unchecked null pointer access in auth handler",
         "confidence": 0.88,
@@ -34,13 +35,16 @@ def mock_llm_client():
         "patch_diff": "--- a/src/auth.ts\\n+++ b/src/auth.ts\\n@@ -1 +1,2 @@\\n+if (!user) return null;",
         "pr_title": "fix(auth): guard null user input",
         "pr_description_markdown": "Fixes null pointer"
-    }""")
-    mock.run_worker = AsyncMock(return_value="""{
+    }"""
+    )
+    mock.run_worker = AsyncMock(
+        return_value="""{
         "hypothesis": "Null pointer occurs when token payload is missing sub claim",
         "confidence": 0.70,
         "investigation_target": "src/auth.ts",
         "issues": []
-    }""")
+    }"""
+    )
     return mock
 
 

@@ -66,16 +66,18 @@ class AutonomousAgentLoop:
         ):
             etype = event.get("type")
             if etype == "tool_end":
-                tool_steps.append({
-                    "id": event.get("step_id", f"step_{len(tool_steps) + 1}"),
-                    "tool_name": event.get("tool_name", "unknown"),
-                    "title": event.get("title", ""),
-                    "status": event.get("status", "completed"),
-                    "latency_ms": float(event.get("latency_ms", 0.0)),
-                    "args": event.get("args", {}),
-                    "summary": event.get("summary", ""),
-                    "raw_output": event.get("raw_output", {}),
-                })
+                tool_steps.append(
+                    {
+                        "id": event.get("step_id", f"step_{len(tool_steps) + 1}"),
+                        "tool_name": event.get("tool_name", "unknown"),
+                        "title": event.get("title", ""),
+                        "status": event.get("status", "completed"),
+                        "latency_ms": float(event.get("latency_ms", 0.0)),
+                        "args": event.get("args", {}),
+                        "summary": event.get("summary", ""),
+                        "raw_output": event.get("raw_output", {}),
+                    }
+                )
             elif etype == "answer_delta":
                 delta = event.get("delta", "")
                 if delta:
@@ -153,37 +155,36 @@ class AutonomousAgentLoop:
         initial_context_str = ""
         try:
             from src.context import ContextRequest, get_governed_engine
-            engine = get_governed_engine(
-                repo_id, graph_client, vector_client, project_id=effective_project
+
+            engine = get_governed_engine(repo_id, graph_client, vector_client, project_id=effective_project)
+            ctx_res = await engine.retrieve(
+                ContextRequest(
+                    project_id=effective_project,
+                    query=user_query,
+                    repository_ids=[repo_id],
+                    branch=branch,
+                    max_items=3,
+                    max_tokens=800,
+                )
             )
-            ctx_res = await engine.retrieve(ContextRequest(
-                project_id=effective_project,
-                query=user_query,
-                repository_ids=[repo_id],
-                branch=branch,
-                max_items=3,
-                max_tokens=800,
-            ))
             if ctx_res and ctx_res.items:
                 ctx_parts = []
                 for item in ctx_res.items:
                     snippet = item.content[:300]
                     ctx_parts.append(f"- [{item.type.value}] {item.title}: {snippet}")
                     if item.file_path:
-                        src_kind = (
-                            item.source.kind
-                            if hasattr(item.source, "kind")
-                            else str(item.source)
+                        src_kind = item.source.kind if hasattr(item.source, "kind") else str(item.source)
+                        citations.append(
+                            {
+                                "id": citation_counter,
+                                "file_path": item.file_path,
+                                "symbol": item.symbol,
+                                "lines": item.line_range,
+                                "snippet": snippet,
+                                "source_type": src_kind,
+                                "distance": round(1.0 - item.score, 4) if item.score else None,
+                            }
                         )
-                        citations.append({
-                            "id": citation_counter,
-                            "file_path": item.file_path,
-                            "symbol": item.symbol,
-                            "lines": item.line_range,
-                            "snippet": snippet,
-                            "source_type": src_kind,
-                            "distance": round(1.0 - item.score, 4) if item.score else None,
-                        })
                         citation_counter += 1
                 if ctx_parts:
                     initial_context_str = "\n### INITIAL GOVERNED REPOSITORY CONTEXT:\n" + "\n".join(ctx_parts) + "\n"
@@ -207,7 +208,11 @@ class AutonomousAgentLoop:
                         f"- Retrieved Payload Snippet:\n{obs['raw'][:500]}\n\n"
                     )
 
-            scope_str = f"Scoped Subdirectory: '{root_directory}' (focus all search & answers strictly on this directory)\n" if root_directory else ""
+            scope_str = (
+                f"Scoped Subdirectory: '{root_directory}' (focus all search & answers strictly on this directory)\n"
+                if root_directory
+                else ""
+            )
             prompt = (
                 f"Repository: '{repo_id}' (branch: '{branch}')\n"
                 f"{scope_str}"
@@ -239,7 +244,7 @@ class AutonomousAgentLoop:
                 yield {
                     "type": "thought",
                     "step_index": step_idx,
-                    "content": f"LLM reasoning turn encountered an issue ({str(e)}), retrying tool execution..."
+                    "content": f"LLM reasoning turn encountered an issue ({str(e)}), retrying tool execution...",
                 }
 
             # Parse JSON action
@@ -329,14 +334,16 @@ class AutonomousAgentLoop:
             }
 
             # Record observation in loop context
-            observations.append({
-                "step": step_idx,
-                "thought": thought,
-                "tool_name": tool_name,
-                "args": tool_args,
-                "output_summary": summary,
-                "raw": tool_raw_str[:3000],
-            })
+            observations.append(
+                {
+                    "step": step_idx,
+                    "thought": thought,
+                    "tool_name": tool_name,
+                    "args": tool_args,
+                    "output_summary": summary,
+                    "raw": tool_raw_str[:3000],
+                }
+            )
 
             # Brief non-blocking delay for smooth UI streaming
             await asyncio.sleep(0.05)
@@ -357,7 +364,9 @@ class AutonomousAgentLoop:
         synth_task = asyncio.create_task(
             self.llm_client.run_orchestrator(
                 prompt=synth_prompt,
-                system_prompt=get_prompt("chat_synthesis", "Synthesize an accurate codebase answer using bracketed citations [1], [2]."),
+                system_prompt=get_prompt(
+                    "chat_synthesis", "Synthesize an accurate codebase answer using bracketed citations [1], [2]."
+                ),
                 max_tokens=600,
             )
         )
@@ -380,19 +389,23 @@ class AutonomousAgentLoop:
 
     def _parse_llm_json(self, text: str) -> Dict[str, Any]:
         if not text:
-            return {"action": "call_tool", "tool_name": "hybrid_search", "thought": "Executing default hybrid search..."}
+            return {
+                "action": "call_tool",
+                "tool_name": "hybrid_search",
+                "thought": "Executing default hybrid search...",
+            }
         try:
             clean = text.strip()
             if "```json" in clean:
                 clean = clean.split("```json")[1].split("```")[0]
             elif "```" in clean:
                 clean = clean.split("```")[1].split("```")[0]
-            
+
             # Find outermost JSON object braces
             first_brace = clean.find("{")
             last_brace = clean.rfind("}")
             if first_brace != -1 and last_brace != -1 and last_brace > first_brace:
-                clean = clean[first_brace:last_brace+1]
+                clean = clean[first_brace : last_brace + 1]
 
             return json.loads(clean.strip())
         except Exception:
@@ -432,15 +445,17 @@ class AutonomousAgentLoop:
                 end_l = src.get("end_line")
                 lines_str = f"{start_l}-{end_l}" if start_l and end_l else meta.get("line_range")
                 score = itm.get("relevance_score", 0.0) if isinstance(itm, dict) else 0.0
-                citations.append({
-                    "id": c_id,
-                    "file_path": file_path,
-                    "symbol": symbol,
-                    "lines": lines_str,
-                    "snippet": content[:300] + ("..." if len(content) > 300 else ""),
-                    "source_type": src.get("kind", "graph"),
-                    "distance": round(1.0 - float(score), 4) if score else None,
-                })
+                citations.append(
+                    {
+                        "id": c_id,
+                        "file_path": file_path,
+                        "symbol": symbol,
+                        "lines": lines_str,
+                        "snippet": content[:300] + ("..." if len(content) > 300 else ""),
+                        "source_type": src.get("kind", "graph"),
+                        "distance": round(1.0 - float(score), 4) if score else None,
+                    }
+                )
                 c_id += 1
             return f"Retrieved {len(items)} governed item(s) across graph, vector, and source.", citations
 
@@ -449,14 +464,18 @@ class AutonomousAgentLoop:
             for h in hits:
                 meta = h.get("metadata", {})
                 text = h.get("text", "")
-                citations.append({
-                    "id": c_id,
-                    "file_path": meta.get("file_path", "codebase"),
-                    "symbol": meta.get("symbol_name") or meta.get("name"),
-                    "lines": f"{meta.get('start_line', '')}-{meta.get('end_line', '')}" if meta.get("start_line") else None,
-                    "snippet": text[:300] + ("..." if len(text) > 300 else ""),
-                    "source_type": "vector",
-                })
+                citations.append(
+                    {
+                        "id": c_id,
+                        "file_path": meta.get("file_path", "codebase"),
+                        "symbol": meta.get("symbol_name") or meta.get("name"),
+                        "lines": f"{meta.get('start_line', '')}-{meta.get('end_line', '')}"
+                        if meta.get("start_line")
+                        else None,
+                        "snippet": text[:300] + ("..." if len(text) > 300 else ""),
+                        "source_type": "vector",
+                    }
+                )
                 c_id += 1
             return f"Retrieved {len(hits)} semantic code passage(s) from ChromaDB.", citations
 
@@ -466,14 +485,16 @@ class AutonomousAgentLoop:
             lines_cnt = parsed_raw.get("lines_count", 0)
             source = parsed_raw.get("source", "repository")
             if content and lines_cnt > 0:
-                citations.append({
-                    "id": c_id,
-                    "file_path": f_path,
-                    "symbol": None,
-                    "lines": f"1-{lines_cnt}",
-                    "snippet": content[:350] + ("..." if len(content) > 350 else ""),
-                    "source_type": "repository",
-                })
+                citations.append(
+                    {
+                        "id": c_id,
+                        "file_path": f_path,
+                        "symbol": None,
+                        "lines": f"1-{lines_cnt}",
+                        "snippet": content[:350] + ("..." if len(content) > 350 else ""),
+                        "source_type": "repository",
+                    }
+                )
                 return f"Fetched {lines_cnt} line(s) of '{f_path}' from repository ({source}).", citations
             else:
                 return f"File '{f_path}' could not be retrieved from repository.", citations
@@ -483,14 +504,18 @@ class AutonomousAgentLoop:
             g_hits = parsed_raw.get("graph_hits", [])
             for g in g_hits:
                 if isinstance(g, dict):
-                    citations.append({
-                        "id": c_id,
-                        "file_path": g.get("file_path", g.get("name", "knowledge-graph")),
-                        "symbol": g.get("name") or g.get("qualified_name"),
-                        "lines": f"{g.get('start_line', '')}-{g.get('end_line', '')}" if g.get("start_line") else None,
-                        "snippet": f"Neo4j Symbol: {g.get('name')}\nDocstring: {g.get('docstring', 'None')}",
-                        "source_type": "graph",
-                    })
+                    citations.append(
+                        {
+                            "id": c_id,
+                            "file_path": g.get("file_path", g.get("name", "knowledge-graph")),
+                            "symbol": g.get("name") or g.get("qualified_name"),
+                            "lines": f"{g.get('start_line', '')}-{g.get('end_line', '')}"
+                            if g.get("start_line")
+                            else None,
+                            "snippet": f"Neo4j Symbol: {g.get('name')}\nDocstring: {g.get('docstring', 'None')}",
+                            "source_type": "graph",
+                        }
+                    )
                     c_id += 1
             return f"Retrieved {len(vec_hits)} vector hit(s) and {len(g_hits)} Neo4j graph symbol hit(s).", citations
 
@@ -503,7 +528,10 @@ class AutonomousAgentLoop:
             imp_by = len(parsed_raw.get("imported_by_files", []))
             imp_files = len(parsed_raw.get("imports_files", []))
             pkgs = len(parsed_raw.get("external_packages", []))
-            return f"Imported by {imp_by} file(s); imports {imp_files} local file(s) and {pkgs} external package(s).", citations
+            return (
+                f"Imported by {imp_by} file(s); imports {imp_files} local file(s) and {pkgs} external package(s).",
+                citations,
+            )
 
         elif tool_name == "get_blast_radius":
             risk = parsed_raw.get("risk_score", 0.0)
@@ -513,19 +541,25 @@ class AutonomousAgentLoop:
         elif tool_name == "get_repo_structure":
             files_list = parsed_raw.get("files", [])
             key_files = [
-                f for f in files_list
-                if any(k in f.get("file_path", "").lower() for k in ["readme", "package.json", "app.", "index.", "main."])
+                f
+                for f in files_list
+                if any(
+                    k in f.get("file_path", "").lower() for k in ["readme", "package.json", "app.", "index.", "main."]
+                )
             ]
-            for kf in (key_files[:4] if key_files else files_list[:3]):
+            for kf in key_files[:4] if key_files else files_list[:3]:
                 syms_summary = ", ".join([s.get("name", "") for s in kf.get("symbols", []) if s.get("name")][:5])
-                citations.append({
-                    "id": c_id,
-                    "file_path": kf.get("file_path", "structure"),
-                    "symbol": None,
-                    "lines": None,
-                    "snippet": f"Repository File: {kf.get('file_path')} ({kf.get('language') or 'text'})" + (f" - Symbols: {syms_summary}" if syms_summary else ""),
-                    "source_type": "graph",
-                })
+                citations.append(
+                    {
+                        "id": c_id,
+                        "file_path": kf.get("file_path", "structure"),
+                        "symbol": None,
+                        "lines": None,
+                        "snippet": f"Repository File: {kf.get('file_path')} ({kf.get('language') or 'text'})"
+                        + (f" - Symbols: {syms_summary}" if syms_summary else ""),
+                        "source_type": "graph",
+                    }
+                )
                 c_id += 1
             return f"Retrieved hierarchy for {len(files_list)} file(s) in repository.", citations
 

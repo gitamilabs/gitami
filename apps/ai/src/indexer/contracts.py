@@ -43,6 +43,7 @@ VALID_TRANSITIONS = {
 
 class DiscoveredFile(BaseModel):
     """Metadata for a source file discovered in the repository snapshot."""
+
     file_path: str
     language: str
     size_bytes: int
@@ -58,6 +59,7 @@ class ChangedFileType(str, Enum):
 
 class ChangedFile(BaseModel):
     """Represents a single changed file between two git commits."""
+
     path: str
     change_type: ChangedFileType
     old_path: Optional[str] = None
@@ -66,6 +68,7 @@ class ChangedFile(BaseModel):
 
 class DiffResult(BaseModel):
     """Typed outcome of comparing a base commit and target commit."""
+
     base_commit_sha: str
     target_commit_sha: str
     is_ancestor: bool = True
@@ -93,6 +96,7 @@ class DiffResult(BaseModel):
 
 class IndexingStats(BaseModel):
     """Fine-grained statistics captured across the indexing pipeline."""
+
     files_discovered: int = 0
     files_parsed: int = 0
     files_skipped: int = 0
@@ -105,6 +109,7 @@ class IndexingStats(BaseModel):
 
 class IncrementalIndexingStats(IndexingStats):
     """Fine-grained statistics captured specifically during incremental indexing."""
+
     base_commit_sha: Optional[str] = None
     target_commit_sha: Optional[str] = None
     files_added: int = 0
@@ -118,6 +123,7 @@ class IncrementalIndexingStats(IndexingStats):
 
 class ValidationReport(BaseModel):
     """Validation outcome prior to marking index state as READY."""
+
     is_valid: bool
     repository_exists: bool
     commit_exists: bool
@@ -131,6 +137,7 @@ class ValidationReport(BaseModel):
 
 class IndexJob(BaseModel):
     """Canonical model for a repository indexing execution job."""
+
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     project_id: str = "default"
     team_id: Optional[str] = None
@@ -148,7 +155,9 @@ class IndexJob(BaseModel):
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
 
-    def transition_to(self, new_status: IndexJobStatus, stage: Optional[str] = None, error: Optional[str] = None) -> None:
+    def transition_to(
+        self, new_status: IndexJobStatus, stage: Optional[str] = None, error: Optional[str] = None
+    ) -> None:
         """Validate and apply a status transition."""
         allowed = VALID_TRANSITIONS.get(self.status, set())
         if new_status not in allowed:
@@ -169,6 +178,7 @@ class IndexJob(BaseModel):
 
 class RepositoryIndexState(BaseModel):
     """Canonical state representation of an indexed repository branch."""
+
     project_id: str = "default"
     team_id: Optional[str] = None
     repository_id: str
@@ -209,4 +219,3 @@ class RepositoryIndexState(BaseModel):
         self.updated_at = now
         if stats is not None:
             self.stats = stats
-

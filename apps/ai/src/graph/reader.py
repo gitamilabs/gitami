@@ -25,9 +25,7 @@ class _EdgeQuerySpec(NamedTuple):
     limit: int
 
 
-async def get_file_symbols(
-    client: Neo4jClient, repo_id: str, branch: str, file_path: str
-) -> List[Dict[str, Any]]:
+async def get_file_symbols(client: Neo4jClient, repo_id: str, branch: str, file_path: str) -> List[Dict[str, Any]]:
     """Fetch symbols defined in files matching file_path within repo_id and branch."""
     sym_pred = symbol_label_predicate("s")
     query = f"""
@@ -58,7 +56,9 @@ async def get_symbol(client: Neo4jClient, repo_id: str, branch: str, qualified_n
     RETURN properties(s) AS symbol
     LIMIT 1
     """
-    records = await client.execute_query(query, {"repo_id": repo_id, "branch": branch, "qualified_name": qualified_name})
+    records = await client.execute_query(
+        query, {"repo_id": repo_id, "branch": branch, "qualified_name": qualified_name}
+    )
     if records and records[0].get("symbol"):
         return records[0]["symbol"]
     return None
@@ -137,9 +137,7 @@ async def get_all_symbols(client: Neo4jClient, repo_id: str, branch: str) -> Lis
     return [r["symbol"] for r in records if "symbol" in r]
 
 
-async def get_repo_structure(
-    client: Neo4jClient, repo_id: str, branch: str = "main"
-) -> List[Dict[str, Any]]:
+async def get_repo_structure(client: Neo4jClient, repo_id: str, branch: str = "main") -> List[Dict[str, Any]]:
     """Retrieve file and symbol hierarchy records for a repository."""
     sym_pred = symbol_label_predicate("s")
     query = f"""
@@ -187,14 +185,10 @@ async def get_file_symbol_details(
            collect(DISTINCT caller.name) AS callers,
            collect(DISTINCT callee.name) AS callees
     """
-    return await client.execute_query(
-        query, {"repo_id": repo_id, "branch": branch, "qname": file_query}
-    )
+    return await client.execute_query(query, {"repo_id": repo_id, "branch": branch, "qname": file_query})
 
 
-async def get_file_dependencies(
-    client: Neo4jClient, repo_id: str, branch: str, file_path: str
-) -> List[Dict[str, Any]]:
+async def get_file_dependencies(client: Neo4jClient, repo_id: str, branch: str, file_path: str) -> List[Dict[str, Any]]:
     """Retrieve incoming/outgoing file dependencies and external packages for a file."""
     sym_pred = symbol_label_predicate("sym")
     sym2_pred = symbol_label_predicate("sym2")
@@ -227,9 +221,7 @@ async def get_file_dependencies(
            collect(DISTINCT pkg.name) AS external_packages
     LIMIT 5
     """
-    return await client.execute_query(
-        query, {"repo_id": repo_id, "branch": branch, "fp": file_path}
-    )
+    return await client.execute_query(query, {"repo_id": repo_id, "branch": branch, "fp": file_path})
 
 
 async def search_symbols(
@@ -329,15 +321,17 @@ async def _fetch_directory_nodes(
         if did in assembly.node_ids:
             continue
         depth = int(r.get("depth") or len(did.split("/")))
-        nodes.append({
-            "id": did,
-            "label": r["label"],
-            "type": "Directory",
-            "props": r.get("props", {}),
-            "level": depth,
-            "path": did,
-            "isFolder": True,
-        })
+        nodes.append(
+            {
+                "id": did,
+                "label": r["label"],
+                "type": "Directory",
+                "props": r.get("props", {}),
+                "level": depth,
+                "path": did,
+                "isFolder": True,
+            }
+        )
         assembly.node_ids.add(did)
         assembly.id_alias_map[did] = did
         if r.get("uid"):
@@ -387,16 +381,18 @@ async def _fetch_file_nodes(
         props = r.get("props", {})
         depth = int(r.get("depth") or len(fid.split("/")))
         parent_dir = r.get("parent_dir") or (repo_uid if "/" not in fid else fid.rsplit("/", 1)[0])
-        nodes.append({
-            "id": fid,
-            "label": r["label"],
-            "type": "File",
-            "props": props,
-            "level": depth + 1,
-            "path": fid,
-            "parentId": parent_dir,
-            "isFile": True,
-        })
+        nodes.append(
+            {
+                "id": fid,
+                "label": r["label"],
+                "type": "File",
+                "props": props,
+                "level": depth + 1,
+                "path": fid,
+                "parentId": parent_dir,
+                "isFile": True,
+            }
+        )
         assembly.node_ids.add(fid)
         assembly.id_alias_map[fid] = fid
         if props.get("uid"):
@@ -466,15 +462,17 @@ async def _fetch_symbol_nodes(
             level = fdepth + 2
 
         parent_id = props.get("class_name") if sym_type == "Method" else fpath
-        nodes.append({
-            "id": sid,
-            "label": r["label"],
-            "type": sym_type,
-            "props": props,
-            "level": level,
-            "path": fpath,
-            "parentId": parent_id,
-        })
+        nodes.append(
+            {
+                "id": sid,
+                "label": r["label"],
+                "type": sym_type,
+                "props": props,
+                "level": level,
+                "path": fpath,
+                "parentId": parent_id,
+            }
+        )
         assembly.node_ids.add(sid)
         assembly.id_alias_map[sid] = sid
         if props.get("qualified_name"):
@@ -505,13 +503,15 @@ async def _fetch_package_nodes(
         if pid in assembly.node_ids:
             continue
         props = r.get("props", {})
-        nodes.append({
-            "id": pid,
-            "label": r["label"],
-            "type": "Package",
-            "props": props,
-            "level": 7,
-        })
+        nodes.append(
+            {
+                "id": pid,
+                "label": r["label"],
+                "type": "Package",
+                "props": props,
+                "level": 7,
+            }
+        )
         assembly.node_ids.add(pid)
         assembly.id_alias_map[pid] = pid
         if props.get("name"):
@@ -563,7 +563,9 @@ async def _fetch_graph_edges(
            properties(r) AS props
     LIMIT $limit
     """
-    for r in await client.execute_query(contains_query, {"canonical_repo_id": canonical_repo_id, "limit": max_nodes * 2}):
+    for r in await client.execute_query(
+        contains_query, {"canonical_repo_id": canonical_repo_id, "limit": max_nodes * 2}
+    ):
         add_edge(r["source"], r["target"], r["relation"], r.get("props"))
 
     defines_query = """
@@ -573,7 +575,9 @@ async def _fetch_graph_edges(
     RETURN f.file_path AS source, COALESCE(s.qualified_name, s.uid, s.name) AS target, "DEFINES" AS relation
     LIMIT $limit
     """
-    for r in await client.execute_query(defines_query, {"canonical_repo_id": canonical_repo_id, "limit": max_nodes * 2}):
+    for r in await client.execute_query(
+        defines_query, {"canonical_repo_id": canonical_repo_id, "limit": max_nodes * 2}
+    ):
         add_edge(r["source"], r["target"], r["relation"])
 
     existing_rel_types = await _fetch_relationship_types(client)
@@ -699,7 +703,9 @@ def _synthesize_containment_edges(
         ntype = n.get("type")
         if ntype == "Directory":
             parent = nid.rsplit("/", 1)[0] if "/" in nid else repo_uid
-            if parent not in node_ids and (parent == "" or (clean_root and (nid == clean_root or clean_root.startswith(nid + "/")))):
+            if parent not in node_ids and (
+                parent == "" or (clean_root and (nid == clean_root or clean_root.startswith(nid + "/")))
+            ):
                 parent = repo_uid
             if (parent, nid) not in existing_edges and parent in node_ids:
                 edges.append({"source": parent, "target": nid, "relation": "CONTAINS"})
@@ -752,12 +758,12 @@ def _finalize_graph_nodes_and_stats(
             n["parentId"] = parent_map[nid]
 
     extracted_count = sum(
-        1 for n in filtered_nodes
+        1
+        for n in filtered_nodes
         if n.get("props", {}).get("provenance") != "INFERRED" and n.get("type") not in ("Directory", "Repository")
     )
     inferred_count = sum(
-        1 for n in filtered_nodes
-        if n.get("props", {}).get("provenance") == "INFERRED" or n.get("type") == "Inferred"
+        1 for n in filtered_nodes if n.get("props", {}).get("provenance") == "INFERRED" or n.get("type") == "Inferred"
     )
     dir_count = sum(1 for n in filtered_nodes if n.get("type") == "Directory")
     file_count = sum(1 for n in filtered_nodes if n.get("type") == "File")
@@ -794,9 +800,7 @@ async def get_entire_graph(
     assembly = _GraphAssembly()
     clean_root = root_directory.replace("\\", "/").strip("./").strip("/") if root_directory else None
 
-    canonical_repo_id, repo_uid, repo_node = await _resolve_canonical_repo(
-        client, repo_id, project_id, assembly
-    )
+    canonical_repo_id, repo_uid, repo_node = await _resolve_canonical_repo(client, repo_id, project_id, assembly)
     nodes: List[Dict[str, Any]] = [repo_node]
     nodes.extend(await _fetch_directory_nodes(client, canonical_repo_id, project_id, clean_root, assembly))
     nodes.extend(
@@ -805,9 +809,7 @@ async def get_entire_graph(
         )
     )
     nodes.extend(
-        await _fetch_symbol_nodes(
-            client, canonical_repo_id, branch, project_id, clean_root, max_nodes, assembly
-        )
+        await _fetch_symbol_nodes(client, canonical_repo_id, branch, project_id, clean_root, max_nodes, assembly)
     )
     nodes.extend(await _fetch_package_nodes(client, canonical_repo_id, assembly))
 

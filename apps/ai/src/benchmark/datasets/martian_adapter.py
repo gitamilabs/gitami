@@ -133,8 +133,8 @@ class MartianAdapter(BenchmarkDataset):
                 if not pr_url:
                     continue
 
-                pr_title = item.get("pr_title", f"PR #{idx+1}")
-                case_id = f"martian_{repo_key}_{idx+1}"
+                pr_title = item.get("pr_title", f"PR #{idx + 1}")
+                case_id = f"martian_{repo_key}_{idx + 1}"
 
                 # Fetch diff text
                 diff_text = self._fetch_or_cache_diff(pr_url, config)

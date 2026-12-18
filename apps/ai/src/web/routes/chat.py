@@ -20,11 +20,7 @@ async def agent_chat_stream(req: ChatRequest):
     llm_client = DualLLMClient()
     agent_loop = AutonomousAgentLoop(llm_client=llm_client)
 
-    history_payload = (
-        [{"role": m.role, "content": m.content} for m in req.history]
-        if req.history
-        else None
-    )
+    history_payload = [{"role": m.role, "content": m.content} for m in req.history] if req.history else None
 
     async def event_generator():
         async for event in agent_loop.run_stream(
@@ -61,11 +57,7 @@ async def agent_chat_query(req: ChatRequest):
     llm_client = DualLLMClient()
     agent_loop = AutonomousAgentLoop(llm_client=llm_client)
 
-    history_payload = (
-        [{"role": m.role, "content": m.content} for m in req.history]
-        if req.history
-        else None
-    )
+    history_payload = [{"role": m.role, "content": m.content} for m in req.history] if req.history else None
     branch = req.branch or "main"
 
     result = await agent_loop.run(

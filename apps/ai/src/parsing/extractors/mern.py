@@ -33,7 +33,7 @@ class MernExtractor(BaseExtractor):
         return result
 
     def _get_text(self, node: Node, code_bytes: bytes) -> str:
-        return code_bytes[node.start_byte:node.end_byte].decode("utf-8", errors="ignore")
+        return code_bytes[node.start_byte : node.end_byte].decode("utf-8", errors="ignore")
 
     def _traverse_node(
         self,
@@ -243,9 +243,8 @@ class MernExtractor(BaseExtractor):
 
                     if value_node and value_node.type in ("arrow_function", "function_expression"):
                         is_component = symbol_name[:1].isupper()
-                        is_test = (
-                            symbol_name.startswith("test")
-                            or file_path.endswith((".test.ts", ".test.js", ".test.tsx", ".test.jsx"))
+                        is_test = symbol_name.startswith("test") or file_path.endswith(
+                            (".test.ts", ".test.js", ".test.tsx", ".test.jsx")
                         )
 
                         if is_test:
@@ -275,7 +274,10 @@ class MernExtractor(BaseExtractor):
                     elif value_node and value_node.type == "call_expression":
                         fn_node = value_node.child_by_field_name("function")
                         fn_text = self._get_text(fn_node or value_node, code_bytes)
-                        if any(k in fn_text for k in ("Table", "pgTable", "mysqlTable", "sqliteTable", "createTable", "model", "Schema")):
+                        if any(
+                            k in fn_text
+                            for k in ("Table", "pgTable", "mysqlTable", "sqliteTable", "createTable", "model", "Schema")
+                        ):
                             kind = "schema"
                         elif "Enum" in fn_text or "pgEnum" in fn_text:
                             kind = "enum"
@@ -346,7 +348,9 @@ class MernExtractor(BaseExtractor):
                                     )
                                     result.symbols.append(prop_sym)
                                     for sub_c in val_n.children:
-                                        self._traverse_node(sub_c, code_bytes, file_path, result, new_scope + [prop_name])
+                                        self._traverse_node(
+                                            sub_c, code_bytes, file_path, result, new_scope + [prop_name]
+                                        )
                                 else:
                                     self._traverse_node(child, code_bytes, file_path, result, new_scope)
                             else:
@@ -389,7 +393,9 @@ class MernExtractor(BaseExtractor):
                             if a.type in ("string", "string_fragment"):
                                 test_desc = self._get_text(a, code_bytes).strip("\"'`")
                                 break
-                    test_label = f"{clean_callee}:{test_desc}" if test_desc else f"{clean_callee}_{node.start_point[0] + 1}"
+                    test_label = (
+                        f"{clean_callee}:{test_desc}" if test_desc else f"{clean_callee}_{node.start_point[0] + 1}"
+                    )
                     symbol = SymbolNode(
                         name=test_label,
                         kind="test",
@@ -473,24 +479,39 @@ class MernExtractor(BaseExtractor):
 
         if not clause_node:
             if module_path:
-                import_edges.append(ImportEdge(importer_file=file_path, imported_symbol="*", module_path=module_path, line=line))
+                import_edges.append(
+                    ImportEdge(importer_file=file_path, imported_symbol="*", module_path=module_path, line=line)
+                )
             return import_edges
 
         for child in clause_node.children:
             if child.type == "identifier":
                 sym_name = self._get_text(child, code_bytes)
-                import_edges.append(ImportEdge(importer_file=file_path, imported_symbol=sym_name, module_path=module_path, line=line))
+                import_edges.append(
+                    ImportEdge(importer_file=file_path, imported_symbol=sym_name, module_path=module_path, line=line)
+                )
             elif child.type == "named_imports":
                 for spec in child.children:
                     if spec.type == "import_specifier":
                         name_n = spec.child_by_field_name("name")
                         if name_n:
                             sym_name = self._get_text(name_n, code_bytes)
-                            import_edges.append(ImportEdge(importer_file=file_path, imported_symbol=sym_name, module_path=module_path, line=line))
+                            import_edges.append(
+                                ImportEdge(
+                                    importer_file=file_path,
+                                    imported_symbol=sym_name,
+                                    module_path=module_path,
+                                    line=line,
+                                )
+                            )
             elif child.type == "namespace_import":
                 for id_n in child.children:
                     if id_n.type == "identifier":
                         sym_name = self._get_text(id_n, code_bytes)
-                        import_edges.append(ImportEdge(importer_file=file_path, imported_symbol=sym_name, module_path=module_path, line=line))
+                        import_edges.append(
+                            ImportEdge(
+                                importer_file=file_path, imported_symbol=sym_name, module_path=module_path, line=line
+                            )
+                        )
 
         return import_edges

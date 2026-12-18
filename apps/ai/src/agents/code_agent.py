@@ -96,8 +96,7 @@ class CodeAgent(BaseAgent):
             max_tokens=2500,
         )
         context_str = "\n".join(
-            f"[{c['type']}] {c['title']} ({c.get('file_path', '')}):\n{c['content']}"
-            for c in context_items
+            f"[{c['type']}] {c['title']} ({c.get('file_path', '')}):\n{c['content']}" for c in context_items
         )
 
         plan_prompt = (
@@ -151,8 +150,7 @@ class CodeAgent(BaseAgent):
 
         # Generate test first, then implementation patch
         files_context = "\n\n".join(
-            f"=== File: {path} ===\n{content[:2500]}"
-            for path, content in existing_file_contents.items()
+            f"=== File: {path} ===\n{content[:2500]}" for path, content in existing_file_contents.items()
         )
 
         codegen_prompt = (
@@ -189,7 +187,7 @@ class CodeAgent(BaseAgent):
             f"## [AI Fix] {plan.summary}\n\n"
             f"### Trigger Source\n- Originated from {plan.trigger_source} workflow.\n\n"
             f"### Approach\n{plan.approach}\n\n"
-            f"### Verification\n- Tests generated: `{parsed.get('test_file_path', 'tests/test_fix.py')}`\n"
+            f"### Verification\n- Tests generated: `{parsed.get('test_file_path', 'tests/test_fix.py')}`\n",
         )
 
         elapsed_ms = int((time.perf_counter() - start_time) * 1000)
@@ -244,12 +242,11 @@ class CodeAgent(BaseAgent):
         )
 
         from src.prompts import get_prompt
+
         worker_system = get_prompt("fixer_worker")
 
         file_fixes: List[Dict[str, str]] = []
-        file_block_pattern = re.compile(
-            r"<<<FILE:\s*([^\n>]+)>>>\n?(.*?)\n?<<<ENDFILE>>>", re.DOTALL
-        )
+        file_block_pattern = re.compile(r"<<<FILE:\s*([^\n>]+)>>>\n?(.*?)\n?<<<ENDFILE>>>", re.DOTALL)
 
         for fp in target_files:
             original_content = existing_file_contents.get(fp, "")
@@ -328,4 +325,3 @@ def _apply_simple_fix(original_content: str, issues: List[Dict[str, Any]]) -> st
             except Exception:
                 pass
     return content
-

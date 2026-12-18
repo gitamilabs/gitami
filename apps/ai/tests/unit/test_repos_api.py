@@ -7,9 +7,10 @@ client = TestClient(app)
 
 
 def test_list_repositories():
-    with patch("src.web.routes.repos.get_shared_vector_client") as mock_vc, \
-         patch("src.web.routes.repos.get_shared_graph_client", new_callable=AsyncMock) as mock_gc:
-        
+    with (
+        patch("src.web.routes.repos.get_shared_vector_client") as mock_vc,
+        patch("src.web.routes.repos.get_shared_graph_client", new_callable=AsyncMock) as mock_gc,
+    ):
         vc_instance = MagicMock()
         vc_instance.get_distinct_repos.return_value = ["repo_a", "repo_b"]
         vc_instance.count.return_value = 42
@@ -28,10 +29,11 @@ def test_list_repositories():
 
 
 def test_delete_repository_endpoint():
-    with patch("src.web.routes.repos.get_shared_vector_client") as mock_vc, \
-         patch("src.web.routes.repos.get_shared_graph_client", new_callable=AsyncMock) as mock_gc, \
-         patch("src.web.routes.repos.delete_repo_data", new_callable=AsyncMock) as mock_delete_graph:
-        
+    with (
+        patch("src.web.routes.repos.get_shared_vector_client") as mock_vc,
+        patch("src.web.routes.repos.get_shared_graph_client", new_callable=AsyncMock) as mock_gc,
+        patch("src.web.routes.repos.delete_repo_data", new_callable=AsyncMock) as mock_delete_graph,
+    ):
         vc_instance = MagicMock()
         mock_vc.return_value = vc_instance
 
@@ -51,10 +53,11 @@ def test_delete_repository_endpoint():
 
 
 def test_delete_repository_with_branch():
-    with patch("src.web.routes.repos.get_shared_vector_client") as mock_vc, \
-         patch("src.web.routes.repos.get_shared_graph_client", new_callable=AsyncMock) as mock_gc, \
-         patch("src.web.routes.repos.delete_repo_data", new_callable=AsyncMock) as mock_delete_graph:
-        
+    with (
+        patch("src.web.routes.repos.get_shared_vector_client") as mock_vc,
+        patch("src.web.routes.repos.get_shared_graph_client", new_callable=AsyncMock) as mock_gc,
+        patch("src.web.routes.repos.delete_repo_data", new_callable=AsyncMock) as mock_delete_graph,
+    ):
         vc_instance = MagicMock()
         mock_vc.return_value = vc_instance
 
@@ -68,4 +71,6 @@ def test_delete_repository_with_branch():
         assert data["branch"] == "dev"
 
         mock_delete_graph.assert_called_once_with(gc_instance, repo_id="AryanRacha/test-repo", branch="dev")
-        vc_instance.delete.assert_called_once_with(where={"$and": [{"repo": "AryanRacha/test-repo"}, {"branch": "dev"}]})
+        vc_instance.delete.assert_called_once_with(
+            where={"$and": [{"repo": "AryanRacha/test-repo"}, {"branch": "dev"}]}
+        )

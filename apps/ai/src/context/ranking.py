@@ -19,6 +19,7 @@ DEFAULT_BACKGROUND_SCORE: float = 0.3
 @dataclass
 class ScoringConfig:
     """Configurable scoring weights for deterministic ranking."""
+
     exact_match_score: float = DEFAULT_EXACT_MATCH_SCORE
     direct_definition_score: float = DEFAULT_DIRECT_DEFINITION_SCORE
     direct_relationship_score: float = DEFAULT_DIRECT_RELATIONSHIP_SCORE
@@ -51,7 +52,12 @@ class DeterministicRanker:
             base_score = self.config.exact_match_score
         elif item.type in (ContextItemType.SYMBOL, ContextItemType.FILE) and hop_count == 1:
             base_score = self.config.direct_definition_score
-        elif item.type in (ContextItemType.CALL_GRAPH, ContextItemType.DEPENDENCY, ContextItemType.TEST, ContextItemType.HERITAGE):
+        elif item.type in (
+            ContextItemType.CALL_GRAPH,
+            ContextItemType.DEPENDENCY,
+            ContextItemType.TEST,
+            ContextItemType.HERITAGE,
+        ):
             base_score = self.config.direct_relationship_score if hop_count == 1 else self.config.multi_hop_score
         elif item.type == ContextItemType.SEMANTIC_CODE:
             # Semantic items carry a raw similarity score in metadata (0.0 to 1.0)

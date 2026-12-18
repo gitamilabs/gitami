@@ -31,4 +31,3 @@ def test_resolve_relative_path_parent_dir():
 
     res = resolve_relative_path(importer, "../auth.types", known)
     assert res == "src/modules/auth/auth.types.ts"
-

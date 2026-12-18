@@ -72,9 +72,7 @@ class ContextEngine:
         self.graph_retriever = GraphRetriever(client=graph_client) if graph_client else None
         self.semantic_retriever = SemanticRetriever(client=vector_client) if vector_client else None
         self.source_retriever = SourceRetriever(default_repo_root=default_repo_root)
-        self.github_retriever = GitHubRetriever(
-            vector_client=vector_client, default_repo_root=default_repo_root
-        )
+        self.github_retriever = GitHubRetriever(vector_client=vector_client, default_repo_root=default_repo_root)
 
     async def retrieve(self, request: ContextRequest) -> ContextResult:
         """
@@ -272,4 +270,3 @@ def get_governed_engine(
         authorizer=authorizer,
         default_repo_root=default_repo_root,
     )
-

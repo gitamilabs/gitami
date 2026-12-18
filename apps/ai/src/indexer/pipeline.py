@@ -83,7 +83,7 @@ class RepositoryIndexer:
         Execute the canonical full indexing pipeline against an explicit commit SHA.
         Supports both on-disk git repository paths and pre-parsed in-memory results
         (e.g., from zero-disk tarball streaming).
-        
+
         Returns:
             Tuple[IndexJob, RepositoryIndexState, ValidationReport]
         """
@@ -131,7 +131,12 @@ class RepositoryIndexer:
         fatal_errors: List[str] = []
         warnings: List[str] = []
 
-        async def emit_stage(stage_name: str, status_name: str = "RUNNING", stage_stats: Optional[Dict[str, Any]] = None, stage_error: Optional[str] = None):
+        async def emit_stage(
+            stage_name: str,
+            status_name: str = "RUNNING",
+            stage_stats: Optional[Dict[str, Any]] = None,
+            stage_error: Optional[str] = None,
+        ):
             if stage_callback:
                 try:
                     s_data = stage_stats if stage_stats is not None else stats.model_dump()
@@ -178,7 +183,9 @@ class RepositoryIndexer:
                     if pr.errors:
                         stats.parse_errors += len(pr.errors)
                         warnings.extend([f"{pr.file_path}: {err}" for err in pr.errors])
-                await emit_stage("AST_ANALYSIS", "RUNNING", {"files_parsed": stats.files_parsed, "parse_errors": stats.parse_errors})
+                await emit_stage(
+                    "AST_ANALYSIS", "RUNNING", {"files_parsed": stats.files_parsed, "parse_errors": stats.parse_errors}
+                )
             else:
                 # Mode B: On-disk repository snapshot
                 if not repo_dir:
@@ -195,7 +202,11 @@ class RepositoryIndexer:
                     )
                     stats.files_discovered = len(discovered_files)
                     stats.files_skipped = skipped_count
-                    await emit_stage("DISCOVERY", "RUNNING", {"files_discovered": len(discovered_files), "files_skipped": skipped_count})
+                    await emit_stage(
+                        "DISCOVERY",
+                        "RUNNING",
+                        {"files_discovered": len(discovered_files), "files_skipped": skipped_count},
+                    )
 
                     job.stage = "AST_ANALYSIS"
                     job.progress = 45
@@ -216,7 +227,11 @@ class RepositoryIndexer:
                                 stats.files_skipped += 1
                         except Exception:
                             stats.parse_errors += 1
-                    await emit_stage("AST_ANALYSIS", "RUNNING", {"files_parsed": stats.files_parsed, "parse_errors": stats.parse_errors})
+                    await emit_stage(
+                        "AST_ANALYSIS",
+                        "RUNNING",
+                        {"files_parsed": stats.files_parsed, "parse_errors": stats.parse_errors},
+                    )
 
             # ── 4. Graph Indexing (Neo4j) ───────────────────────────────────
             if not validate_only and self.graph_client:
@@ -282,7 +297,13 @@ class RepositoryIndexer:
 
                 stats.entities_created = 1 + dirs_count + files_count + symbols_count
                 stats.relationships_created = (
-                    dirs_count + files_count + symbols_count + heritage_count + calls_count + imports_count + tests_count
+                    dirs_count
+                    + files_count
+                    + symbols_count
+                    + heritage_count
+                    + calls_count
+                    + imports_count
+                    + tests_count
                 )
             else:
                 # Synthetic count calculation for validation/dry runs
@@ -292,7 +313,11 @@ class RepositoryIndexer:
                     len(pr.calls) + len(pr.imports) + len(pr.heritage) for pr in parse_results
                 )
 
-            await emit_stage("GRAPH_INDEXING", "RUNNING", {"entities_created": stats.entities_created, "relationships_created": stats.relationships_created})
+            await emit_stage(
+                "GRAPH_INDEXING",
+                "RUNNING",
+                {"entities_created": stats.entities_created, "relationships_created": stats.relationships_created},
+            )
 
             # ── 5. Semantic Indexing (Optional / Decoupled) ─────────────────
             if self.vector_client:
@@ -319,19 +344,21 @@ class RepositoryIndexer:
                     curated_symbols = filter_repetitive_boilerplate(cleaned_symbols)
                     vector_entries = []
                     for sym in curated_symbols:
-                        vector_entries.append({
-                            "project_id": project_id,
-                            "team_id": team_id or "",
-                            "repo": repo_id,
-                            "branch": branch,
-                            "file_path": sym.file_path,
-                            "symbol": sym.name,
-                            "start_line": sym.start_line,
-                            "signature": sym.signature,
-                            "description": sym.docstring or f"{sym.kind} {sym.name} in {sym.file_path}",
-                            "code_body": sym.code_body,
-                            "commit_hash": resolved_sha,
-                        })
+                        vector_entries.append(
+                            {
+                                "project_id": project_id,
+                                "team_id": team_id or "",
+                                "repo": repo_id,
+                                "branch": branch,
+                                "file_path": sym.file_path,
+                                "symbol": sym.name,
+                                "start_line": sym.start_line,
+                                "signature": sym.signature,
+                                "description": sym.docstring or f"{sym.kind} {sym.name} in {sym.file_path}",
+                                "code_body": sym.code_body,
+                                "commit_hash": resolved_sha,
+                            }
+                        )
                     if vector_entries:
                         self.vector_client.add_code_entries_batch(vector_entries)
                 except Exception as vec_err:
@@ -422,10 +449,19 @@ class RepositoryIndexer:
             fatal_errors: List[str] = []
             warnings: List[str] = []
 
-            async def emit_stage(stage_name: str, status_name: str = "RUNNING", stage_stats: Optional[Dict[str, Any]] = None, stage_error: Optional[str] = None):
+            async def emit_stage(
+                stage_name: str,
+                status_name: str = "RUNNING",
+                stage_stats: Optional[Dict[str, Any]] = None,
+                stage_error: Optional[str] = None,
+            ):
                 if stage_callback:
                     try:
-                        s_data = stage_stats if stage_stats is not None else (stats.model_dump() if 'stats' in locals() else {})
+                        s_data = (
+                            stage_stats
+                            if stage_stats is not None
+                            else (stats.model_dump() if "stats" in locals() else {})
+                        )
                         res = stage_callback(stage_name, status_name, s_data, stage_error)
                         if asyncio.iscoroutine(res):
                             await res
@@ -546,10 +582,7 @@ class RepositoryIndexer:
             if current_state:
                 if current_state.status != IndexStateStatus.READY:
                     return await fallback_to_full(f"Previous index state is '{current_state.status}'.")
-                if (
-                    current_state.schema_version != SCHEMA_VERSION
-                    or current_state.parser_version != PARSER_VERSION
-                ):
+                if current_state.schema_version != SCHEMA_VERSION or current_state.parser_version != PARSER_VERSION:
                     return await fallback_to_full("Schema or parser version incompatibility detected.")
 
             # ── 4. Git diff calculation & ancestry validation ────────────────────
@@ -623,13 +656,13 @@ class RepositoryIndexer:
 
             # Safety threshold check
             if not diff_res.is_safe_incremental:
-                return await fallback_to_full(
-                    f"Incremental indexing unsafe ({diff_res.fallback_reason})."
-                )
+                return await fallback_to_full(f"Incremental indexing unsafe ({diff_res.fallback_reason}).")
 
             # Trivial idempotency check (same commit)
             if resolved_base_sha == resolved_target_sha:
-                logger.info(f"Target commit {resolved_target_sha} == base commit {resolved_base_sha}. Idempotent no-op.")
+                logger.info(
+                    f"Target commit {resolved_target_sha} == base commit {resolved_base_sha}. Idempotent no-op."
+                )
                 job = IndexJob(
                     project_id=project_id,
                     team_id=team_id,
@@ -714,8 +747,7 @@ class RepositoryIndexer:
                             f.old_path for f in diff_res.renamed if f.old_path
                         )
                         affected_to_rewire = [
-                            p for p in affected_files
-                            if p not in all_directly_changed and p not in deleted_paths
+                            p for p in affected_files if p not in all_directly_changed and p not in deleted_paths
                         ]
                         stats.files_affected = len(affected_to_rewire)
 
@@ -812,8 +844,12 @@ class RepositoryIndexer:
                         job.progress = 75
                         directly_changed_prs = added_prs + modified_prs
                         if directly_changed_prs:
-                            h_cnt = await graph_indexer.index_heritage(repo_id, resolved_target_sha, directly_changed_prs)
-                            c_cnt, i_cnt = await graph_indexer.index_calls_and_imports(repo_id, resolved_target_sha, directly_changed_prs)
+                            h_cnt = await graph_indexer.index_heritage(
+                                repo_id, resolved_target_sha, directly_changed_prs
+                            )
+                            c_cnt, i_cnt = await graph_indexer.index_calls_and_imports(
+                                repo_id, resolved_target_sha, directly_changed_prs
+                            )
                             t_cnt = await graph_indexer.index_tests(repo_id, resolved_target_sha, directly_changed_prs)
                             stats.relationships_created += h_cnt + c_cnt + i_cnt + t_cnt
 
@@ -912,19 +948,21 @@ class RepositoryIndexer:
                             curated_inc_symbols = filter_repetitive_boilerplate(cleaned_inc_symbols)
                             inc_vector_entries = []
                             for sym in curated_inc_symbols:
-                                inc_vector_entries.append({
-                                    "project_id": project_id,
-                                    "team_id": team_id or "",
-                                    "repo": repo_id,
-                                    "branch": branch,
-                                    "file_path": sym.file_path,
-                                    "symbol": sym.name,
-                                    "start_line": sym.start_line,
-                                    "signature": sym.signature,
-                                    "description": sym.docstring or f"{sym.kind} {sym.name} in {sym.file_path}",
-                                    "code_body": sym.code_body,
-                                    "commit_hash": resolved_target_sha,
-                                })
+                                inc_vector_entries.append(
+                                    {
+                                        "project_id": project_id,
+                                        "team_id": team_id or "",
+                                        "repo": repo_id,
+                                        "branch": branch,
+                                        "file_path": sym.file_path,
+                                        "symbol": sym.name,
+                                        "start_line": sym.start_line,
+                                        "signature": sym.signature,
+                                        "description": sym.docstring or f"{sym.kind} {sym.name} in {sym.file_path}",
+                                        "code_body": sym.code_body,
+                                        "commit_hash": resolved_target_sha,
+                                    }
+                                )
                             pending_vector_batch = inc_vector_entries
                             if inc_vector_entries:
                                 self.vector_client.add_code_entries_batch(inc_vector_entries)
@@ -974,7 +1012,9 @@ class RepositoryIndexer:
                     state.status = IndexStateStatus.DEGRADED_VECTOR
                     state.pending_target_sha = resolved_target_sha
                     state.pending_vector_entries = pending_vector_batch
-                    state.indexing_error = "Vector store embedding failed. Code graph synchronized in DEGRADED_VECTOR state."
+                    state.indexing_error = (
+                        "Vector store embedding failed. Code graph synchronized in DEGRADED_VECTOR state."
+                    )
                 else:
                     job.transition_to(IndexJobStatus.COMPLETED, stage="COMPLETED")
                     if current_state:
@@ -1080,4 +1120,3 @@ class RepositoryIndexer:
             indexed_commit_sha=target_sha or "HEAD",
             status=IndexStateStatus.READY,
         )
-

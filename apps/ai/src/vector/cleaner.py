@@ -9,7 +9,7 @@ from src.parsing.models import SymbolNode
 
 def detect_script(text: str) -> str:
     """Detect the dominant script category of a text sample.
-    
+
     Returns one of: 'cjk', 'indic', 'arabic', 'latin', or 'generic'.
     """
     if not text:
@@ -29,7 +29,10 @@ def detect_script(text: str) -> str:
         name = unicodedata.name(ch, "")
         if "CJK" in name or "HIRAGANA" in name or "KATAKANA" in name or "HANGUL" in name:
             cjk_count += 1
-        elif any(script in name for script in ("DEVANAGARI", "BENGALI", "TAMIL", "TELUGU", "GUJARATI", "KANNADA", "MALAYALAM")):
+        elif any(
+            script in name
+            for script in ("DEVANAGARI", "BENGALI", "TAMIL", "TELUGU", "GUJARATI", "KANNADA", "MALAYALAM")
+        ):
             indic_count += 1
         elif "ARABIC" in name:
             arabic_count += 1
@@ -50,7 +53,6 @@ def detect_script(text: str) -> str:
         return "latin"
 
     return "generic"
-
 
 
 # Script-aware minimum character thresholds for meaningful semantic content
@@ -87,7 +89,7 @@ TRIVIAL_BODY_PATTERNS: Set[str] = {
 
 def clean_code_symbol(sym: SymbolNode) -> Optional[SymbolNode]:
     """Tiered smart cleaning for a parsed code symbol.
-    
+
     Returns the cleaned SymbolNode, or None if the symbol is trivial noise.
     """
     docstring = (sym.docstring or "").strip()
@@ -119,7 +121,7 @@ def filter_repetitive_boilerplate(
     max_body_len: int = 150,
 ) -> List[SymbolNode]:
     """Pre-ingestion repetitive pattern detection and boilerplate deduplication.
-    
+
     Filters out short, identical method bodies appearing repeatedly across the repository
     (e.g., auto-generated getters, standard pass-through stubs).
     """

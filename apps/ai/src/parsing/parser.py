@@ -19,7 +19,9 @@ class LanguageRegistry:
     _extractors: Dict[str, BaseExtractor] = {}
 
     @classmethod
-    def get_language_and_extractor(cls, extension: str) -> Optional[tuple[Optional[Language], Optional[BaseExtractor], str]]:
+    def get_language_and_extractor(
+        cls, extension: str
+    ) -> Optional[tuple[Optional[Language], Optional[BaseExtractor], str]]:
         ext = extension.lower()
         if ext in (".py",):
             if "python" not in cls._languages:
@@ -52,8 +54,24 @@ class LanguageRegistry:
             return cls._languages["tsx"], cls._extractors["tsx"], "tsx"
 
         elif ext in (
-            ".json", ".yaml", ".yml", ".md", ".txt", ".html", ".css", ".sh",
-            ".toml", ".env", ".sql", ".rs", ".go", ".java", ".c", ".cpp", ".h", ".hpp"
+            ".json",
+            ".yaml",
+            ".yml",
+            ".md",
+            ".txt",
+            ".html",
+            ".css",
+            ".sh",
+            ".toml",
+            ".env",
+            ".sql",
+            ".rs",
+            ".go",
+            ".java",
+            ".c",
+            ".cpp",
+            ".h",
+            ".hpp",
         ):
             return None, None, ext[1:]
 
@@ -126,7 +144,17 @@ class CodeParser:
         if not root.is_dir():
             return []
 
-        ignore = ignore_dirs or {".git", "node_modules", ".venv", "__pycache__", "build", "dist", ".next", "out", "coverage"}
+        ignore = ignore_dirs or {
+            ".git",
+            "node_modules",
+            ".venv",
+            "__pycache__",
+            "build",
+            "dist",
+            ".next",
+            "out",
+            "coverage",
+        }
         results = []
 
         for p in root.rglob("*"):
@@ -136,4 +164,3 @@ class CodeParser:
                     results.append(res)
 
         return results
-

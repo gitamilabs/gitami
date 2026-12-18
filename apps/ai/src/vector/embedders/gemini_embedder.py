@@ -1,4 +1,5 @@
 """Gemini embedding model implementation using google-genai SDK."""
+
 import time
 from typing import Any, Dict, cast
 
@@ -16,6 +17,7 @@ class GeminiEmbedder(EmbeddingFunction):
 
     def __init__(self, api_key: str, model_name: str = "models/gemini-embedding-001"):
         from google import genai
+
         self._client = genai.Client(api_key=api_key)
         self.model_name = model_name
 
@@ -54,11 +56,7 @@ class GeminiEmbedder(EmbeddingFunction):
                             model=self.model_name,
                             contents=doc,
                         )
-                        vals = (
-                            res.embeddings[0].values
-                            if res.embeddings and res.embeddings[0].values
-                            else None
-                        )
+                        vals = res.embeddings[0].values if res.embeddings and res.embeddings[0].values else None
                         embeddings.append(vals or [0.0] * self.dimension)
                     except Exception:
                         embeddings.append([0.0] * self.dimension)

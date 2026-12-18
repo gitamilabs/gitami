@@ -32,6 +32,7 @@ def client(mock_embedder):
     ):
         importlib.reload(cfg_module)
         from src.vector.client import VectorKBClient
+
         return VectorKBClient()
 
 
@@ -97,7 +98,8 @@ async def test_get_entire_graph_project_scoping():
 
     assert mock_client.execute_query.called
     scoped_calls = [
-        call for call in mock_client.execute_query.call_args_list
+        call
+        for call in mock_client.execute_query.call_args_list
         if len(call[0]) > 1 and isinstance(call[0][1], dict) and "project_id" in call[0][1]
     ]
     assert len(scoped_calls) >= 4  # Repository, Directory, File, Symbol
@@ -163,7 +165,11 @@ def test_generate_doc_id_bounds_and_determinism():
     # path = "src/configs/constants.ts"
     # symbol = "VerificationTokenType"
     long_symbol = "VeryLongSymbolNameExceedingStandardLengthsForTypeScriptAndPythonIdentifiersWithExtremeDetail" * 3
-    long_path = "deeply/nested/directory/structure/inside/a/monorepo/packages/backend/src/components/" + ("sub/" * 10) + "file.ts"
+    long_path = (
+        "deeply/nested/directory/structure/inside/a/monorepo/packages/backend/src/components/"
+        + ("sub/" * 10)
+        + "file.ts"
+    )
     project_id = "64cdcea4-b86a-4c3d-b148-d4c9f46b9db8"
     repo = "AryanRacha/nodejs-backend-template"
     branch = "feature/experimental-branch-with-long-name"
@@ -209,4 +215,3 @@ def test_add_code_entries_batch_uses_bounded_ids(client):
     doc_id = stored_ids[0]
     assert len(doc_id.encode("utf-8")) <= 64
     assert doc_id.startswith("code_")
-

@@ -127,24 +127,28 @@ class BenchmarkReportGenerator:
             rate = stats.get("recall", 0.0) * 100
             lines.append(f"| **{cat.capitalize()}** | {det} | {tot} | {rate:.1f}% |")
 
-        lines.extend([
-            "",
-            "## 3. Severity Breakdown",
-            "",
-            "| Severity | Detection Rate |",
-            "| :--- | :--- |",
-        ])
+        lines.extend(
+            [
+                "",
+                "## 3. Severity Breakdown",
+                "",
+                "| Severity | Detection Rate |",
+                "| :--- | :--- |",
+            ]
+        )
 
         for sev, rate in sorted(aggregate_score.severity_detection_rates.items()):
             lines.append(f"| **{sev.capitalize()}** | {rate * 100:.1f}% |")
 
-        lines.extend([
-            "",
-            "## 4. Per-Testcase Summary",
-            "",
-            "| Case ID | Dataset | Precision | Recall | F1 Score | TP/FP/FN | Latency |",
-            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
-        ])
+        lines.extend(
+            [
+                "",
+                "## 4. Per-Testcase Summary",
+                "",
+                "| Case ID | Dataset | Precision | Recall | F1 Score | TP/FP/FN | Latency |",
+                "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+            ]
+        )
 
         for c in case_scores:
             p_pct = f"{c.precision * 100:.0f}%"
@@ -224,13 +228,13 @@ def compare_benchmark_runs(baseline_json_path: Path, candidate_json_path: Path) 
     if improvements:
         lines.append(f"### 🎉 Improvements ({len(improvements)} cases)")
         for cid, bf, cf in improvements:
-            lines.append(f"- **`{cid}`**: F1 improved from `{bf:.2f}` to `{cf:.2f}` (+{cf-bf:.2f})")
+            lines.append(f"- **`{cid}`**: F1 improved from `{bf:.2f}` to `{cf:.2f}` (+{cf - bf:.2f})")
         lines.append("")
 
     if regressions:
         lines.append(f"### ⚠️ Regressions ({len(regressions)} cases)")
         for cid, bf, cf in regressions:
-            lines.append(f"- **`{cid}`**: F1 dropped from `{bf:.2f}` to `{cf:.2f}` ({cf-bf:.2f})")
+            lines.append(f"- **`{cid}`**: F1 dropped from `{bf:.2f}` to `{cf:.2f}` ({cf - bf:.2f})")
         lines.append("")
 
     if not improvements and not regressions:

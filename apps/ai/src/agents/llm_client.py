@@ -64,33 +64,18 @@ class DualLLMClient:
         local_timeout: Optional[float] = None,
     ):
         self.gemini_key = (
-            gemini_api_key
-            or settings.gemini_api_key
-            or os.getenv("GEMINI_API_KEY")
-            or os.getenv("GOOGLE_API_KEY")
+            gemini_api_key or settings.gemini_api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
         )
-        self.groq_key = (
-            groq_api_key
-            or settings.groq_api_key
-            or os.getenv("GROQ_API_KEY")
-        )
+        self.groq_key = groq_api_key or settings.groq_api_key or os.getenv("GROQ_API_KEY")
 
         self.local_url = (
-            local_llm_url
-            or os.getenv("LOCAL_LLM_URL")
-            or settings.local_llm_url
-            or "http://localhost:11434/v1"
+            local_llm_url or os.getenv("LOCAL_LLM_URL") or settings.local_llm_url or "http://localhost:11434/v1"
         )
         self.local_api_key = (
-            local_llm_api_key
-            or os.getenv("LOCAL_LLM_API_KEY")
-            or settings.local_llm_api_key
-            or "ollama"
+            local_llm_api_key or os.getenv("LOCAL_LLM_API_KEY") or settings.local_llm_api_key or "ollama"
         )
         self.local_timeout = (
-            local_timeout
-            or float(os.getenv("LOCAL_LLM_TIMEOUT", "60.0"))
-            or settings.local_llm_timeout
+            local_timeout or float(os.getenv("LOCAL_LLM_TIMEOUT", "60.0")) or settings.local_llm_timeout
         )
 
         self.local_orchestrator_model = (
@@ -100,24 +85,15 @@ class DualLLMClient:
             or "qwen2.5-coder:3b"
         )
         self.local_worker_model = (
-            local_worker_model
-            or os.getenv("LOCAL_WORKER_MODEL")
-            or settings.local_worker_model
-            or "qwen2.5-coder:1.5b"
+            local_worker_model or os.getenv("LOCAL_WORKER_MODEL") or settings.local_worker_model or "qwen2.5-coder:1.5b"
         )
 
         self.orchestrator_provider = (
-            orchestrator_provider
-            or os.getenv("ORCHESTRATOR_PROVIDER")
-            or settings.orchestrator_provider
-            or "auto"
+            orchestrator_provider or os.getenv("ORCHESTRATOR_PROVIDER") or settings.orchestrator_provider or "auto"
         ).lower()
 
         self.worker_provider = (
-            worker_provider
-            or os.getenv("WORKER_PROVIDER")
-            or settings.worker_provider
-            or "auto"
+            worker_provider or os.getenv("WORKER_PROVIDER") or settings.worker_provider or "auto"
         ).lower()
 
         self.has_gemini = bool(self.gemini_key)
@@ -132,6 +108,7 @@ class DualLLMClient:
         if not self._genai_client and self.has_gemini:
             try:
                 from google import genai
+
                 self._genai_client = genai.Client(api_key=self.gemini_key)
             except Exception as e:
                 logger.error(f"Failed to instantiate Google GenAI Client: {e}")
@@ -141,6 +118,7 @@ class DualLLMClient:
         if not self._groq_client and self.has_groq:
             try:
                 from groq import AsyncGroq
+
                 self._groq_client = AsyncGroq(api_key=self.groq_key)
             except Exception as e:
                 logger.error(f"Failed to instantiate Groq Client: {e}")
@@ -150,6 +128,7 @@ class DualLLMClient:
         if not self._local_client and self.has_local:
             try:
                 from openai import AsyncOpenAI
+
                 self._local_client = AsyncOpenAI(
                     base_url=self.local_url,
                     api_key=self.local_api_key or "ollama",
@@ -398,9 +377,7 @@ class DualLLMClient:
             "Refer to the cited source cards below for file snippets, line numbers, and symbol definitions."
         )
 
-    async def run_worker(
-        self, prompt: str, system_prompt: str, json_mode: bool = True
-    ) -> str:
+    async def run_worker(self, prompt: str, system_prompt: str, json_mode: bool = True) -> str:
         """
         Executes worker node sub-tasks (diff hunk review, AST analysis, issue extraction).
         Routes according to worker_provider ('local', 'groq', 'gemini', 'auto').
@@ -420,9 +397,7 @@ class DualLLMClient:
                 return res
             if self.has_groq:
                 logger.info("Local worker offline, falling back to Groq")
-                res = await self._call_groq(
-                    prompt, system_prompt, temperature=0.1, json_mode=json_mode
-                )
+                res = await self._call_groq(prompt, system_prompt, temperature=0.1, json_mode=json_mode)
                 if res:
                     return res
             if self.has_gemini:
@@ -434,9 +409,7 @@ class DualLLMClient:
         # 2. Groq preference
         elif provider == "groq":
             if self.has_groq:
-                res = await self._call_groq(
-                    prompt, system_prompt, temperature=0.2, json_mode=json_mode
-                )
+                res = await self._call_groq(prompt, system_prompt, temperature=0.2, json_mode=json_mode)
                 if res:
                     return res
             res = await self._call_local(
@@ -469,18 +442,14 @@ class DualLLMClient:
             if res:
                 return res
             if self.has_groq:
-                res = await self._call_groq(
-                    prompt, system_prompt, temperature=0.2, json_mode=json_mode
-                )
+                res = await self._call_groq(prompt, system_prompt, temperature=0.2, json_mode=json_mode)
                 if res:
                     return res
 
         # 4. Auto mode: Groq -> Local -> Gemini
         else:
             if self.has_groq:
-                res = await self._call_groq(
-                    prompt, system_prompt, temperature=0.2, json_mode=json_mode
-                )
+                res = await self._call_groq(prompt, system_prompt, temperature=0.2, json_mode=json_mode)
                 if res:
                     return res
             res = await self._call_local(
@@ -499,13 +468,9 @@ class DualLLMClient:
 
         return "[Worker Node - Offline Mode] Hunk analysis completed."
 
-    async def call_orchestrator_json(
-        self, prompt: str, system_prompt: str, max_tokens: Optional[int] = 350
-    ) -> str:
+    async def call_orchestrator_json(self, prompt: str, system_prompt: str, max_tokens: Optional[int] = 350) -> str:
         """Helper to invoke the active Orchestrator with structured JSON expectation."""
-        return await self.run_orchestrator(
-            prompt, system_prompt, json_mode=True, max_tokens=max_tokens
-        )
+        return await self.run_orchestrator(prompt, system_prompt, json_mode=True, max_tokens=max_tokens)
 
     async def plan_tool_calls(self, user_query: str, repo_id: str) -> List[Dict[str, Any]]:
         """
@@ -513,12 +478,9 @@ class DualLLMClient:
         Returns a list of tool call dictionaries: [{"tool_name": "...", "args": {...}}]
         """
         from src.prompts import get_prompt
+
         system_prompt = get_prompt("tool_planner")
-        user_prompt = (
-            f"Repository ID: '{repo_id}'\n"
-            f"User Query: '{user_query}'\n"
-            f"Select the best tool(s) to execute."
-        )
+        user_prompt = f"Repository ID: '{repo_id}'\nUser Query: '{user_query}'\nSelect the best tool(s) to execute."
 
         raw_response = await self.call_orchestrator_json(user_prompt, system_prompt)
 

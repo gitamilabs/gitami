@@ -10,12 +10,14 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 INTERNAL_AUTH_HEADER = "X-Gitami-Internal-Auth"
 DEFAULT_MAX_DRIFT_MS = 60_000
-DEFAULT_WHITELIST_PATHS: frozenset[str] = frozenset({
-    "/api/health",
-    "/health",
-    "/docs",
-    "/openapi.json",
-})
+DEFAULT_WHITELIST_PATHS: frozenset[str] = frozenset(
+    {
+        "/api/health",
+        "/health",
+        "/docs",
+        "/openapi.json",
+    }
+)
 
 
 def sign_internal_token(
@@ -121,11 +123,7 @@ class InternalServiceAuthMiddleware:
     ):
         self.app = app
         self.secret = secret
-        self.whitelist_paths = (
-            set(whitelist_paths)
-            if whitelist_paths is not None
-            else set(DEFAULT_WHITELIST_PATHS)
-        )
+        self.whitelist_paths = set(whitelist_paths) if whitelist_paths is not None else set(DEFAULT_WHITELIST_PATHS)
         self.max_drift_ms = max_drift_ms
 
     def _is_whitelisted(self, path: str) -> bool:

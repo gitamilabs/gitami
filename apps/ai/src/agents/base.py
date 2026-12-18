@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class AgentResult:
     """Standardized result wrapper across all Gitami agents."""
+
     agent_name: str
     status: str  # "completed", "failed", "requires_approval"
     summary: str
@@ -64,13 +65,9 @@ class BaseAgent:
         self.graph_client = graph_client or Neo4jClient()
         self.vector_client = vector_client or VectorKBClient()
 
-    def get_context_engine(
-        self, repo_id: str, project_id: Optional[str] = None
-    ) -> ContextEngine:
+    def get_context_engine(self, repo_id: str, project_id: Optional[str] = None) -> ContextEngine:
         """Constructs an authorized ContextEngine instance for the target repository."""
-        return get_governed_engine(
-            repo_id, self.graph_client, self.vector_client, project_id=project_id
-        )
+        return get_governed_engine(repo_id, self.graph_client, self.vector_client, project_id=project_id)
 
     async def fetch_governed_context(
         self,

@@ -58,17 +58,13 @@ async def _run_context_engine(
     return await engine.retrieve(req)
 
 
-async def tool_get_repo_structure(
-    client: Neo4jClient, repo_id: str, branch: str = "main"
-) -> str:
+async def tool_get_repo_structure(client: Neo4jClient, repo_id: str, branch: str = "main") -> str:
     """Retrieve full file and symbol hierarchy for a repository."""
     records = await get_repo_structure(client, repo_id=repo_id, branch=branch)
     return json.dumps({"repo_id": repo_id, "branch": branch, "files": records}, indent=2)
 
 
-async def tool_get_symbol_details(
-    client: Neo4jClient, repo_id: str, qualified_name: str, branch: str = "main"
-) -> str:
+async def tool_get_symbol_details(client: Neo4jClient, repo_id: str, qualified_name: str, branch: str = "main") -> str:
     """Retrieve detailed properties, callers, and callees for a given symbol or file qualified_name."""
     qname_clean = qualified_name.strip()
 
@@ -80,26 +76,29 @@ async def tool_get_symbol_details(
             all_callees: List[str] = []
             defined_symbols: List[Dict[str, Any]] = []
             for r in recs:
-                defined_symbols.append({
-                    "name": r["symbol"],
-                    "kind": r["kind"],
-                    "signature": r.get("signature"),
-                })
+                defined_symbols.append(
+                    {
+                        "name": r["symbol"],
+                        "kind": r["kind"],
+                        "signature": r.get("signature"),
+                    }
+                )
                 all_callers.extend([c for c in r.get("callers", []) if c])
                 all_callees.extend([c for c in r.get("callees", []) if c])
 
-            return json.dumps({
-                "query_target": qname_clean,
-                "target_type": "file",
-                "matched_file": recs[0]["file_path"],
-                "defined_symbols": defined_symbols,
-                "callers": list(set(all_callers)),
-                "callees": list(set(all_callees)),
-            }, indent=2)
+            return json.dumps(
+                {
+                    "query_target": qname_clean,
+                    "target_type": "file",
+                    "matched_file": recs[0]["file_path"],
+                    "defined_symbols": defined_symbols,
+                    "callers": list(set(all_callers)),
+                    "callees": list(set(all_callees)),
+                },
+                indent=2,
+            )
 
-        return json.dumps({
-            "error": f"Symbol or File matching '{qualified_name}' not found in repo '{repo_id}'"
-        })
+        return json.dumps({"error": f"Symbol or File matching '{qualified_name}' not found in repo '{repo_id}'"})
 
     name = sym.get("name", "")
     dependents = await get_dependents(client, repo_id, branch, callee_name=name)
@@ -107,11 +106,14 @@ async def tool_get_symbol_details(
         client, repo_id, branch, caller_qualified_name=sym.get("qualified_name", qualified_name)
     )
 
-    return json.dumps({
-        "symbol": sym,
-        "callers": dependents,
-        "callees": dependencies,
-    }, indent=2)
+    return json.dumps(
+        {
+            "symbol": sym,
+            "callers": dependents,
+            "callees": dependencies,
+        },
+        indent=2,
+    )
 
 
 async def tool_get_blast_radius(
@@ -119,54 +121,55 @@ async def tool_get_blast_radius(
 ) -> str:
     """Compute downstream ripple effect risk score and affected symbols for a list of changed symbol or file names."""
     res = await compute_blast_radius(client, repo_id, branch, changed_symbols)
-    return json.dumps({
-        "risk_score": res.risk_score,
-        "total_affected": res.total_affected,
-        "changed_symbols": res.changed_symbols,
-        "affected_symbols": [
-            {
-                "qualified_name": a.qualified_name,
-                "file_path": a.file_path,
-                "depth": a.depth,
-                "fan_in": a.fan_in,
-            }
-            for a in res.affected_symbols
-        ],
-    }, indent=2)
-
-
-async def tool_get_file_dependencies(
-    client: Neo4jClient, repo_id: str, file_path: str, branch: str = "main"
-) -> str:
-    """Get internal and external dependencies for a file, plus other files that depend on it."""
-    records = await get_file_dependencies(
-        client, repo_id=repo_id, branch=branch, file_path=file_path.strip()
+    return json.dumps(
+        {
+            "risk_score": res.risk_score,
+            "total_affected": res.total_affected,
+            "changed_symbols": res.changed_symbols,
+            "affected_symbols": [
+                {
+                    "qualified_name": a.qualified_name,
+                    "file_path": a.file_path,
+                    "depth": a.depth,
+                    "fan_in": a.fan_in,
+                }
+                for a in res.affected_symbols
+            ],
+        },
+        indent=2,
     )
+
+
+async def tool_get_file_dependencies(client: Neo4jClient, repo_id: str, file_path: str, branch: str = "main") -> str:
+    """Get internal and external dependencies for a file, plus other files that depend on it."""
+    records = await get_file_dependencies(client, repo_id=repo_id, branch=branch, file_path=file_path.strip())
     if not records:
-        return json.dumps({
-            "file_path": file_path,
-            "error": f"File matching '{file_path}' not found in repo '{repo_id}'",
-            "imported_by_files": [],
-            "imports_files": [],
-            "external_packages": [],
-        }, indent=2)
+        return json.dumps(
+            {
+                "file_path": file_path,
+                "error": f"File matching '{file_path}' not found in repo '{repo_id}'",
+                "imported_by_files": [],
+                "imports_files": [],
+                "external_packages": [],
+            },
+            indent=2,
+        )
 
     rec = records[0]
-    return json.dumps({
-        "file_path": rec.get("file_path", file_path),
-        "imported_by_files": [x for x in rec.get("imported_by_files", []) if x],
-        "imports_files": [x for x in rec.get("imports_files", []) if x],
-        "external_packages": [x for x in rec.get("external_packages", []) if x],
-    }, indent=2)
-
-
-async def tool_search_symbols(
-    client: Neo4jClient, repo_id: str, query_str: str, branch: str = "main"
-) -> str:
-    """Fuzzy search symbol names matching query string."""
-    records = await search_symbols(
-        client, repo_id=repo_id, branch=branch, query_str=query_str.strip()
+    return json.dumps(
+        {
+            "file_path": rec.get("file_path", file_path),
+            "imported_by_files": [x for x in rec.get("imported_by_files", []) if x],
+            "imports_files": [x for x in rec.get("imports_files", []) if x],
+            "external_packages": [x for x in rec.get("external_packages", []) if x],
+        },
+        indent=2,
     )
+
+
+async def tool_search_symbols(client: Neo4jClient, repo_id: str, query_str: str, branch: str = "main") -> str:
+    """Fuzzy search symbol names matching query string."""
+    records = await search_symbols(client, repo_id=repo_id, branch=branch, query_str=query_str.strip())
     return json.dumps(records, indent=2)
 
 
@@ -254,27 +257,19 @@ async def tool_hybrid_search(
     res_dict["graph_hits"] = [
         {
             "name": it.get("title", "").replace("Symbol: ", "").replace("File: ", ""),
-            "qualified_name": it.get("source", {}).get("entity_uid")
-            or it.get("source", {}).get("file_path", ""),
+            "qualified_name": it.get("source", {}).get("entity_uid") or it.get("source", {}).get("file_path", ""),
             "file_path": it.get("source", {}).get("file_path", ""),
         }
         for it in items
-        if it.get("source", {}).get("kind") == "graph"
-        or it.get("source", {}).get("provider") in ("graph", "neo4j")
+        if it.get("source", {}).get("kind") == "graph" or it.get("source", {}).get("provider") in ("graph", "neo4j")
     ]
     return json.dumps(res_dict, indent=2)
 
 
-async def tool_get_file_content(
-    repo_id: str, file_path: str, branch: str = "main"
-) -> str:
+async def tool_get_file_content(repo_id: str, file_path: str, branch: str = "main") -> str:
     """Fetch raw source code, documentation, or configuration file contents from repository (GitHub remote or in-memory)."""
     clean_path = file_path.strip().lstrip("/").lstrip("\\")
-    token = (
-        getattr(settings, "github_token", None)
-        or os.environ.get("GITHUB_TOKEN")
-        or os.environ.get("GH_TOKEN")
-    )
+    token = getattr(settings, "github_token", None) or os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
 
     headers = {"User-Agent": "GitAmi-Agent"}
     if token:
@@ -301,13 +296,16 @@ async def tool_get_file_content(
                         if resp.status_code == 200:
                             text = resp.text
                             lines = text.splitlines()
-                            return json.dumps({
-                                "file_path": p_cand,
-                                "lines_count": len(lines),
-                                "content": text[:5000],
-                                "truncated": len(text) > 5000,
-                                "source": "github_remote",
-                            }, indent=2)
+                            return json.dumps(
+                                {
+                                    "file_path": p_cand,
+                                    "lines_count": len(lines),
+                                    "content": text[:5000],
+                                    "truncated": len(text) > 5000,
+                                    "source": "github_remote",
+                                },
+                                indent=2,
+                            )
                     except Exception:
                         continue
 
@@ -328,21 +326,27 @@ async def tool_get_file_content(
         try:
             text = target_file.read_text(encoding="utf-8", errors="ignore")
             lines = text.splitlines()
-            return json.dumps({
-                "file_path": file_path,
-                "lines_count": len(lines),
-                "content": text[:5000],
-                "truncated": len(text) > 5000,
-                "source": "local_repository",
-            }, indent=2)
+            return json.dumps(
+                {
+                    "file_path": file_path,
+                    "lines_count": len(lines),
+                    "content": text[:5000],
+                    "truncated": len(text) > 5000,
+                    "source": "local_repository",
+                },
+                indent=2,
+            )
         except Exception as e:
             return json.dumps({"error": f"Failed to read file '{file_path}': {str(e)}"})
 
-    return json.dumps({
-        "error": f"File '{file_path}' not found in repository '{repo_id}'",
-        "file_path": file_path,
-        "content": "",
-    }, indent=2)
+    return json.dumps(
+        {
+            "error": f"File '{file_path}' not found in repository '{repo_id}'",
+            "file_path": file_path,
+            "content": "",
+        },
+        indent=2,
+    )
 
 
 async def tool_retrieve_context(
@@ -418,14 +422,10 @@ async def execute_tool_by_name(
                 or tool_args.get("symbol")
                 or ""
             )
-            return await tool_get_symbol_details(
-                graph_client, repo_id=repo_id, qualified_name=qname, branch=branch
-            )
+            return await tool_get_symbol_details(graph_client, repo_id=repo_id, qualified_name=qname, branch=branch)
         elif tool_name == "get_file_dependencies":
             fpath = tool_args.get("file_path") or tool_args.get("file") or tool_args.get("path") or ""
-            return await tool_get_file_dependencies(
-                graph_client, repo_id=repo_id, file_path=fpath, branch=branch
-            )
+            return await tool_get_file_dependencies(graph_client, repo_id=repo_id, file_path=fpath, branch=branch)
         elif tool_name == "get_file_content":
             fpath = tool_args.get("file_path") or tool_args.get("file") or tool_args.get("path") or "README.md"
             return await tool_get_file_content(repo_id=repo_id, file_path=fpath, branch=branch)
@@ -439,9 +439,7 @@ async def execute_tool_by_name(
             )
             if isinstance(syms, str):
                 syms = [syms]
-            return await tool_get_blast_radius(
-                graph_client, repo_id=repo_id, changed_symbols=syms, branch=branch
-            )
+            return await tool_get_blast_radius(graph_client, repo_id=repo_id, changed_symbols=syms, branch=branch)
         elif tool_name == "get_repo_structure":
             return await tool_get_repo_structure(graph_client, repo_id=repo_id, branch=branch)
         elif tool_name == "search_symbols":
@@ -452,9 +450,7 @@ async def execute_tool_by_name(
                 or tool_args.get("symbol")
                 or ""
             )
-            return await tool_search_symbols(
-                graph_client, repo_id=repo_id, query_str=query, branch=branch
-            )
+            return await tool_search_symbols(graph_client, repo_id=repo_id, query_str=query, branch=branch)
         else:
             query = tool_args.get("query", str(tool_args))
             return await tool_hybrid_search(

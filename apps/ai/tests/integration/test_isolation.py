@@ -32,10 +32,7 @@ async def test_multi_repo_isolation_logic():
 
         elif "RETURN properties(s) AS symbol" in query:
             res = [
-                v
-                for k, v in db.items()
-                if k[0].lower() == (repo_id or "").lower()
-                and (not branch or k[1] == branch)
+                v for k, v in db.items() if k[0].lower() == (repo_id or "").lower() and (not branch or k[1] == branch)
             ]
             return [{"symbol": r} for r in res]
 
@@ -44,8 +41,24 @@ async def test_multi_repo_isolation_logic():
     mock_client = AsyncMock()
     mock_client.execute_query.side_effect = fake_execute_query
 
-    sym_a = SymbolNode(name="funcA", kind="function", file_path="a.py", language="python", start_line=1, end_line=5, qualified_name="a.py::funcA")
-    sym_b = SymbolNode(name="funcB", kind="function", file_path="b.py", language="python", start_line=1, end_line=5, qualified_name="b.py::funcB")
+    sym_a = SymbolNode(
+        name="funcA",
+        kind="function",
+        file_path="a.py",
+        language="python",
+        start_line=1,
+        end_line=5,
+        qualified_name="a.py::funcA",
+    )
+    sym_b = SymbolNode(
+        name="funcB",
+        kind="function",
+        file_path="b.py",
+        language="python",
+        start_line=1,
+        end_line=5,
+        qualified_name="b.py::funcB",
+    )
 
     # Ingest for repo_A and repo_B
     await upsert_symbols(mock_client, repo_id="repo_A", branch="main", symbols=[sym_a])

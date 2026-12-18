@@ -53,6 +53,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     logger.exception("Unhandled error on %s %s", request.method, request.url.path)
     return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
+
 # Backward-compatibility re-exports still referenced by integration tests
 __all__ = [
     "app",

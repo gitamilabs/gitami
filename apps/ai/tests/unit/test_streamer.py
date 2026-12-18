@@ -98,9 +98,7 @@ async def test_tarball_streaming_http_error_raises_runtime_error():
     response = httpx.Response(404, request=request, text="Not Found")
 
     mock_resp = MagicMock()
-    mock_resp.raise_for_status.side_effect = httpx.HTTPStatusError(
-        "404 Not Found", request=request, response=response
-    )
+    mock_resp.raise_for_status.side_effect = httpx.HTTPStatusError("404 Not Found", request=request, response=response)
 
     mock_client = AsyncMock()
     mock_client.get = AsyncMock(return_value=mock_resp)

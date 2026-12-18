@@ -1,4 +1,5 @@
-﻿"""Factory: resolve VECTOR_DB env key -> concrete BaseVectorStore instance."""
+"""Factory: resolve VECTOR_DB env key -> concrete BaseVectorStore instance."""
+
 import logging
 
 from src.vector.stores.chroma_store import ChromaStore
@@ -30,7 +31,4 @@ def get_vector_store(settings, embedder):
         case "memory":
             return MemoryStore(embedder)
         case _:
-            raise ValueError(
-                f"Unknown VECTOR_DB='{settings.vector_db}'. "
-                f"Valid options: {', '.join(_VALID_STORES)}"
-            )
+            raise ValueError(f"Unknown VECTOR_DB='{settings.vector_db}'. Valid options: {', '.join(_VALID_STORES)}")

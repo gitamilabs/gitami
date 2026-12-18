@@ -43,7 +43,9 @@ class IndexValidator:
         if stats.files_parsed > 0:
             error_ratio = stats.parse_errors / (stats.files_parsed + stats.parse_errors)
             if error_ratio > 0.8:
-                fatal.append(f"Excessive parse failures: {stats.parse_errors} files failed out of {stats.files_parsed + stats.parse_errors} ({error_ratio:.1%}).")
+                fatal.append(
+                    f"Excessive parse failures: {stats.parse_errors} files failed out of {stats.files_parsed + stats.parse_errors} ({error_ratio:.1%})."
+                )
             elif stats.parse_errors > 0:
                 warns.append(f"{stats.parse_errors} files encountered non-fatal parse errors.")
 

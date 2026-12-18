@@ -160,6 +160,7 @@ def compare_runs(baseline: str, candidate: str, output: Optional[str]):
 )
 def cleanup_benchmark(prefix: str, purge_repos: bool, repos_dir: str):
     """Purge all orphaned benchmark data from Neo4j, Vector DB, and disk."""
+
     async def _exec():
         graph_client = Neo4jClient()
         await graph_client.connect()
@@ -180,6 +181,7 @@ def cleanup_benchmark(prefix: str, purge_repos: bool, repos_dir: str):
                 r_path = Path(repos_dir)
                 if r_path.exists():
                     import shutil
+
                     click.echo(f"Deleting benchmark repositories from: {r_path.resolve()}...")
                     shutil.rmtree(r_path, ignore_errors=True)
                     click.echo("Repository storage directory deleted.")

@@ -9,6 +9,7 @@ def validate_email(email: str) -> bool:
 def hash_password(password: str) -> str:
     """Hash a password for secure storage."""
     import hashlib
+
     return hashlib.sha256(password.encode()).hexdigest()
 
 

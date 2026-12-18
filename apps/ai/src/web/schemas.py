@@ -165,4 +165,3 @@ class CodeExecuteRequest(BaseModel):
     plan: Dict[str, Any]
     existing_file_contents: Dict[str, str]
     maintainer_notes: Optional[str] = None
-

@@ -1,4 +1,5 @@
-﻿"""Unit tests for the vector store factory and in-memory store."""
+"""Unit tests for the vector store factory and in-memory store."""
+
 from unittest.mock import MagicMock
 
 import pytest
@@ -71,8 +72,10 @@ def test_factory_valid_stores_constant():
 
 # ── In-memory store integration tests ────────────────────────────────────────
 
+
 def make_memory_store():
     from src.vector.stores.memory_store import MemoryStore
+
     return MemoryStore(MockEmbedder())
 
 

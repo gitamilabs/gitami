@@ -33,12 +33,15 @@ from src.context.source_retriever import SourceRetriever
 
 # ── 1. Authorization Security Boundary ──────────────────────────────────────
 
+
 @pytest.mark.asyncio
 async def test_authorization_project_isolation():
-    resolver = StaticAuthResolver({
-        "project_alpha": {"repo_1": None, "repo_2": None},
-        "project_beta": {"repo_3": None},
-    })
+    resolver = StaticAuthResolver(
+        {
+            "project_alpha": {"repo_1": None, "repo_2": None},
+            "project_beta": {"repo_3": None},
+        }
+    )
     authorizer = ContextAuthorizer(resolver=resolver)
 
     # Project Alpha authorized
@@ -55,10 +58,12 @@ async def test_authorization_project_isolation():
 
 @pytest.mark.asyncio
 async def test_authorization_unauthorized_repo_rejected():
-    resolver = StaticAuthResolver({
-        "project_alpha": {"repo_1": None},
-        "project_beta": {"repo_2": None},
-    })
+    resolver = StaticAuthResolver(
+        {
+            "project_alpha": {"repo_1": None},
+            "project_beta": {"repo_2": None},
+        }
+    )
     authorizer = ContextAuthorizer(resolver=resolver)
 
     # Attempting to access repo_2 while authenticated for project_alpha
@@ -80,6 +85,7 @@ async def test_authorization_unknown_project_rejected():
 
 # ── 2. Query Intent Classification ──────────────────────────────────────────
 
+
 def test_query_intent_classification():
     assert classify_query_intent("who calls processPayment?") == "call_graph"
     assert classify_query_intent("where is called AuthService?") == "call_graph"
@@ -91,6 +97,7 @@ def test_query_intent_classification():
 
 # ── 3. Provider-Aware Deduplication ─────────────────────────────────────────
 
+
 def test_provider_aware_deduplication():
     dedup = ProviderAwareDeduplicator()
 
@@ -100,7 +107,9 @@ def test_provider_aware_deduplication():
         title="Function: login",
         content="Short content",
         relevance_score=0.8,
-        source=create_source(kind="graph", repository_id="r1", file_path="auth.py", entity_uid="func:r1:auth.py::login"),
+        source=create_source(
+            kind="graph", repository_id="r1", file_path="auth.py", entity_uid="func:r1:auth.py::login"
+        ),
         metadata={"calls": ["validate"]},
     )
     item2 = ContextItem(
@@ -109,7 +118,9 @@ def test_provider_aware_deduplication():
         title="Function: login",
         content="Longer enriched content for login function",
         relevance_score=0.9,
-        source=create_source(kind="semantic", repository_id="r1", file_path="auth.py", entity_uid="func:r1:auth.py::login"),
+        source=create_source(
+            kind="semantic", repository_id="r1", file_path="auth.py", entity_uid="func:r1:auth.py::login"
+        ),
         metadata={"docstring": "Authenticates user"},
     )
 
@@ -135,6 +146,7 @@ def test_provider_aware_deduplication():
 
 
 # ── 4. Deterministic Ranking & Scoring Configuration ────────────────────────
+
 
 def test_deterministic_ranking():
     config = ScoringConfig(
@@ -179,10 +191,17 @@ def test_deterministic_ranking():
 
 # ── 5. Context Budgeting ────────────────────────────────────────────────────
 
+
 def test_context_budgeting_item_and_tokens():
     budgeter = ContextBudgeter()
     items = [
-        ContextItem(id=f"item_{i}", type=ContextItemType.SYMBOL, title=f"Title {i}", content="word " * 50, relevance_score=1.0 - (i * 0.1))
+        ContextItem(
+            id=f"item_{i}",
+            type=ContextItemType.SYMBOL,
+            title=f"Title {i}",
+            content="word " * 50,
+            relevance_score=1.0 - (i * 0.1),
+        )
         for i in range(10)
     ]
 
@@ -202,6 +221,7 @@ def test_context_budgeting_item_and_tokens():
 
 # ── 6. Provenance Validation ────────────────────────────────────────────────
 
+
 def test_provenance_validation():
     valid_source = create_source(
         kind="graph",
@@ -212,7 +232,9 @@ def test_provenance_validation():
         start_line=1,
         end_line=10,
     )
-    valid_item = ContextItem(id="i1", type=ContextItemType.SYMBOL, title="main", content="def main(): pass", source=valid_source)
+    valid_item = ContextItem(
+        id="i1", type=ContextItemType.SYMBOL, title="main", content="def main(): pass", source=valid_source
+    )
     assert validate_provenance(valid_item) is True
 
     # Missing repository_id
@@ -227,6 +249,7 @@ def test_provenance_validation():
 
 
 # ── 7. Semantic Cross-Repo Leakage Prevention ───────────────────────────────
+
 
 @pytest.mark.asyncio
 async def test_semantic_retriever_filters_foreign_repositories():
@@ -250,13 +273,14 @@ async def test_semantic_retriever_filters_foreign_repositories():
 
 # ── 8. Source Retriever Commit Consistency ──────────────────────────────────
 
+
 def test_source_retriever_commit_consistency(tmp_path):
     import git
 
     # Create a small git repo with 2 commits
     r = git.Repo.init(tmp_path)
     test_file = tmp_path / "app.py"
-    
+
     test_file.write_text("def version_one():\n    return 1\n")
     r.index.add(["app.py"])
     commit1 = r.index.commit("commit 1").hexsha
@@ -306,12 +330,11 @@ def test_source_retriever_commit_consistency(tmp_path):
 
 # ── 9. Provider Failure Resilience ──────────────────────────────────────────
 
+
 @pytest.mark.asyncio
 async def test_provider_failure_resilience():
     # Setup mock authorizer
-    authorizer = ContextAuthorizer(
-        resolver=StaticAuthResolver({"proj_1": {"repo_1": None}})
-    )
+    authorizer = ContextAuthorizer(resolver=StaticAuthResolver({"proj_1": {"repo_1": None}}))
 
     engine = ContextEngine(authorizer=authorizer)
 

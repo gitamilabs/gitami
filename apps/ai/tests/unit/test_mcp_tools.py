@@ -23,7 +23,11 @@ from src.parsing.parser import CodeParser
 async def test_tool_get_repo_structure_hermetic():
     client = AsyncMock()
     client.execute_query.return_value = [
-        {"file_path": "main.py", "language": "python", "symbols": [{"name": "app", "kind": "variable", "qname": "main.py::app"}]}
+        {
+            "file_path": "main.py",
+            "language": "python",
+            "symbols": [{"name": "app", "kind": "variable", "qname": "main.py::app"}],
+        }
     ]
     res_str = await tool_get_repo_structure(client, repo_id="org/repo", branch="main")
     res = json.loads(res_str)
@@ -38,7 +42,15 @@ async def test_tool_get_symbol_details_hermetic():
     # Mock symbol lookup found
     client.execute_query.side_effect = [
         [{"symbol": {"name": "calculate", "qualified_name": "calc.py::calculate"}}],  # get_symbol
-        [{"qualified_name": "caller.py::run", "name": "run", "file_path": "caller.py", "kind": "function", "depth": 1}],  # get_dependents
+        [
+            {
+                "qualified_name": "caller.py::run",
+                "name": "run",
+                "file_path": "caller.py",
+                "kind": "function",
+                "depth": 1,
+            }
+        ],  # get_dependents
         [{"qualified_name": "math.py::add", "name": "add", "file_path": "math.py", "depth": 1}],  # get_dependencies
     ]
     res_str = await tool_get_symbol_details(client, repo_id="org/repo", qualified_name="calculate", branch="main")
@@ -71,9 +83,7 @@ async def test_tool_get_file_dependencies_hermetic():
 @pytest.mark.asyncio
 async def test_tool_search_symbols_hermetic():
     client = AsyncMock()
-    client.execute_query.return_value = [
-        {"symbol": {"name": "login", "qualified_name": "auth.py::login"}}
-    ]
+    client.execute_query.return_value = [{"symbol": {"name": "login", "qualified_name": "auth.py::login"}}]
     res_str = await tool_search_symbols(client, repo_id="org/repo", query_str="login", branch="main")
     res = json.loads(res_str)
     assert isinstance(res, list)
@@ -112,7 +122,14 @@ async def test_mcp_tools_against_neo4j():
         parser = CodeParser()
         parse_results = parser.parse_directory(fixtures_dir)
         for pr in parse_results:
-            await upsert_file_and_symbols(client, repo_id="demo-mern", branch="main", file_path=pr.file_path, language=pr.language, symbols=pr.symbols)
+            await upsert_file_and_symbols(
+                client,
+                repo_id="demo-mern",
+                branch="main",
+                file_path=pr.file_path,
+                language=pr.language,
+                symbols=pr.symbols,
+            )
         for pr in parse_results:
             await upsert_call_edges(client, repo_id="demo-mern", branch="main", calls=pr.calls)
             await upsert_import_edges(client, repo_id="demo-mern", branch="main", imports=pr.imports)

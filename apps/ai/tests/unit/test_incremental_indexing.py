@@ -39,7 +39,7 @@ def test_git_differ_lifecycle():
         # - add new_feature.py
         # - modify ignored logo.png
         f_main.write_text("def app(): return 42\n")
-        
+
         # Git rename
         repo.index.remove(["old_service.py"])
         f_old.unlink()
@@ -245,12 +245,46 @@ def test_repository_index_state_advance():
 def test_rename_changes_symbol_uids():
     """Verify that file rename changes entity UIDs because canonical residence changes."""
     old_symbols = [
-        SymbolNode(name="Service", qualified_name="Service", kind="class", language="python", file_path="v1/service.py", start_line=1, end_line=10),
-        SymbolNode(name="run", qualified_name="Service.run", class_name="Service", kind="method", language="python", file_path="v1/service.py", start_line=3, end_line=5),
+        SymbolNode(
+            name="Service",
+            qualified_name="Service",
+            kind="class",
+            language="python",
+            file_path="v1/service.py",
+            start_line=1,
+            end_line=10,
+        ),
+        SymbolNode(
+            name="run",
+            qualified_name="Service.run",
+            class_name="Service",
+            kind="method",
+            language="python",
+            file_path="v1/service.py",
+            start_line=3,
+            end_line=5,
+        ),
     ]
     new_symbols = [
-        SymbolNode(name="Service", qualified_name="Service", kind="class", language="python", file_path="v2/service.py", start_line=1, end_line=10),
-        SymbolNode(name="run", qualified_name="Service.run", class_name="Service", kind="method", language="python", file_path="v2/service.py", start_line=3, end_line=5),
+        SymbolNode(
+            name="Service",
+            qualified_name="Service",
+            kind="class",
+            language="python",
+            file_path="v2/service.py",
+            start_line=1,
+            end_line=10,
+        ),
+        SymbolNode(
+            name="run",
+            qualified_name="Service.run",
+            class_name="Service",
+            kind="method",
+            language="python",
+            file_path="v2/service.py",
+            start_line=3,
+            end_line=5,
+        ),
     ]
 
     old_computed = compute_symbol_uids("repoX", "v1/service.py", old_symbols)
@@ -272,12 +306,36 @@ def test_symbol_reconciliation_set_math():
         "func:repo:src/calc.py::subtract",
         "func:repo:src/calc.py::multiply",
     }
-    
+
     # New symbols: subtract removed, divide added, add kept, multiply kept
     new_symbols = [
-        SymbolNode(name="add", qualified_name="add", kind="function", language="python", file_path="src/calc.py", start_line=1, end_line=2),
-        SymbolNode(name="multiply", qualified_name="multiply", kind="function", language="python", file_path="src/calc.py", start_line=4, end_line=5),
-        SymbolNode(name="divide", qualified_name="divide", kind="function", language="python", file_path="src/calc.py", start_line=7, end_line=8),
+        SymbolNode(
+            name="add",
+            qualified_name="add",
+            kind="function",
+            language="python",
+            file_path="src/calc.py",
+            start_line=1,
+            end_line=2,
+        ),
+        SymbolNode(
+            name="multiply",
+            qualified_name="multiply",
+            kind="function",
+            language="python",
+            file_path="src/calc.py",
+            start_line=4,
+            end_line=5,
+        ),
+        SymbolNode(
+            name="divide",
+            qualified_name="divide",
+            kind="function",
+            language="python",
+            file_path="src/calc.py",
+            start_line=7,
+            end_line=8,
+        ),
     ]
 
     new_computed = compute_symbol_uids("repo", "src/calc.py", new_symbols)
@@ -290,4 +348,3 @@ def test_symbol_reconciliation_set_math():
     assert to_delete == {"func:repo:src/calc.py::subtract"}
     assert to_create == {"func:repo:src/calc.py::divide"}
     assert to_update == {"func:repo:src/calc.py::add", "func:repo:src/calc.py::multiply"}
-

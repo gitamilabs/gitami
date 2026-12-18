@@ -1,4 +1,5 @@
 """Unit tests for the embedder factory."""
+
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -66,6 +67,7 @@ def test_openai_raises_without_api_key():
 def test_openai_dimension_small():
     with patch("openai.OpenAI", MagicMock(), create=True):
         from src.vector.embedders.openai_embedder import OpenAIEmbedder
+
         e = OpenAIEmbedder(api_key="sk-test", model="text-embedding-3-small")
         assert e.dimension == 1536
 
@@ -73,6 +75,6 @@ def test_openai_dimension_small():
 def test_openai_dimension_large():
     with patch("openai.OpenAI", MagicMock(), create=True):
         from src.vector.embedders.openai_embedder import OpenAIEmbedder
+
         e = OpenAIEmbedder(api_key="sk-test", model="text-embedding-3-large")
         assert e.dimension == 3072
-

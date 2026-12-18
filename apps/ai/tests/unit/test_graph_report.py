@@ -16,9 +16,7 @@ SAMPLE_EDGES = [
     {"source": "file1.py", "target": "file2.py", "type": "IMPORTS"},
 ]
 
-SAMPLE_COMMUNITIES = {
-    0: ["file1.py", "file2.py"]
-}
+SAMPLE_COMMUNITIES = {0: ["file1.py", "file2.py"]}
 
 SAMPLE_GOD_NODES = [
     {"id": "file1.py", "label": "file1.py", "type": "File", "degree": 5, "in_degree": 2, "out_degree": 3}
@@ -36,9 +34,7 @@ SAMPLE_SURPRISING = [
     }
 ]
 
-SAMPLE_CYCLES = [
-    ["file1.py", "file2.py"]
-]
+SAMPLE_CYCLES = [["file1.py", "file2.py"]]
 
 
 def test_generate_graph_report_in_memory():
@@ -118,6 +114,7 @@ def test_graph_report_route_returns_in_memory_markdown_without_tmp_leak():
     # Remove leak_dir if leftover from previous legacy runs
     if leak_dir.exists():
         import shutil
+
         shutil.rmtree(leak_dir, ignore_errors=True)
 
     with patch("src.web.routes.graph.get_entire_graph", AsyncMock(return_value=mock_graph_data)):

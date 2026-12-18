@@ -1,4 +1,5 @@
-﻿"""BaseEmbedder protocol shared by all concrete embedding implementations."""
+"""BaseEmbedder protocol shared by all concrete embedding implementations."""
+
 from typing import List, Protocol, runtime_checkable
 
 

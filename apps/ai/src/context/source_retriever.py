@@ -75,9 +75,7 @@ class SourceRetriever:
                 lines = full_text.splitlines()
                 resolved_sha = snapshot.resolved_commit_sha
             except Exception as e:
-                logger.warning(
-                    f"SourceRetriever could not read '{file_path}' from local repo '{repo_id}': {e}"
-                )
+                logger.warning(f"SourceRetriever could not read '{file_path}' from local repo '{repo_id}': {e}")
             finally:
                 if snapshot:
                     snapshot.close()
@@ -89,7 +87,11 @@ class SourceRetriever:
 
                 from src.config import settings
 
-                token = getattr(settings, "github_token", None) or os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+                token = (
+                    getattr(settings, "github_token", None)
+                    or os.environ.get("GITHUB_TOKEN")
+                    or os.environ.get("GH_TOKEN")
+                )
                 headers = {"User-Agent": "GitAmi-Agent"}
                 if token:
                     headers["Authorization"] = f"Bearer {token}"

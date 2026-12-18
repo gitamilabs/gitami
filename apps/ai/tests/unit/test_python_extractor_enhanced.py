@@ -2,12 +2,17 @@ from pathlib import Path
 
 from src.parsing.parser import CodeParser
 
-DISCORD_BOT_DIR = Path(__file__).parent.parent.parent / ".system_generated" if False else Path("/home/aryanracha/.gemini/antigravity-cli/brain/2f078056-09b0-49e7-b707-adf97ab2653f/scratch/discord_bot")
+DISCORD_BOT_DIR = (
+    Path(__file__).parent.parent.parent / ".system_generated"
+    if False
+    else Path("/home/aryanracha/.gemini/antigravity-cli/brain/2f078056-09b0-49e7-b707-adf97ab2653f/scratch/discord_bot")
+)
 
 
 def test_enhanced_python_extractor_discord_bot():
     if not (DISCORD_BOT_DIR / "main.py").exists():
         import pytest
+
         pytest.skip("Scratch discord_bot directory not present")
 
     parser = CodeParser()
@@ -68,8 +73,7 @@ def test_enhanced_python_extractor_discord_bot():
 
     # 5. Verify inter-file call linkage exists
     inter_calls = [
-        c for c in main_res.calls
-        if c.callee_name in all_symbols and all_symbols[c.callee_name].file_path == "test.py"
+        c for c in main_res.calls if c.callee_name in all_symbols and all_symbols[c.callee_name].file_path == "test.py"
     ]
     assert len(inter_calls) >= 2
     callee_targets = {c.callee_name for c in inter_calls}

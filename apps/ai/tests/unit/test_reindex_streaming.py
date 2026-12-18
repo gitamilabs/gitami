@@ -62,10 +62,11 @@ async def test_reindex_endpoint_streams_ndjson_stages_remote():
 
     mock_indexer.run_incremental = AsyncMock(side_effect=fake_run_incremental)
 
-    with patch("src.web.routes.ingest.get_shared_graph_client", AsyncMock()), \
-         patch("src.web.routes.ingest.get_shared_vector_client", MagicMock()), \
-         patch("src.indexer.pipeline.RepositoryIndexer", return_value=mock_indexer):
-
+    with (
+        patch("src.web.routes.ingest.get_shared_graph_client", AsyncMock()),
+        patch("src.web.routes.ingest.get_shared_vector_client", MagicMock()),
+        patch("src.indexer.pipeline.RepositoryIndexer", return_value=mock_indexer),
+    ):
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             resp = await client.post(
@@ -128,10 +129,11 @@ async def test_reindex_endpoint_streams_degraded_vector_terminal_stage():
 
     mock_indexer.run_incremental = AsyncMock(side_effect=fake_run_incremental)
 
-    with patch("src.web.routes.ingest.get_shared_graph_client", AsyncMock()), \
-         patch("src.web.routes.ingest.get_shared_vector_client", MagicMock()), \
-         patch("src.indexer.pipeline.RepositoryIndexer", return_value=mock_indexer):
-
+    with (
+        patch("src.web.routes.ingest.get_shared_graph_client", AsyncMock()),
+        patch("src.web.routes.ingest.get_shared_vector_client", MagicMock()),
+        patch("src.indexer.pipeline.RepositoryIndexer", return_value=mock_indexer),
+    ):
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             resp = await client.post(
@@ -157,10 +159,11 @@ async def test_reindex_endpoint_streams_failed_stage_on_error():
     mock_indexer = MagicMock()
     mock_indexer.run_incremental = AsyncMock(side_effect=RuntimeError("Simulated pipeline failure"))
 
-    with patch("src.web.routes.ingest.get_shared_graph_client", AsyncMock()), \
-         patch("src.web.routes.ingest.get_shared_vector_client", MagicMock()), \
-         patch("src.indexer.pipeline.RepositoryIndexer", return_value=mock_indexer):
-
+    with (
+        patch("src.web.routes.ingest.get_shared_graph_client", AsyncMock()),
+        patch("src.web.routes.ingest.get_shared_vector_client", MagicMock()),
+        patch("src.indexer.pipeline.RepositoryIndexer", return_value=mock_indexer),
+    ):
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             resp = await client.post(
@@ -184,18 +187,21 @@ async def test_reindex_endpoint_streams_failed_stage_on_error():
 async def test_reindex_endpoint_aborts_cleanly_on_client_disconnect():
     """Verify client disconnection stops streaming and cancels worker."""
     mock_indexer = MagicMock()
+
     # Simulate a slow incremental run
     async def slow_run(*args, **kwargs):
         import asyncio
+
         await asyncio.sleep(0.05)
         return None, None, None
 
     mock_indexer.run_incremental = AsyncMock(side_effect=slow_run)
 
-    with patch("src.web.routes.ingest.get_shared_graph_client", AsyncMock()), \
-         patch("src.web.routes.ingest.get_shared_vector_client", MagicMock()), \
-         patch("src.indexer.pipeline.RepositoryIndexer", return_value=mock_indexer):
-
+    with (
+        patch("src.web.routes.ingest.get_shared_graph_client", AsyncMock()),
+        patch("src.web.routes.ingest.get_shared_vector_client", MagicMock()),
+        patch("src.indexer.pipeline.RepositoryIndexer", return_value=mock_indexer),
+    ):
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             # Open stream but close after reading 0 or 1 bytes

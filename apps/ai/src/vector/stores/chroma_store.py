@@ -1,4 +1,5 @@
 """ChromaDB vector store — supports both local persistent and cloud-hosted modes."""
+
 import logging
 from typing import Any, Dict, List, Optional, cast
 
@@ -57,9 +58,7 @@ class ChromaStore:
             return self._validate_dimension(col)
         except Exception as e:
             # Conflicting embedding function on disk — recreate
-            logger.warning(
-                f"ChromaStore: collection error ({e}). Recreating collection."
-            )
+            logger.warning(f"ChromaStore: collection error ({e}). Recreating collection.")
             return self._recreate_collection()
 
     def _validate_dimension(self, col):
@@ -177,4 +176,3 @@ class ChromaStore:
         except Exception as e:
             logger.warning(f"Failed to fetch distinct repos from ChromaStore: {e}")
             return []
-

@@ -78,4 +78,3 @@ async def compute_blast_radius(
     result.risk_score = round(score, 2)
 
     return result
-

@@ -1,9 +1,11 @@
 """Integration tests for VectorKBClient using VECTOR_DB=memory and mocked embedder."""
+
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
+
 
 @pytest.fixture(autouse=True)
 def use_memory_backend(monkeypatch):
@@ -34,16 +36,20 @@ def client(mock_gemini_embedder):
         import importlib
 
         import src.config as cfg_module
+
         importlib.reload(cfg_module)
 
         from src.vector.client import VectorKBClient
+
         return VectorKBClient()
 
 
 # ── Tests ─────────────────────────────────────────────────────────────────────
 
+
 def test_client_instantiates_with_memory_backend(client):
     from src.vector.stores.memory_store import MemoryStore
+
     assert isinstance(client._store, MemoryStore)
 
 
@@ -65,14 +71,24 @@ def test_add_code_entry_and_query(client):
 def test_add_code_entries_batch(client):
     entries = [
         {
-            "repo": "r1", "branch": "main", "file_path": "a.py",
-            "symbol": "foo", "signature": "def foo():", "description": "foo fn",
-            "code_body": "", "commit_hash": "abc",
+            "repo": "r1",
+            "branch": "main",
+            "file_path": "a.py",
+            "symbol": "foo",
+            "signature": "def foo():",
+            "description": "foo fn",
+            "code_body": "",
+            "commit_hash": "abc",
         },
         {
-            "repo": "r1", "branch": "main", "file_path": "b.py",
-            "symbol": "bar", "signature": "def bar():", "description": "bar fn",
-            "code_body": "", "commit_hash": "abc",
+            "repo": "r1",
+            "branch": "main",
+            "file_path": "b.py",
+            "symbol": "bar",
+            "signature": "def bar():",
+            "description": "bar fn",
+            "code_body": "",
+            "commit_hash": "abc",
         },
     ]
     client.add_code_entries_batch(entries)
@@ -82,7 +98,9 @@ def test_add_code_entries_batch(client):
 
 def test_add_pr_entry(client):
     client.add_pr_entry(
-        repo="r1", branch="main", pr_id="42",
+        repo="r1",
+        branch="main",
+        pr_id="42",
         description_text="Refactor auth module.",
         commit_hash="def456",
     )
@@ -92,8 +110,12 @@ def test_add_pr_entry(client):
 
 def test_delete_helper(client):
     client.add_code_entry(
-        repo="del-test", branch="main", file_path="x.py",
-        symbol="x", signature="def x():", description="x fn",
+        repo="del-test",
+        branch="main",
+        file_path="x.py",
+        symbol="x",
+        signature="def x():",
+        description="x fn",
         commit_hash="aaa",
     )
     client.delete(where={"repo": "del-test"})
@@ -103,13 +125,21 @@ def test_delete_helper(client):
 
 def test_delete_stale_entries(client):
     client.add_code_entry(
-        repo="r1", branch="main", file_path="old.py",
-        symbol="old_fn", signature="def old_fn():", description="old",
+        repo="r1",
+        branch="main",
+        file_path="old.py",
+        symbol="old_fn",
+        signature="def old_fn():",
+        description="old",
         commit_hash="old_hash",
     )
     client.add_code_entry(
-        repo="r1", branch="main", file_path="new.py",
-        symbol="new_fn", signature="def new_fn():", description="new",
+        repo="r1",
+        branch="main",
+        file_path="new.py",
+        symbol="new_fn",
+        signature="def new_fn():",
+        description="new",
         commit_hash="new_hash",
     )
     client.delete_stale_entries(repo="r1", branch="main", latest_commit_hash="new_hash")
@@ -204,8 +234,12 @@ def test_add_code_entries_batch_fallback_does_not_sleep(client):
 
     entries = [
         {
-            "repo": "r1", "branch": "main", "file_path": f"f{i}.py",
-            "symbol": f"s{i}", "signature": "def s():", "description": "d",
+            "repo": "r1",
+            "branch": "main",
+            "file_path": f"f{i}.py",
+            "symbol": f"s{i}",
+            "signature": "def s():",
+            "description": "d",
             "commit_hash": "c1",
         }
         for i in range(2)
@@ -240,4 +274,3 @@ async def test_batch_upsert_offloads_store_upsert_to_thread(client):
     assert res == {"total": 2, "successful": 2, "failed": 0}
     assert len(thread_calls) == 1
     assert thread_calls[0] == client._store.upsert
-

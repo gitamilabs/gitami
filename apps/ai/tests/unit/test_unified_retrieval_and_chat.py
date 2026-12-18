@@ -46,9 +46,7 @@ async def test_base_agent_fetch_governed_context_uses_explicit_project_id():
             project_id="proj-42",
         )
 
-        mock_get_engine.assert_called_once_with(
-            "org/repo", mock_gc, mock_vc, project_id="proj-42"
-        )
+        mock_get_engine.assert_called_once_with("org/repo", mock_gc, mock_vc, project_id="proj-42")
         req = mock_engine.retrieve.call_args[0][0]
         assert req.project_id == "proj-42"
         assert req.repository_ids == ["org/repo"]
@@ -112,9 +110,11 @@ async def test_mcp_graph_tools_delegate_to_graph_reader():
     from src.mcp import tools as mcp_tools
 
     mock_gc = AsyncMock()
-    with patch("src.mcp.tools.get_repo_structure", new_callable=AsyncMock) as mock_struct, \
-         patch("src.mcp.tools.get_file_dependencies", new_callable=AsyncMock) as mock_deps, \
-         patch("src.mcp.tools.search_symbols", new_callable=AsyncMock) as mock_search:
+    with (
+        patch("src.mcp.tools.get_repo_structure", new_callable=AsyncMock) as mock_struct,
+        patch("src.mcp.tools.get_file_dependencies", new_callable=AsyncMock) as mock_deps,
+        patch("src.mcp.tools.search_symbols", new_callable=AsyncMock) as mock_search,
+    ):
         mock_struct.return_value = [{"file_path": "a.py", "language": "python", "symbols": []}]
         mock_deps.return_value = [
             {
@@ -143,17 +143,21 @@ async def test_autonomous_agent_loop_run_collects_stream_events():
     mock_llm = MagicMock()
     mock_llm.call_orchestrator_json = AsyncMock(
         side_effect=[
-            json.dumps({
-                "thought": "Need to search auth",
-                "action": "call_tool",
-                "tool_name": "retrieve_context",
-                "tool_args": {"query": "login"},
-            }),
-            json.dumps({
-                "thought": "Ready to answer",
-                "action": "final_answer",
-                "answer": "Login is handled in auth.py [1].",
-            }),
+            json.dumps(
+                {
+                    "thought": "Need to search auth",
+                    "action": "call_tool",
+                    "tool_name": "retrieve_context",
+                    "tool_args": {"query": "login"},
+                }
+            ),
+            json.dumps(
+                {
+                    "thought": "Ready to answer",
+                    "action": "final_answer",
+                    "answer": "Login is handled in auth.py [1].",
+                }
+            ),
         ]
     )
 
@@ -213,11 +217,12 @@ async def test_autonomous_agent_loop_run_collects_stream_events():
 def test_post_api_chat_delegates_to_autonomous_agent_loop():
     test_client = TestClient(app)
 
-    with patch("src.web.routes.chat.get_shared_graph_client", new_callable=AsyncMock) as mock_gc, \
-         patch("src.web.routes.chat.get_shared_vector_client") as mock_vc, \
-         patch("src.web.routes.chat.DualLLMClient") as mock_llm_cls, \
-         patch("src.web.routes.chat.AutonomousAgentLoop.run", new_callable=AsyncMock) as mock_run:
-
+    with (
+        patch("src.web.routes.chat.get_shared_graph_client", new_callable=AsyncMock) as mock_gc,
+        patch("src.web.routes.chat.get_shared_vector_client") as mock_vc,
+        patch("src.web.routes.chat.DualLLMClient") as mock_llm_cls,
+        patch("src.web.routes.chat.AutonomousAgentLoop.run", new_callable=AsyncMock) as mock_run,
+    ):
         mock_gc.return_value = MagicMock()
         mock_vc.return_value = MagicMock()
         mock_llm_cls.return_value = MagicMock()

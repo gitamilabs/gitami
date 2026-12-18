@@ -24,9 +24,7 @@ async def test_advances_commit_sha_only_when_both_graph_and_vector_succeed():
         base_commit_sha="sha1",
         target_commit_sha="sha2",
         is_ancestor=True,
-        changed_files=[
-            ChangedFile(path="src/main.py", change_type=ChangedFileType.MODIFIED)
-        ],
+        changed_files=[ChangedFile(path="src/main.py", change_type=ChangedFileType.MODIFIED)],
         change_percentage=0.05,
         is_safe_incremental=True,
     )
@@ -41,10 +39,13 @@ async def test_advances_commit_sha_only_when_both_graph_and_vector_succeed():
     class MockSnapshot:
         def __init__(self, *args, **kwargs):
             self.resolved_commit_sha = "sha2"
+
         def __enter__(self):
             return self
+
         def __exit__(self, *args):
             pass
+
         def read_bytes(self, path):
             return b'def hello():\n    """Greet user with welcoming message."""\n    return "Welcome to Gitami!"\n'
 
@@ -76,9 +77,7 @@ async def test_vector_failure_transitions_to_degraded_vector():
         base_commit_sha="sha1",
         target_commit_sha="sha2",
         is_ancestor=True,
-        changed_files=[
-            ChangedFile(path="src/main.py", change_type=ChangedFileType.MODIFIED)
-        ],
+        changed_files=[ChangedFile(path="src/main.py", change_type=ChangedFileType.MODIFIED)],
         change_percentage=0.05,
         is_safe_incremental=True,
     )
@@ -93,10 +92,13 @@ async def test_vector_failure_transitions_to_degraded_vector():
     class MockSnapshot:
         def __init__(self, *args, **kwargs):
             self.resolved_commit_sha = "sha2"
+
         def __enter__(self):
             return self
+
         def __exit__(self, *args):
             pass
+
         def read_bytes(self, path):
             return b'def hello():\n    """Greet user with welcoming message."""\n    return "Welcome to Gitami!"\n'
 
@@ -130,9 +132,7 @@ async def test_retry_pending_vectors_self_heals():
         status=IndexStateStatus.DEGRADED_VECTOR,
     )
     state.pending_target_sha = "sha2"
-    state.pending_vector_entries = [
-        {"repo": "test-repo", "file_path": "src/main.py", "symbol": "hello"}
-    ]
+    state.pending_vector_entries = [{"repo": "test-repo", "file_path": "src/main.py", "symbol": "hello"}]
 
     healed_state = await indexer.retry_pending_vectors(
         repo_id="test-repo",

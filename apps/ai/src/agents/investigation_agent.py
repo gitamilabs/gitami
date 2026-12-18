@@ -57,9 +57,24 @@ class InvestigationAgent(BaseAgent):
     """
 
     INVESTIGATION_KEYWORDS = {
-        "why", "bug", "error", "crash", "fail", "failing", "broken", "exception",
-        "incident", "regression", "root cause", "diagnose", "investigate", "timeout",
-        "latency", "leak", "bottleneck", "deadlock"
+        "why",
+        "bug",
+        "error",
+        "crash",
+        "fail",
+        "failing",
+        "broken",
+        "exception",
+        "incident",
+        "regression",
+        "root cause",
+        "diagnose",
+        "investigate",
+        "timeout",
+        "latency",
+        "leak",
+        "bottleneck",
+        "deadlock",
     }
 
     def _requires_iterative_investigation(self, query: str, is_incident: bool) -> bool:
@@ -91,13 +106,15 @@ class InvestigationAgent(BaseAgent):
         citations: List[Dict[str, Any]] = []
         for idx, item in enumerate(initial_context, start=1):
             if item.get("file_path"):
-                citations.append({
-                    "id": idx,
-                    "file_path": item["file_path"],
-                    "symbol": item.get("symbol"),
-                    "lines": item.get("line_range"),
-                    "snippet": item["content"][:300],
-                })
+                citations.append(
+                    {
+                        "id": idx,
+                        "file_path": item["file_path"],
+                        "symbol": item.get("symbol"),
+                        "lines": item.get("line_range"),
+                        "snippet": item["content"][:300],
+                    }
+                )
 
         if not deep_mode:
             # --- Fast Path (Single-Shot) ---
@@ -132,8 +149,7 @@ class InvestigationAgent(BaseAgent):
         start_time: float,
     ) -> InvestigationResult:
         context_str = "\n".join(
-            f"[{c['type']}] {c['title']} ({c.get('file_path', '')}):\n{c['content']}"
-            for c in context_items
+            f"[{c['type']}] {c['title']} ({c.get('file_path', '')}):\n{c['content']}" for c in context_items
         )
 
         prompt = (
@@ -177,7 +193,9 @@ class InvestigationAgent(BaseAgent):
         start_time: float,
     ) -> InvestigationResult:
         trace: List[Dict[str, Any]] = []
-        current_hypothesis = f"Initial hypothesis: Issue '{query}' stems from boundary mismatch in primary query context."
+        current_hypothesis = (
+            f"Initial hypothesis: Issue '{query}' stems from boundary mismatch in primary query context."
+        )
         current_confidence = 0.35
         actionable_steps: List[str] = []
         root_cause: Optional[str] = None
@@ -239,13 +257,15 @@ class InvestigationAgent(BaseAgent):
                     top_match = parsed_more[0]
                     file_p = top_match.get("metadata", {}).get("file_path") or "unknown"
                     evidence = f"Discovered related code path: {file_p}"
-                    citations.append({
-                        "id": len(citations) + 1,
-                        "file_path": file_p,
-                        "symbol": top_match.get("metadata", {}).get("name"),
-                        "lines": [1, 50],
-                        "snippet": top_match.get("content", "")[:300],
-                    })
+                    citations.append(
+                        {
+                            "id": len(citations) + 1,
+                            "file_path": file_p,
+                            "symbol": top_match.get("metadata", {}).get("name"),
+                            "lines": [1, 50],
+                            "snippet": top_match.get("content", "")[:300],
+                        }
+                    )
                 else:
                     evidence = "Checked edge-case vector patterns."
                 current_confidence = min(0.95, current_confidence + 0.15)
@@ -255,13 +275,15 @@ class InvestigationAgent(BaseAgent):
                 evidence = f"Refined evidence chain; validated assumptions against step {step - 1} findings."
                 current_confidence = min(0.92, current_confidence + 0.08)
 
-            trace.append({
-                "step": step,
-                "hypothesis": current_hypothesis,
-                "action": step_action,
-                "evidence": evidence,
-                "confidence": round(current_confidence, 2),
-            })
+            trace.append(
+                {
+                    "step": step,
+                    "hypothesis": current_hypothesis,
+                    "action": step_action,
+                    "evidence": evidence,
+                    "confidence": round(current_confidence, 2),
+                }
+            )
 
             # Check if hypothesis has reached high-confidence threshold
             if current_confidence >= 0.85 and step >= 3:
@@ -284,16 +306,19 @@ class InvestigationAgent(BaseAgent):
 
         verdict = final_data.get("verdict", f"Root cause confirmed for: {query}")
         root_cause = final_data.get("root_cause", current_hypothesis)
-        actionable_steps = final_data.get("recommended_steps", [
-            "Verify affected callers in graph dependencies.",
-            "Run regression tests on modified modules.",
-        ])
+        actionable_steps = final_data.get(
+            "recommended_steps",
+            [
+                "Verify affected callers in graph dependencies.",
+                "Run regression tests on modified modules.",
+            ],
+        )
         plain_summary = final_data.get(
             "summary_markdown",
             f"### Root Cause Diagnosis\n\n**Verdict:** {verdict}\n\n"
             f"**Root Cause:** {root_cause}\n\n"
             f"**Confidence:** {int(current_confidence * 100)}%\n\n"
-            "**Recommended Resolution:**\n" + "\n".join(f"- {s}" for s in actionable_steps)
+            "**Recommended Resolution:**\n" + "\n".join(f"- {s}" for s in actionable_steps),
         )
 
         elapsed_ms = int((time.perf_counter() - start_time) * 1000)

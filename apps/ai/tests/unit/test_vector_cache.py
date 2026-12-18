@@ -11,7 +11,7 @@ def test_cache_key_generation(tmp_path: Path):
     key1 = mgr.compute_cache_key("owner/repo", "main", "abc12345", "fast")
     key2 = mgr.compute_cache_key("owner/repo", "main", "abc12345", "fast")
     key_rich = mgr.compute_cache_key("owner/repo", "main", "abc12345", "rich")
-    
+
     assert key1 == key2
     assert key1 != key_rich
 

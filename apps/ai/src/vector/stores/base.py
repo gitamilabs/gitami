@@ -1,4 +1,5 @@
 """BaseVectorStore protocol shared by all concrete vector store implementations."""
+
 from typing import Any, Dict, List, Optional, Protocol, runtime_checkable
 
 
@@ -61,4 +62,3 @@ class BaseVectorStore(Protocol):
     def get_distinct_repos(self) -> List[str]:
         """Return list of unique repository identifiers stored in metadata."""
         ...
-

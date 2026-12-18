@@ -60,8 +60,7 @@ class DocAgent(BaseAgent):
             max_tokens=3500,
         )
         context_str = "\n".join(
-            f"[{c['type']}] {c['title']} ({c.get('file_path', '')}):\n{c['content']}"
-            for c in context_items
+            f"[{c['type']}] {c['title']} ({c.get('file_path', '')}):\n{c['content']}" for c in context_items
         )
         covered_files = list({c["file_path"] for c in context_items if c.get("file_path")})
 
@@ -119,8 +118,7 @@ class DocAgent(BaseAgent):
             max_tokens=3500,
         )
         context_str = "\n".join(
-            f"[{c['type']}] {c['title']} ({c.get('file_path', '')}):\n{c['content']}"
-            for c in context_items
+            f"[{c['type']}] {c['title']} ({c.get('file_path', '')}):\n{c['content']}" for c in context_items
         )
         covered_files = list({c["file_path"] for c in context_items if c.get("file_path")})
 

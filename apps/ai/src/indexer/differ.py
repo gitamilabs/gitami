@@ -23,7 +23,7 @@ class LegacyChangedFile:
 class GitDiffer:
     """
     Computes precise file-level diff between a base commit and target commit.
-    
+
     Guarantees:
     1. Validates commit existence and ancestor relationship.
     2. Uses Git's native rename detection (-M / find_renames=True).
@@ -49,7 +49,7 @@ class GitDiffer:
     ) -> DiffResult:
         """
         Execute git diff between base_commit_sha and target_commit_sha.
-        
+
         Returns:
             DiffResult with categorized changed files and safety determination.
         """
@@ -122,7 +122,7 @@ class GitDiffer:
                 if d.renamed_file:
                     old_path = (d.a_path or "").replace("\\", "/").lstrip("/")
                     new_path = (d.b_path or "").replace("\\", "/").lstrip("/")
-                    
+
                     old_is_code = self.discovery.is_indexable_path(old_path)
                     new_is_code = self.discovery.is_indexable_path(new_path)
 

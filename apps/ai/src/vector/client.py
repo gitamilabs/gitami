@@ -8,6 +8,7 @@ All callers (cli.py, pipeline.py, web/app.py, mcp/server.py, etc.)
 continue to instantiate VectorKBClient() with no arguments — the factories handle
 backend selection transparently.
 """
+
 import asyncio
 import hashlib
 import logging
@@ -92,14 +93,11 @@ class VectorKBClient:
         current_settings = config_module.settings
         # Override chroma persist dir on a local copy so global settings are never mutated
         if persist_directory:
-            current_settings = current_settings.model_copy(
-                update={"chroma_persist_dir": persist_directory}
-            )
+            current_settings = current_settings.model_copy(update={"chroma_persist_dir": persist_directory})
 
         self._embedder = get_embedding_function(current_settings)
         self._store = get_vector_store(current_settings, self._embedder)
         self._batch_size: int = self._store.batch_size
-
 
     # ── Internal helpers ──────────────────────────────────────────────────────
 
@@ -200,7 +198,9 @@ class VectorKBClient:
             project_id = item.get("project_id", "default")
             team_id = item.get("team_id", "")
             line_suffix = f":{start_line}" if start_line is not None else ""
-            unique_key = f"{project_id}:{item['repo']}:{item['branch']}:{item['file_path']}:{item['symbol']}{line_suffix}"
+            unique_key = (
+                f"{project_id}:{item['repo']}:{item['branch']}:{item['file_path']}:{item['symbol']}{line_suffix}"
+            )
             doc_id = generate_doc_id("code", unique_key, hint=item["symbol"])
 
             doc_parts = [
@@ -238,9 +238,9 @@ class VectorKBClient:
         failed_count = 0
 
         for i in range(0, len(doc_ids), self._batch_size):
-            batch_ids = doc_ids[i:i + self._batch_size]
-            batch_docs = docs[i:i + self._batch_size]
-            batch_metas = metas[i:i + self._batch_size]
+            batch_ids = doc_ids[i : i + self._batch_size]
+            batch_docs = docs[i : i + self._batch_size]
+            batch_metas = metas[i : i + self._batch_size]
             batch_idx = (i // self._batch_size) + 1
 
             try:
@@ -312,9 +312,7 @@ class VectorKBClient:
             metadatas.append(meta)
 
         try:
-            await asyncio.to_thread(
-                self._store.upsert, ids=doc_ids, documents=documents, metadatas=metadatas
-            )
+            await asyncio.to_thread(self._store.upsert, ids=doc_ids, documents=documents, metadatas=metadatas)
             return {"total": len(records), "successful": len(records), "failed": 0}
         except Exception as e:
             logger.warning(f"Batch upsert failed in batch_upsert: {e}. Falling back to item-by-item...")
@@ -322,9 +320,7 @@ class VectorKBClient:
             failed = 0
             for d_id, d_doc, d_meta in zip(doc_ids, documents, metadatas):
                 try:
-                    await asyncio.to_thread(
-                        self._store.upsert, ids=[d_id], documents=[d_doc], metadatas=[d_meta]
-                    )
+                    await asyncio.to_thread(self._store.upsert, ids=[d_id], documents=[d_doc], metadatas=[d_meta])
                     successful += 1
                 except Exception as item_err:
                     logger.error(f"Failed to upsert doc {d_id}: {item_err}")
@@ -425,9 +421,7 @@ class VectorKBClient:
 
     # ── Lifecycle methods ──────────────────────────────────────────────────────
 
-    def roll_forward_commit(
-        self, repo: str, branch: str, old_commit_hash: str, new_commit_hash: str
-    ) -> None:
+    def roll_forward_commit(self, repo: str, branch: str, old_commit_hash: str, new_commit_hash: str) -> None:
         """
         Update last_valid_commit and commit_hash for all entries in a repo/branch
         that still reference old_commit_hash.
@@ -530,9 +524,7 @@ class VectorKBClient:
 
         return res
 
-
     def count(self) -> int:
-
         """Return total document count in the active vector store."""
         if hasattr(self._store, "count"):
             return self._store.count()
@@ -550,4 +542,3 @@ class VectorKBClient:
         if hasattr(self._store, "_collection"):
             return getattr(self._store, "_collection")
         return self._store
-

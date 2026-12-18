@@ -12,9 +12,10 @@ async def test_tool_get_file_content_uses_httpx_async():
     mock_response.status_code = 200
     mock_response.text = "print('hello from async github')\nline 2"
 
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get, \
-         patch("urllib.request.urlopen") as mock_urllib:
-
+    with (
+        patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get,
+        patch("urllib.request.urlopen") as mock_urllib,
+    ):
         mock_get.return_value = mock_response
 
         res_str = await tool_get_file_content(

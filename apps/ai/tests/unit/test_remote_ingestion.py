@@ -112,10 +112,7 @@ async def test_github_differ_detects_force_push_divergence():
 @pytest.mark.asyncio
 async def test_github_differ_detects_oversized_diff_threshold():
     differ = GitHubApiDiffer(max_changed_files_threshold=50)
-    oversized_files = [
-        {"filename": f"src/file_{i}.ts", "status": "modified"}
-        for i in range(55)
-    ]
+    oversized_files = [{"filename": f"src/file_{i}.ts", "status": "modified"} for i in range(55)]
     oversized_payload = {
         "status": "ahead",
         "ahead_by": 1,
@@ -235,9 +232,7 @@ async def test_remote_github_snapshot_aread_bytes_fetches_via_httpx():
     request = httpx.Request("GET", "https://raw.githubusercontent.com/owner/repo/sha123/src/missing.py")
     resp_404 = httpx.Response(404, request=request)
     mock_resp_404 = MagicMock()
-    mock_resp_404.raise_for_status.side_effect = httpx.HTTPStatusError(
-        "404", request=request, response=resp_404
-    )
+    mock_resp_404.raise_for_status.side_effect = httpx.HTTPStatusError("404", request=request, response=resp_404)
     mock_client.get = AsyncMock(return_value=mock_resp_404)
 
     with patch("src.indexer.remote.httpx.AsyncClient", return_value=mock_client):

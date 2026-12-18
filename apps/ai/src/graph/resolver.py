@@ -28,10 +28,10 @@ def resolve_relative_path(importer_file: str, module_path: str, known_files: Set
         return None
 
     importer_dir = Path(importer_file).parent
-    
+
     # Clean leading ./ or ../ for Path join
     raw_target = (importer_dir / module_path).as_posix()
-    
+
     # Normalize path strings (strip double slashes, collapse ../ and . components)
     try:
         norm_target = os.path.normpath(raw_target).replace("\\", "/")
@@ -138,6 +138,8 @@ async def resolve_repo_imports(client: Neo4jClient, repo_id: str, branch: str) -
                 MATCH (p:Package {repo_id: $repo_id, branch: $branch, name: $module_path})
                 DETACH DELETE p
                 """
-                await client.execute_query(del_pkg_query, {"repo_id": repo_id, "branch": branch, "module_path": module_path})
+                await client.execute_query(
+                    del_pkg_query, {"repo_id": repo_id, "branch": branch, "module_path": module_path}
+                )
 
     return {"resolved_internal": resolved_internal_count, "file_dependencies": file_dep_count}

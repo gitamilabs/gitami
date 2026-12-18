@@ -61,9 +61,7 @@ class GitHubApiDiffer:
                 resp.raise_for_status()
                 return resp.json()
         except httpx.HTTPStatusError as e:
-            logger.error(
-                f"GitHub compare API failed: HTTP {e.response.status_code} - {e.response.reason_phrase}"
-            )
+            logger.error(f"GitHub compare API failed: HTTP {e.response.status_code} - {e.response.reason_phrase}")
             raise
         except Exception as e:
             logger.error(f"GitHub compare API network failure: {e}")
@@ -200,9 +198,7 @@ class RemoteGitHubSnapshot:
         self.full_name = full_name
         self.resolved_commit_sha = commit_sha
         self.access_token = access_token
-        self._preloaded_files = {
-            k.replace("\\", "/").lstrip("/"): v for k, v in (preloaded_files or {}).items()
-        }
+        self._preloaded_files = {k.replace("\\", "/").lstrip("/"): v for k, v in (preloaded_files or {}).items()}
 
     def preload_file(self, file_path: str, content: bytes) -> None:
         """Cache file content bytes in memory."""
@@ -214,9 +210,7 @@ class RemoteGitHubSnapshot:
         norm = file_path.replace("\\", "/").lstrip("/")
         if norm in self._preloaded_files:
             return self._preloaded_files[norm]
-        raise FileNotFoundError(
-            f"File '{norm}' not found in preloaded snapshot at commit {self.resolved_commit_sha}"
-        )
+        raise FileNotFoundError(f"File '{norm}' not found in preloaded snapshot at commit {self.resolved_commit_sha}")
 
     async def aread_bytes(self, file_path: str) -> bytes:
         """Asynchronously read byte content of a file at the target commit into memory."""
@@ -239,9 +233,7 @@ class RemoteGitHubSnapshot:
                 return content
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
-                raise FileNotFoundError(
-                    f"File '{norm}' not found at remote commit {self.resolved_commit_sha}"
-                ) from e
+                raise FileNotFoundError(f"File '{norm}' not found at remote commit {self.resolved_commit_sha}") from e
             logger.error(
                 f"HTTP error fetching remote file '{norm}': {e.response.status_code} {e.response.reason_phrase}"
             )

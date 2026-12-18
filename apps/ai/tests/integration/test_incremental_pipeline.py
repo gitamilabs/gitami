@@ -32,7 +32,7 @@ async def export_normalized_graph(client: Neo4jClient, repo_id: str):
            n.qualified_name AS qualified_name
     """
     node_records = await client.execute_query(node_query, {"repo_id": repo_id})
-    
+
     normalized_nodes = {}
     for r in node_records:
         raw_uid = r.get("uid") or ""
@@ -100,7 +100,9 @@ async def test_incremental_vs_full_equivalence():
         (tmp_path / "tests").mkdir(parents=True, exist_ok=True)
 
         f_base = tmp_path / "src" / "base.py"
-        f_base.write_text("class BaseProcessor:\n    def process(self, data: str) -> str:\n        return data.strip()\n")
+        f_base.write_text(
+            "class BaseProcessor:\n    def process(self, data: str) -> str:\n        return data.strip()\n"
+        )
 
         f_service = tmp_path / "src" / "service.py"
         f_service.write_text(
@@ -136,18 +138,20 @@ async def test_incremental_vs_full_equivalence():
         (tmp_path / "src" / "logger.py").write_text("def log(msg: str):\n    pass\n")
         (tmp_path / "src" / "constants.py").write_text("VERSION = '1.0.0'\n")
 
-        git_repo.index.add([
-            "src/base.py",
-            "src/service.py",
-            "src/legacy.py",
-            "src/to_delete.py",
-            "tests/test_service.py",
-            "src/utils/math.py",
-            "src/utils/text.py",
-            "src/config.py",
-            "src/logger.py",
-            "src/constants.py",
-        ])
+        git_repo.index.add(
+            [
+                "src/base.py",
+                "src/service.py",
+                "src/legacy.py",
+                "src/to_delete.py",
+                "tests/test_service.py",
+                "src/utils/math.py",
+                "src/utils/text.py",
+                "src/config.py",
+                "src/logger.py",
+                "src/constants.py",
+            ]
+        )
         commit_a = git_repo.index.commit("Commit A")
         sha_a = commit_a.hexsha
 
@@ -157,7 +161,9 @@ async def test_incremental_vs_full_equivalence():
         # - Deleted: src/to_delete.py
         # - Renamed: src/legacy.py -> src/compat.py
         f_auth = tmp_path / "src" / "auth.py"
-        f_auth.write_text("class Authenticator:\n    def verify(self, token: str) -> bool:\n        return len(token) > 0\n")
+        f_auth.write_text(
+            "class Authenticator:\n    def verify(self, token: str) -> bool:\n        return len(token) > 0\n"
+        )
 
         f_service.write_text(
             "from src.base import BaseProcessor\n"
@@ -295,7 +301,10 @@ async def test_incremental_vs_full_equivalence():
             surplus_rels = rels_inc - rels_full
             assert not missing_rels, f"Relationships in Full(C) but missing in Incremental: {missing_rels}"
             assert not surplus_rels, f"Relationships in Incremental but missing in Full(C): {surplus_rels}"
-            print(f"  EQUIVALENCE VERIFIED: {len(nodes_full)} nodes and {len(rels_full)} relationships are identical!", flush=True)
+            print(
+                f"  EQUIVALENCE VERIFIED: {len(nodes_full)} nodes and {len(rels_full)} relationships are identical!",
+                flush=True,
+            )
 
             # ── IDEMPOTENCY TEST: Repeat Inc(B->C) ──────────────────────────
             print("[Step 6] Testing Idempotency (Repeat Inc(B->C))...", flush=True)

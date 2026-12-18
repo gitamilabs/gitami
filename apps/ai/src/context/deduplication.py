@@ -27,7 +27,6 @@ def compute_item_identity(item: ContextItem) -> str:
     if src.entity_uid:
         return f"entity:{repo}:{src.entity_uid}"
 
-
     # 2. GitHub entities with external numbers (issue, PR)
     if item.type == ContextItemType.PULL_REQUEST and src.pr_number is not None:
         return f"github:{repo}:pr:{src.pr_number}"

@@ -81,7 +81,10 @@ class ReviewAgent(BaseAgent):
     """
 
     SECURITY_PATTERNS = [
-        (r"(?i)(api[_-]?key|secret|password|bearer|auth[_-]?token)\s*=\s*['\"][A-Za-z0-9_\-\.]{12,}['\"]", "Hardcoded credential or API secret"),
+        (
+            r"(?i)(api[_-]?key|secret|password|bearer|auth[_-]?token)\s*=\s*['\"][A-Za-z0-9_\-\.]{12,}['\"]",
+            "Hardcoded credential or API secret",
+        ),
         (r"dangerouslySetInnerHTML\s*=", "Unsafe inner HTML injection"),
         (r"\beval\s*\(", "Use of eval() function"),
         (r"exec\s*\(", "Use of dynamic code execution (exec)"),
@@ -111,12 +114,10 @@ class ReviewAgent(BaseAgent):
 
     def _scan_test_coverage_gaps(self, changed_files: List[str], hunks: List[DiffHunk]) -> List[ChecklistItem]:
         items: List[ChecklistItem] = []
-        has_tests = any(
-            "test" in f.lower() or "spec" in f.lower() or "__tests__" in f
-            for f in changed_files
-        )
+        has_tests = any("test" in f.lower() or "spec" in f.lower() or "__tests__" in f for f in changed_files)
         non_test_code_files = [
-            f for f in changed_files
+            f
+            for f in changed_files
             if f.endswith((".ts", ".tsx", ".js", ".jsx", ".py", ".go", ".rs"))
             and not ("test" in f.lower() or "spec" in f.lower())
         ]

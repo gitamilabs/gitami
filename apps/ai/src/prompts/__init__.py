@@ -133,6 +133,3 @@ def reset_prompt(key: str) -> Optional[Dict[str, Any]]:
         return None
     default_prompt = getattr(mod, "DEFAULT_PROMPT", "")
     return update_prompt(key, default_prompt)
-
-
-

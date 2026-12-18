@@ -23,6 +23,7 @@ LanguageType = Literal["python", "javascript", "typescript", "tsx", "jsx", "unkn
 @dataclass
 class SymbolNode:
     """Represents a code symbol (function, class, method, interface, type, test, schema, variable, etc.)."""
+
     name: str
     kind: SymbolKind
     file_path: str
@@ -49,8 +50,9 @@ class SymbolNode:
 @dataclass
 class CallEdge:
     """Represents an invocation edge: caller -> callee."""
+
     caller_symbol: str  # qualified name of caller
-    callee_name: str    # target function/method name being invoked
+    callee_name: str  # target function/method name being invoked
     file_path: str
     line: int
 
@@ -58,6 +60,7 @@ class CallEdge:
 @dataclass
 class ImportEdge:
     """Represents an import relationship."""
+
     importer_file: str
     imported_symbol: str
     module_path: str
@@ -67,6 +70,7 @@ class ImportEdge:
 @dataclass
 class HeritageEdge:
     """Represents inheritance or implementation (EXTENDS / IMPLEMENTS)."""
+
     subclass_name: str
     target_name: str
     kind: Literal["extends", "implements"]
@@ -77,6 +81,7 @@ class HeritageEdge:
 @dataclass
 class ParseResult:
     """Combined output of parsing a single file."""
+
     file_path: str
     language: str
     symbols: list[SymbolNode] = field(default_factory=list)
