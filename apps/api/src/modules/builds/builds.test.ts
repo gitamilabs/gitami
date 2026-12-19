@@ -245,7 +245,7 @@ describe("Builds Module", () => {
       expect(body.data.build.status).toBe("FAILED");
       expect(body.data.build.error).toBe("Build cancelled by user");
 
-      expect(state.updatedRows).toHaveLength(1);
+      expect(state.updatedRows).toHaveLength(2);
       const updateValues = state.updatedRows[0]?.values as {
         status: string;
         error: string;
@@ -254,6 +254,16 @@ describe("Builds Module", () => {
       expect(updateValues.status).toBe("FAILED");
       expect(updateValues.error).toBe("Build cancelled by user");
       expect(updateValues.completedAt).toBeInstanceOf(Date);
+      const bgUpdateValues = state.updatedRows[1]?.values as {
+        status: string;
+        lastError: string;
+        lockedBy: null;
+        leaseExpiresAt: null;
+      };
+      expect(bgUpdateValues.status).toBe("FAILED");
+      expect(bgUpdateValues.lastError).toBe("Build cancelled by user");
+      expect(bgUpdateValues.lockedBy).toBeNull();
+      expect(bgUpdateValues.leaseExpiresAt).toBeNull();
     });
 
     it("POST /builds/:buildId/cancel returns 403 ForbiddenError when caller is unauthorized", async () => {
@@ -392,7 +402,7 @@ describe("Builds Module", () => {
       expect(body.success).toBe(true);
       expect(body.data).toBeNull();
       expect(body.message).toBe("Build deleted successfully");
-      expect(state.deletedTables).toHaveLength(1);
+      expect(state.deletedTables).toHaveLength(2);
     });
 
     it("DELETE /builds/:buildId returns 403 ForbiddenError when caller is unauthorized", async () => {
