@@ -50,10 +50,10 @@ export function createIntelligenceRouter(
   router.use("*", requireAuth);
 
   /**
-   * List indexed repositories proxy
+   * List indexed repositories proxy (strictly scoped to caller's accessible repos)
    */
   router.get("/repos", async (c) => {
-    const result = await service.proxyGet("/api/repos");
+    const result = await service.proxyReposForUser(c.get("user"));
     return ApiResponse.ok(c, result.data, undefined, result.status);
   });
 
@@ -66,28 +66,31 @@ export function createIntelligenceRouter(
   });
 
   /**
-   * List AI system prompts
+   * List AI system prompts (requires organization membership)
    */
   router.get("/prompts", async (c) => {
-    const result = await service.proxyGet("/api/prompts");
+    const result = await service.proxyPromptsGet("/api/prompts", c.get("user"));
     return ApiResponse.ok(c, result.data, undefined, result.status);
   });
 
   /**
-   * Get AI system prompt
+   * Get AI system prompt (requires organization membership)
    */
   router.get(
     "/prompts/:key",
     validateParams(promptKeyParamSchema),
     async (c) => {
       const { key } = c.get("validatedParams");
-      const result = await service.proxyGet(`/api/prompts/${encodeURIComponent(key)}`);
+      const result = await service.proxyPromptsGet(
+        `/api/prompts/${encodeURIComponent(key)}`,
+        c.get("user"),
+      );
       return ApiResponse.ok(c, result.data, undefined, result.status);
     },
   );
 
   /**
-   * Update AI system prompt
+   * Update AI system prompt (requires organization OWNER role)
    */
   router.put(
     "/prompts/:key",
@@ -96,24 +99,26 @@ export function createIntelligenceRouter(
     async (c) => {
       const { key } = c.get("validatedParams");
       const body = c.get("validatedBody");
-      const result = await service.proxyPut(
+      const result = await service.proxyPromptsPut(
         `/api/prompts/${encodeURIComponent(key)}`,
         body,
+        c.get("user"),
       );
       return ApiResponse.ok(c, result.data, undefined, result.status);
     },
   );
 
   /**
-   * Reset AI system prompt
+   * Reset AI system prompt (requires organization OWNER role)
    */
   router.post(
     "/prompts/:key/reset",
     validateParams(promptKeyParamSchema),
     async (c) => {
       const { key } = c.get("validatedParams");
-      const result = await service.proxyPost(
+      const result = await service.proxyPromptsPost(
         `/api/prompts/${encodeURIComponent(key)}/reset`,
+        c.get("user"),
       );
       return ApiResponse.ok(c, result.data, undefined, result.status);
     },
