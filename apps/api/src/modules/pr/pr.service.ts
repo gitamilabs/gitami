@@ -157,17 +157,15 @@ export class PRService {
     const ingestedNames = await this.getIngestedRepoNamesImpl();
 
     if (targetFullName) {
-      if (!this.isRepoIngestedImpl(targetFullName, ingestedNames)) {
-        return [];
-      }
-
-      try {
-        await this.syncPullRequestsForRepoImpl(targetFullName);
-      } catch (err) {
-        logger.warn("Background PR sync from GitHub encountered an issue", {
-          repoFullName: targetFullName,
-          error: err instanceof Error ? err.message : String(err),
-        });
+      if (this.isRepoIngestedImpl(targetFullName, ingestedNames)) {
+        try {
+          await this.syncPullRequestsForRepoImpl(targetFullName);
+        } catch (err) {
+          logger.warn("Background PR sync from GitHub encountered an issue", {
+            repoFullName: targetFullName,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
       }
 
       const prs = await this.database
@@ -184,25 +182,26 @@ export class PRService {
         this.isRepoIngestedImpl(r.name, ingestedNames),
     );
 
-    if (ingestedOwnedRepos.length === 0) return [];
-
-    try {
-      await this.syncAllConnectedPullRequestsImpl(userId);
-    } catch (err) {
-      logger.warn("Background PR sync from GitHub encountered an issue", {
-        userId,
-        error: err instanceof Error ? err.message : String(err),
-      });
+    if (ingestedOwnedRepos.length > 0) {
+      try {
+        await this.syncAllConnectedPullRequestsImpl(userId);
+      } catch (err) {
+        logger.warn("Background PR sync from GitHub encountered an issue", {
+          userId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
 
-    const ingestedFullNames = Array.from(
-      new Set(ingestedOwnedRepos.map((r) => r.fullName)),
+    const allOwnedFullNames = Array.from(
+      new Set(ownedRepos.map((r) => r.fullName)),
     );
+    if (allOwnedFullNames.length === 0) return [];
 
     const prs = await this.database
       .select()
       .from(pullRequests)
-      .where(inArray(pullRequests.repoFullName, ingestedFullNames))
+      .where(inArray(pullRequests.repoFullName, allOwnedFullNames))
       .orderBy(desc(pullRequests.createdAt));
     return this.enrichPRsWithReviewData(prs);
   }
@@ -250,17 +249,15 @@ export class PRService {
     const ingestedNames = await this.getIngestedRepoNamesImpl();
 
     if (targetFullName) {
-      if (!this.isRepoIngestedImpl(targetFullName, ingestedNames)) {
-        return [];
-      }
-
-      try {
-        await this.syncPullRequestsForRepoImpl(targetFullName);
-      } catch (err) {
-        logger.warn("Background PR sync from GitHub encountered an issue", {
-          repoFullName: targetFullName,
-          error: err instanceof Error ? err.message : String(err),
-        });
+      if (this.isRepoIngestedImpl(targetFullName, ingestedNames)) {
+        try {
+          await this.syncPullRequestsForRepoImpl(targetFullName);
+        } catch (err) {
+          logger.warn("Background PR sync from GitHub encountered an issue", {
+            repoFullName: targetFullName,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
       }
 
       const prs = await this.database
@@ -277,8 +274,6 @@ export class PRService {
         this.isRepoIngestedImpl(r.name, ingestedNames),
     );
 
-    if (ingestedProjectRepos.length === 0) return [];
-
     for (const repo of ingestedProjectRepos) {
       try {
         await this.syncPullRequestsForRepoImpl(repo.fullName);
@@ -289,14 +284,14 @@ export class PRService {
       }
     }
 
-    const ingestedFullNames = Array.from(
-      new Set(ingestedProjectRepos.map((r) => r.fullName)),
+    const allProjectFullNames = Array.from(
+      new Set(connected.map((r) => r.fullName)),
     );
 
     const prs = await this.database
       .select()
       .from(pullRequests)
-      .where(inArray(pullRequests.repoFullName, ingestedFullNames))
+      .where(inArray(pullRequests.repoFullName, allProjectFullNames))
       .orderBy(desc(pullRequests.createdAt));
     return this.enrichPRsWithReviewData(prs);
   }
