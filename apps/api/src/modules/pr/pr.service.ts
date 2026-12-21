@@ -57,6 +57,19 @@ import {
 } from "@/utils/app-error";
 import { logger } from "@/utils/logger";
 
+const PR_ISSUE_TITLE_MAX_LENGTH = 512;
+
+function encodeGitHubPath(path: string): string {
+  return path
+    .split("/")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+}
+
+function normalizeFilePath(path: string): string {
+  return path.trim().replace(/^\.\//, "").replace(/^\/+/, "");
+}
+
 export class PRService {
   private readonly database: PRDatabase;
   private readonly fetchImpl: FetchFn;
@@ -475,61 +488,74 @@ export class PRService {
     const data = (await response.json()) as AIReviewResponsePayload;
 
     const existingReview = pr.review;
-    let reviewId: string;
-
-    if (existingReview) {
-      reviewId = existingReview.id;
-      await this.database
-        .update(prReviews)
-        .set({
-          verdict: data.verdict || "SUGGEST",
-          riskScore: data.risk_score || 0.0,
-          summary: data.summary || "Agentic PR review completed.",
-          agentRationale: data.agent_rationale || "",
-          rawReviewJson: data,
-        })
-        .where(eq(prReviews.id, reviewId));
-
-      await this.database
-        .delete(prIssues)
-        .where(eq(prIssues.reviewId, reviewId));
-    } else {
-      const [newReview] = await this.database
-        .insert(prReviews)
-        .values({
-          pullRequestId: pr.id,
-          verdict: data.verdict || "SUGGEST",
-          riskScore: data.risk_score || 0.0,
-          summary: data.summary || "Agentic PR review completed.",
-          agentRationale: data.agent_rationale || "",
-          rawReviewJson: data,
-        })
-        .returning();
-      if (!newReview) {
-        throw new AppError("Failed to persist PR review");
+    const runInTx = <T>(fn: (tx: PRDatabase) => Promise<T>): Promise<T> => {
+      if (typeof this.database.transaction === "function") {
+        return this.database.transaction((tx) =>
+          fn(tx as unknown as PRDatabase),
+        );
       }
-      reviewId = newReview.id;
-    }
+      return fn(this.database);
+    };
 
-    const issuesList = data.issues || [];
-    for (const item of issuesList) {
-      await this.database.insert(prIssues).values({
-        reviewId,
-        title: item.title || item.description || "PR Code Improvement",
-        description: item.description || item.title || "",
-        category: item.category || "bug",
-        severity: item.severity || "warning",
-        filePath: item.file_path || "codebase",
-        line: item.line || 1,
-        suggestedFix: item.suggested_fix || item.fix_patch || "",
-        isFixed: false,
-      });
-    }
+    await runInTx(async (tx) => {
+      let reviewId: string;
 
-    await this.database
-      .update(pullRequests)
-      .set({ status: "reviewed" })
-      .where(eq(pullRequests.id, pr.id));
+      if (existingReview) {
+        reviewId = existingReview.id;
+        await tx
+          .update(prReviews)
+          .set({
+            verdict: data.verdict || "SUGGEST",
+            riskScore: data.risk_score || 0.0,
+            summary: data.summary || "Agentic PR review completed.",
+            agentRationale: data.agent_rationale || "",
+            rawReviewJson: data,
+          })
+          .where(eq(prReviews.id, reviewId));
+
+        await tx
+          .delete(prIssues)
+          .where(eq(prIssues.reviewId, reviewId));
+      } else {
+        const [newReview] = await tx
+          .insert(prReviews)
+          .values({
+            pullRequestId: pr.id,
+            verdict: data.verdict || "SUGGEST",
+            riskScore: data.risk_score || 0.0,
+            summary: data.summary || "Agentic PR review completed.",
+            agentRationale: data.agent_rationale || "",
+            rawReviewJson: data,
+          })
+          .returning();
+        if (!newReview) {
+          throw new AppError("Failed to persist PR review");
+        }
+        reviewId = newReview.id;
+      }
+
+      const issuesList = data.issues || [];
+      for (const item of issuesList) {
+        const rawTitle =
+          item.title || item.description || "PR Code Improvement";
+        await tx.insert(prIssues).values({
+          reviewId,
+          title: rawTitle.slice(0, PR_ISSUE_TITLE_MAX_LENGTH),
+          description: item.description || item.title || "",
+          category: item.category || "bug",
+          severity: item.severity || "warning",
+          filePath: item.file_path || "codebase",
+          line: item.line || 1,
+          suggestedFix: item.suggested_fix || item.fix_patch || "",
+          isFixed: false,
+        });
+      }
+
+      await tx
+        .update(pullRequests)
+        .set({ status: "reviewed" })
+        .where(eq(pullRequests.id, pr.id));
+    });
 
     const updated = await this.getPullRequestDetails(pr.id);
     if (!updated) {
@@ -578,7 +604,28 @@ export class PRService {
       throw new NotFoundError("Selected issues not found");
     }
 
-    const githubToken = this.resolveConfiguredGitHubToken();
+    const [owner, repoName] = (pr.repoFullName || "").split("/");
+    let token = "";
+    if (owner && repoName) {
+      try {
+        const appToken = await this.getInstallationTokenForRepoImpl(
+          owner,
+          repoName,
+        );
+        if (appToken) {
+          token = appToken;
+        }
+      } catch (err) {
+        logger.warn(
+          `GitHub App token lookup failed for ${pr.repoFullName}, falling back to configured token`,
+          { error: err instanceof Error ? err.message : String(err) },
+        );
+      }
+    }
+    if (!token) {
+      token = this.resolveConfiguredGitHubToken();
+    }
+
     const uniqueFilePaths = [...new Set(selectedIssues.map((i) => i.filePath))];
     const existingFileContents: Record<string, string> = {};
 
@@ -588,10 +635,10 @@ export class PRService {
           Accept: "application/vnd.github.v3.raw",
           "User-Agent": "Gitami-AI-Agent",
         };
-        if (githubToken) {
-          headers.Authorization = `Bearer ${githubToken}`;
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
         }
-        const fileUrl = `https://api.github.com/repos/${pr.repoFullName}/contents/${filePath}?ref=${pr.headBranch}`;
+        const fileUrl = `https://api.github.com/repos/${pr.repoFullName}/contents/${encodeGitHubPath(filePath)}?ref=${encodeURIComponent(pr.headBranch)}`;
         const fileResp = await this.fetchImpl(fileUrl, { headers });
         if (fileResp.ok) {
           existingFileContents[filePath] = await fileResp.text();
@@ -645,23 +692,11 @@ export class PRService {
       );
     }
 
-    const [owner, repoName] = (pr.repoFullName || "").split("/");
     if (!owner || !repoName) {
       throw new BadRequestError(`Invalid repository name: ${pr.repoFullName}`);
     }
     const newBranchName = `ai-fix/pr-${pr.prNumber}-${Date.now()}`;
     let fixPrUrl = "";
-
-    let token = githubToken;
-    if (!token) {
-      const appToken = await this.getInstallationTokenForRepoImpl(
-        owner,
-        repoName,
-      );
-      if (appToken) {
-        token = appToken;
-      }
-    }
 
     if (!token) {
       throw new ForbiddenError(
@@ -676,9 +711,11 @@ export class PRService {
       "Content-Type": "application/json",
     };
 
+    const committedFilePaths = new Set<string>();
+
     try {
       const refRes = await this.fetchImpl(
-        `https://api.github.com/repos/${pr.repoFullName}/git/ref/heads/${pr.headBranch}`,
+        `https://api.github.com/repos/${pr.repoFullName}/git/ref/heads/${encodeGitHubPath(pr.headBranch)}`,
         { headers },
       );
       if (!refRes.ok) {
@@ -725,10 +762,11 @@ export class PRService {
       }
 
       for (const fileFix of fileFixes) {
+        const encodedFixPath = encodeGitHubPath(fileFix.file_path);
         let currentSha: string | undefined;
         try {
           const fileRes = await this.fetchImpl(
-            `https://api.github.com/repos/${pr.repoFullName}/contents/${fileFix.file_path}?ref=${newBranchName}`,
+            `https://api.github.com/repos/${pr.repoFullName}/contents/${encodedFixPath}?ref=${encodeURIComponent(newBranchName)}`,
             { headers },
           );
           if (fileRes.ok) {
@@ -740,7 +778,7 @@ export class PRService {
         }
 
         const putRes = await this.fetchImpl(
-          `https://api.github.com/repos/${pr.repoFullName}/contents/${fileFix.file_path}`,
+          `https://api.github.com/repos/${pr.repoFullName}/contents/${encodedFixPath}`,
           {
             method: "PUT",
             headers,
@@ -758,7 +796,12 @@ export class PRService {
             `Failed to commit file '${fileFix.file_path}': ${await putRes.text()}`,
           );
         }
+        committedFilePaths.add(normalizeFilePath(fileFix.file_path));
       }
+
+      const fixedIssues = selectedIssues.filter((i) =>
+        committedFilePaths.has(normalizeFilePath(i.filePath)),
+      );
 
       const prRes = await this.fetchImpl(
         `https://api.github.com/repos/${pr.repoFullName}/pulls`,
@@ -766,12 +809,12 @@ export class PRService {
           method: "POST",
           headers,
           body: JSON.stringify({
-            title: `[AI Fix] Resolve ${selectedIssues.length} issue(s) for PR #${pr.prNumber}`,
+            title: `[AI Fix] Resolve ${fixedIssues.length} issue(s) for PR #${pr.prNumber}`,
             head: newBranchName,
             base: pr.headBranch,
             body:
               `🤖 **AI Automated PR Fix**\n\nThis PR was automatically raised by the Gitami AI Agent to resolve the following selected issues from PR #${pr.prNumber}:\n\n` +
-              selectedIssues
+              fixedIssues
                 .map((i) => `- **${i.title}** (\`${i.filePath}:${i.line}\`)`)
                 .join("\n") +
               (fixResult.plan_rationale
@@ -801,24 +844,30 @@ export class PRService {
       );
     }
 
-    await this.database
-      .update(prIssues)
-      .set({
-        isFixed: true,
-        fixPrUrl,
-      })
-      .where(
-        and(
-          eq(prIssues.reviewId, pr.review.id),
-          inArray(prIssues.id, issueIds),
-        ),
-      );
+    const fixedIssueIds = selectedIssues
+      .filter((i) => committedFilePaths.has(normalizeFilePath(i.filePath)))
+      .map((i) => i.id);
+
+    if (fixedIssueIds.length > 0) {
+      await this.database
+        .update(prIssues)
+        .set({
+          isFixed: true,
+          fixPrUrl,
+        })
+        .where(
+          and(
+            eq(prIssues.reviewId, pr.review.id),
+            inArray(prIssues.id, fixedIssueIds),
+          ),
+        );
+    }
 
     return {
       success: true,
       branch: newBranchName,
       fixPrUrl,
-      fixedIssuesCount: selectedIssues.length,
+      fixedIssuesCount: fixedIssueIds.length,
     };
   }
 

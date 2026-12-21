@@ -18,6 +18,7 @@ export type FormattedBuild = ReturnType<typeof formatBuildWithStages>;
 
 export interface BuildsServiceDeps {
   db?: BuildsDatabase;
+  abortIndexJob?: (indexJobId: string, reason?: unknown) => boolean;
 }
 
 export interface BuildsRouterDeps {

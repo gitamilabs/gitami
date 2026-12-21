@@ -55,7 +55,13 @@ export const updatePullRequestSchema = z
     },
   );
 
-export const prIssueSeveritySchema = z.enum(["error", "warning", "info"]);
+export const prIssueSeveritySchema = z.enum([
+  "blocking",
+  "warning",
+  "suggestion",
+  "error",
+  "info",
+]);
 
 export const updatePRIssueSchema = z
   .object({

@@ -15,6 +15,8 @@ const DEFAULT_POLL_INTERVAL_MS = 2_000;
 const DEFAULT_LEASE_MS = 60_000;
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 20_000;
 const DEFAULT_SHUTDOWN_GRACE_MS = 10_000;
+const DEFAULT_CONCURRENCY = 1;
+const DEFAULT_SHARED_WORKER_CONCURRENCY = 2;
 
 const defaultTimers: JobsWorkerTimers = {
   setInterval: (fn, ms) => globalThis.setInterval(fn, ms),
@@ -26,6 +28,20 @@ const defaultTimers: JobsWorkerTimers = {
 interface ActiveJob {
   controller: AbortController;
   promise: Promise<void>;
+  indexJobId: string | null;
+}
+
+function extractIndexJobId(payload: unknown): string | null {
+  if (
+    typeof payload === "object" &&
+    payload !== null &&
+    "indexJobId" in payload &&
+    typeof (payload as { indexJobId?: unknown }).indexJobId === "string"
+  ) {
+    const id = (payload as { indexJobId: string }).indexJobId.trim();
+    return id.length > 0 ? id : null;
+  }
+  return null;
 }
 
 /**
@@ -39,10 +55,12 @@ export class JobsWorker {
   private readonly leaseMs: number;
   private readonly heartbeatIntervalMs: number;
   private readonly shutdownGraceMs: number;
+  private readonly concurrency: number;
   private readonly timers: JobsWorkerTimers;
   private readonly log: JobsWorkerLogger;
   private readonly handlers = new Map<JobType, JobHandler<JobType>>();
   private readonly activeJobs = new Map<string, ActiveJob>();
+  private readonly activeClaims = new Set<Promise<void>>();
 
   private pollTimer: unknown = null;
   private pollPromise: Promise<void> | null = null;
@@ -58,8 +76,35 @@ export class JobsWorker {
     this.heartbeatIntervalMs =
       options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
     this.shutdownGraceMs = options.shutdownGraceMs ?? DEFAULT_SHUTDOWN_GRACE_MS;
+    const requestedConcurrency = options.concurrency ?? DEFAULT_CONCURRENCY;
+    this.concurrency =
+      Number.isInteger(requestedConcurrency) && requestedConcurrency >= 1
+        ? requestedConcurrency
+        : DEFAULT_CONCURRENCY;
     this.timers = options.timers ?? defaultTimers;
     this.log = options.logger ?? defaultLogger;
+  }
+
+  /**
+   * Returns the maximum number of jobs this worker executes concurrently.
+   */
+  getConcurrency(): number {
+    return this.concurrency;
+  }
+
+  /**
+   * Cooperatively aborts any active in-flight job associated with indexJobId.
+   * Returns true if at least one matching job was signalled to abort.
+   */
+  abortByIndexJobId(indexJobId: string, reason?: unknown): boolean {
+    let aborted = false;
+    for (const entry of this.activeJobs.values()) {
+      if (entry.indexJobId === indexJobId) {
+        entry.controller.abort(reason);
+        aborted = true;
+      }
+    }
+    return aborted;
   }
 
   /**
@@ -98,14 +143,17 @@ export class JobsWorker {
       this.pollTimer = null;
     }
 
-    if (this.activeJobs.size === 0 && !this.pollPromise) {
+    if (this.activeJobs.size === 0 && this.activeClaims.size === 0 && !this.pollPromise) {
       return;
     }
 
-    const activePromises = Array.from(
+    const activePromises: Promise<unknown>[] = Array.from(
       this.activeJobs.values(),
       (entry) => entry.promise,
     );
+    for (const claim of this.activeClaims) {
+      activePromises.push(claim);
+    }
     if (this.pollPromise) {
       activePromises.push(this.pollPromise);
     }
@@ -150,7 +198,7 @@ export class JobsWorker {
 
     const run = (async () => {
       try {
-        await this.processOnce();
+        await this.fillSlots();
       } catch (err) {
         this.log.error("JobsWorker poll cycle failed", {
           workerId: this.workerId,
@@ -165,32 +213,63 @@ export class JobsWorker {
     return run;
   }
 
-  /**
-   * Claims and executes at most one due job. Returns true if a job was claimed.
-   */
-  async processOnce(): Promise<boolean> {
+  private async fillSlots(): Promise<void> {
+    while (
+      !this.stopping &&
+      this.activeJobs.size + this.activeClaims.size < this.concurrency
+    ) {
+      let claimedJob = false;
+      const claimPromise = (async () => {
+        const job = await this.claimOne();
+        if (!job) {
+          return;
+        }
+        claimedJob = true;
+        this.startJob(job);
+      })();
+
+      this.activeClaims.add(claimPromise);
+      try {
+        await claimPromise;
+      } finally {
+        this.activeClaims.delete(claimPromise);
+      }
+
+      if (!claimedJob) {
+        return;
+      }
+    }
+  }
+
+  private async claimOne(): Promise<TypedBackgroundJob | null> {
     if (this.stopping) {
-      return false;
+      return null;
     }
 
     const job = await this.jobsService.claimNextJob(this.workerId, this.leaseMs);
     if (!job) {
-      return false;
+      return null;
     }
 
     if (this.stopping) {
       await this.jobsService.releaseLease(job.id, this.workerId);
-      return false;
+      return null;
     }
 
+    return job;
+  }
+
+  private startJob(job: TypedBackgroundJob): Promise<void> {
     const handler = this.handlers.get(job.type);
     if (!handler) {
-      await this.jobsService.failJob(
-        job.id,
-        this.workerId,
-        `No handler registered for job type ${job.type}`,
-      );
-      return true;
+      const failPromise = this.jobsService
+        .failJob(
+          job.id,
+          this.workerId,
+          `No handler registered for job type ${job.type}`,
+        )
+        .then(() => undefined);
+      return failPromise;
     }
 
     const controller = new AbortController();
@@ -214,7 +293,7 @@ export class JobsWorker {
 
     const execution = (async () => {
       try {
-        await handler(job as TypedBackgroundJob, {
+        await handler(job, {
           renewLease,
           signal: controller.signal,
         });
@@ -238,9 +317,25 @@ export class JobsWorker {
       }
     })();
 
-    this.activeJobs.set(job.id, { controller, promise: execution });
-    await execution;
+    this.activeJobs.set(job.id, {
+      controller,
+      promise: execution,
+      indexJobId: extractIndexJobId(job.payload),
+    });
 
+    return execution;
+  }
+
+  /**
+   * Claims and executes at most one due job. Returns true if a job was claimed.
+   */
+  async processOnce(): Promise<boolean> {
+    const job = await this.claimOne();
+    if (!job) {
+      return false;
+    }
+
+    await this.startJob(job);
     return true;
   }
 }
@@ -306,4 +401,6 @@ export function attachWorkerLifecycle(
   onSignal("SIGINT", () => handleShutdown("SIGINT"));
 }
 
-export const jobsWorker = new JobsWorker();
+export const jobsWorker = new JobsWorker({
+  concurrency: DEFAULT_SHARED_WORKER_CONCURRENCY,
+});

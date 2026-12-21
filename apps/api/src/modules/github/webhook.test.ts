@@ -393,7 +393,179 @@ describe("Webhook Incremental Ingestion & Task Persistence", () => {
     expect(enqueuedJobs).toEqual([
       {
         type: "PR_REVIEW",
-        payload: { prId: "record-created-1" },
+        payload: { prId: "record-created-1", headSha: "sha-c" },
+      },
+    ]);
+  });
+
+  it("prefers merge_commit_sha over head.sha on merged pull_request.closed and falls back safely", async () => {
+    const insertedJobs: Array<Record<string, unknown>> = [];
+    const enqueuedJobs: Array<{ type: string; payload: unknown }> = [];
+    const db = createMockWebhookDb({
+      insertedJobs,
+      selectQueue: [
+        [{ projectId: "proj-1", rootDirectory: null }],
+        [{ projectId: "proj-1", rootDirectory: null }],
+      ],
+    });
+
+    const service = new WebhookService({
+      db,
+      jobsService: {
+        enqueue: async (type, payload) => {
+          enqueuedJobs.push({ type, payload });
+          return { id: "bg-inc-merge" } as never;
+        },
+      },
+      getIngestedRepoNames: async () => new Set(["owner/repo"]),
+      isRepoIngested: () => true,
+    });
+
+    await service.handleEvent("pull_request", {
+      action: "closed",
+      pull_request: {
+        number: 50,
+        title: "Merged PR with merge_commit_sha",
+        merged: true,
+        merge_commit_sha: "mergeSha999",
+        head: { sha: "featureHeadSha111" },
+        base: { sha: "baseSha000", ref: "main" },
+      },
+      repository: { full_name: "owner/repo" },
+    });
+
+    await service.handleEvent("pull_request", {
+      action: "closed",
+      pull_request: {
+        number: 51,
+        title: "Merged PR without merge_commit_sha",
+        merged: true,
+        head: { sha: "fallbackHeadSha222" },
+        base: { sha: "baseSha000", ref: "main" },
+      },
+      repository: { full_name: "owner/repo" },
+    });
+
+    expect(insertedJobs[0]!.targetCommitSha).toBe("mergeSha999");
+    expect((enqueuedJobs[0]!.payload as { headSha: string }).headSha).toBe("mergeSha999");
+    expect(insertedJobs[1]!.targetCommitSha).toBe("fallbackHeadSha222");
+    expect((enqueuedJobs[1]!.payload as { headSha: string }).headSha).toBe("fallbackHeadSha222");
+  });
+
+  it("rejects tampered same-length signatures cleanly via constant-time comparison", async () => {
+    const secret = "test-webhook-secret-1234567890";
+    const service = new WebhookService({ webhookSecret: secret });
+    const rawBody = JSON.stringify({ action: "opened", number: 2 });
+
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const sigBuf = await crypto.subtle.sign(
+      "HMAC",
+      key,
+      new TextEncoder().encode(rawBody),
+    );
+    const validHex = Array.from(new Uint8Array(sigBuf))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    const tamperedHex =
+      (validHex[0] === "0" ? "1" : "0") + validHex.slice(1);
+
+    expect(await service.verifySignature(rawBody, `sha256=${validHex}`)).toBe(true);
+    expect(await service.verifySignature(rawBody, `sha256=${tamperedHex}`)).toBe(false);
+    expect(await service.verifySignature(rawBody, `sha256=${validHex}00`)).toBe(false);
+  });
+
+  it("skips installation.created without inserting nil UUID when sender is unmapped", async () => {
+    const insertedJobs: Array<Record<string, unknown>> = [];
+    const db = createMockWebhookDb({ insertedJobs });
+
+    const service = new WebhookService({
+      db,
+      getUserByGithubId: async () => undefined,
+    });
+
+    const result = await service.handleEvent("installation", {
+      action: "created",
+      installation: {
+        id: 12345,
+        account: { login: "unknown-org", id: 99 },
+        target_type: "Organization",
+      },
+      sender: { id: 77777 },
+      repositories: [
+        { id: 1, name: "repo", full_name: "unknown-org/repo", private: true },
+      ],
+    });
+
+    expect(result).toEqual({
+      handled: false,
+      action: "installation_unmapped_sender",
+    });
+    expect(insertedJobs).toHaveLength(0);
+  });
+
+  it("deduplicates PR_REVIEW enqueue on synchronize when pending/running job exists for (prId, headSha)", async () => {
+    const enqueuedJobs: Array<{ type: string; payload: unknown }> = [];
+    const db = createMockWebhookDb({
+      selectQueue: [
+        [{ id: "existing-bg-job-1" }],
+        [],
+      ],
+    });
+
+    const service = new WebhookService({
+      db,
+      jobsService: {
+        enqueue: async (type, payload) => {
+          enqueuedJobs.push({ type, payload });
+          return { id: "bg-pr-sync-2" } as never;
+        },
+      },
+      getIngestedRepoNames: async () => new Set(["owner/repo"]),
+      isRepoIngested: () => true,
+    });
+
+    const deduped = await service.handleEvent("pull_request", {
+      action: "synchronize",
+      pull_request: {
+        number: 12,
+        title: "Sync PR",
+        head: { ref: "feat/sync", sha: "sha-dup" },
+        base: { ref: "main", sha: "sha-base" },
+      },
+      repository: { full_name: "owner/repo" },
+    });
+
+    expect(deduped).toEqual({
+      handled: true,
+      action: "pr_synchronize_deduped",
+    });
+    expect(enqueuedJobs).toHaveLength(0);
+
+    const fresh = await service.handleEvent("pull_request", {
+      action: "synchronize",
+      pull_request: {
+        number: 12,
+        title: "Sync PR",
+        head: { ref: "feat/sync", sha: "sha-new" },
+        base: { ref: "main", sha: "sha-base" },
+      },
+      repository: { full_name: "owner/repo" },
+    });
+
+    expect(fresh).toEqual({
+      handled: true,
+      action: "pr_synchronize_evaluating",
+    });
+    expect(enqueuedJobs).toEqual([
+      {
+        type: "PR_REVIEW",
+        payload: { prId: "record-created-1", headSha: "sha-new" },
       },
     ]);
   });

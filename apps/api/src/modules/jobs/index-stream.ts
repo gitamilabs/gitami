@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, notInArray } from "drizzle-orm";
 import type { db as defaultDb } from "@/db";
 import { indexJobs } from "@/db/schema";
 import type { JobHandlerContext } from "@/modules/jobs/jobs.types";
@@ -19,9 +19,27 @@ export interface StreamIndexNdjsonOptions {
   ctx?: Partial<JobHandlerContext>;
 }
 
+const activeIndexJobCondition = (indexJobId: string) =>
+  and(
+    eq(indexJobs.id, indexJobId),
+    notInArray(indexJobs.status, ["CANCELLED", "FAILED"]),
+  );
+
+function toAbortError(reason?: unknown): Error {
+  if (reason instanceof Error) {
+    return reason;
+  }
+  const err = new Error(
+    reason !== undefined ? String(reason) : "Indexing job aborted",
+  );
+  err.name = "AbortError";
+  return err;
+}
+
 /**
  * Consumes an NDJSON indexing stream from apps/ai, updating `index_jobs`
  * stage/stats progress and renewing the job lease on each parsed event.
+ * Guards updates so CANCELLED/FAILED rows are not overwritten after cancellation.
  */
 export async function streamIndexJobNdjson(
   options: StreamIndexNdjsonOptions,
@@ -34,13 +52,28 @@ export async function streamIndexJobNdjson(
   let lastError: string | null = null;
 
   while (true) {
+    if (ctx?.signal?.aborted) {
+      await reader.cancel(ctx.signal.reason).catch(() => {});
+      throw toAbortError(ctx.signal.reason);
+    }
+
     const { done, value } = await reader.read();
     if (done) break;
+
+    if (ctx?.signal?.aborted) {
+      await reader.cancel(ctx.signal.reason).catch(() => {});
+      throw toAbortError(ctx.signal.reason);
+    }
+
     buffer += decoder.decode(value, { stream: true });
     const lines = buffer.split("\n");
     buffer = lines.pop() || "";
 
     for (const line of lines) {
+      if (ctx?.signal?.aborted) {
+        await reader.cancel(ctx.signal.reason).catch(() => {});
+        throw toAbortError(ctx.signal.reason);
+      }
       if (!line.trim()) continue;
       let event: IndexStreamEvent;
       try {
@@ -79,7 +112,7 @@ export async function streamIndexJobNdjson(
                 ? new Date()
                 : undefined,
           })
-          .where(eq(indexJobs.id, indexJobId));
+          .where(activeIndexJobCondition(indexJobId));
       }
     }
   }
@@ -100,7 +133,7 @@ export async function streamIndexJobNdjson(
         error: disconnectMessage,
         completedAt: new Date(),
       })
-      .where(eq(indexJobs.id, indexJobId));
+      .where(activeIndexJobCondition(indexJobId));
   }
 }
 

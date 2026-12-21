@@ -1,7 +1,9 @@
-import { and, eq } from "drizzle-orm";
+import { timingSafeEqual } from "crypto";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { env } from "@/configs/env";
 import { db } from "@/db";
 import {
+  backgroundJobs,
   connectedRepositories,
   githubInstallations,
   indexJobs,
@@ -83,6 +85,7 @@ interface WebhookPullRequestPayload {
     head?: { ref?: string; sha?: string };
     user?: { login?: string };
     merged?: boolean;
+    merge_commit_sha?: string | null;
   };
   repository?: { id?: number; full_name?: string };
 }
@@ -153,7 +156,13 @@ export class WebhookService {
         .map((b) => b.toString(16).padStart(2, "0"))
         .join("");
 
-      return calculatedSig === expectedSig;
+      const calculatedBuf = encoder.encode(calculatedSig);
+      const expectedBuf = encoder.encode(expectedSig);
+      if (calculatedBuf.length !== expectedBuf.length) {
+        return false;
+      }
+
+      return timingSafeEqual(calculatedBuf, expectedBuf);
     } catch {
       return false;
     }
@@ -219,10 +228,17 @@ export class WebhookService {
         ? await this.getUserByGithubIdFn(senderGithubId)
         : undefined;
 
+      if (!user) {
+        logger.warn(
+          `Ignoring installation.created for ${installationId}: unmapped sender GitHub ID ${senderGithubId ?? "unknown"}`,
+        );
+        return { handled: false, action: "installation_unmapped_sender" };
+      }
+
       const [savedInst] = await this.db
         .insert(githubInstallations)
         .values({
-          userId: user?.id ?? "00000000-0000-0000-0000-000000000000",
+          userId: user.id,
           installationId,
           accountLogin: installation.account?.login ?? "unknown",
           accountId: installation.account
@@ -245,7 +261,7 @@ export class WebhookService {
       if (payload.repositories && savedInst) {
         await this.upsertConnectedRepositories(
           savedInst.id,
-          user?.id ?? "00000000-0000-0000-0000-000000000000",
+          user.id,
           payload.repositories,
         );
       }
@@ -361,7 +377,8 @@ export class WebhookService {
 
     if (action === "closed") {
       const isMerged = Boolean(pr.merged);
-      const headSha = pr.head?.sha || "";
+      const headSha =
+        (isMerged ? pr.merge_commit_sha : undefined) || pr.head?.sha || "";
       const baseSha = pr.base?.sha || "";
 
       await this.db
@@ -458,8 +475,32 @@ export class WebhookService {
     );
 
     if (prRecord) {
+      const headSha = pr.head?.sha || "";
+      if (action === "synchronize" && headSha) {
+        const existingJob = await this.db
+          .select({ id: backgroundJobs.id })
+          .from(backgroundJobs)
+          .where(
+            and(
+              eq(backgroundJobs.type, "PR_REVIEW"),
+              inArray(backgroundJobs.status, ["QUEUED", "RUNNING"]),
+              sql`${backgroundJobs.payload}->>'prId' = ${prRecord.id}`,
+              sql`${backgroundJobs.payload}->>'headSha' = ${headSha}`,
+            ),
+          )
+          .limit(1);
+
+        if (existingJob.length > 0) {
+          logger.info(
+            `Skipping duplicate PR_REVIEW enqueue for ${repo.full_name}#${pr.number} @ ${headSha}`,
+          );
+          return { handled: true, action: "pr_synchronize_deduped" };
+        }
+      }
+
       await this.jobsService.enqueue("PR_REVIEW", {
         prId: prRecord.id,
+        ...(headSha ? { headSha } : {}),
       });
     }
 
