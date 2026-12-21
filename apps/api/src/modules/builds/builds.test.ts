@@ -125,8 +125,9 @@ function createMockBuildsDb(
 function createTestApp(
   db: BuildsDatabase,
   user: User = makeUser(),
+  extraDeps: { abortIndexJob?: (indexJobId: string, reason?: unknown) => boolean } = {},
 ) {
-  const service = new BuildsService({ db });
+  const service = new BuildsService({ db, ...extraDeps });
   const fakeAuth: MiddlewareHandler<{ Variables: AuthContextVariables }> = async (
     c,
     next,
@@ -289,6 +290,37 @@ describe("Builds Module", () => {
         method: "POST",
       });
       expect(res.status).toBe(StatusCodes.NOT_FOUND);
+    });
+
+    it("POST /builds/:buildId/cancel triggers cooperative abort for the build's indexJobId", async () => {
+      const job = makeIndexJob({ id: "build-abort-1", status: "RUNNING" });
+      const proj = makeProject();
+      const cancelledJob = makeIndexJob({
+        id: "build-abort-1",
+        status: "FAILED",
+        error: "Build cancelled by user",
+        completedAt: new Date("2026-01-01T00:05:00.000Z"),
+      });
+
+      const abortedCalls: Array<{ indexJobId: string; reason: unknown }> = [];
+      const { db } = createMockBuildsDb({
+        selectQueue: [[job], [{ projects: proj }]],
+        returningQueue: [[cancelledJob]],
+      });
+      const app = createTestApp(db, makeUser(), {
+        abortIndexJob: (indexJobId, reason) => {
+          abortedCalls.push({ indexJobId, reason });
+          return true;
+        },
+      });
+
+      const res = await app.request("/builds/build-abort-1/cancel", {
+        method: "POST",
+      });
+      expect(res.status).toBe(StatusCodes.OK);
+      expect(abortedCalls).toEqual([
+        { indexJobId: "build-abort-1", reason: "Build cancelled by user" },
+      ]);
     });
   });
 

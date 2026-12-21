@@ -1,7 +1,10 @@
 import { describe, expect, it } from "bun:test";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { streamIndexJobNdjson } from "@/modules/jobs/index-stream";
 import {
   JobsWorker,
   attachWorkerLifecycle,
+  jobsWorker as sharedJobsWorker,
 } from "@/modules/jobs/jobs.worker";
 import type {
   JobsWorkerQueue,
@@ -500,6 +503,183 @@ describe("JobsWorker", () => {
 
       expect(stoppedCount).toBe(1);
       expect(exitCodes).toEqual([0]);
+    });
+  });
+
+  describe("cancellation and concurrency", () => {
+    it("abortByIndexJobId aborts only the matching in-flight job and skips complete/fail transitions", async () => {
+      const jobA = makeJob({
+        id: "bg-a",
+        payload: { indexJobId: "idx-cancel-me", connectedRepoId: "r-1", branch: "main" },
+      });
+      const jobB = makeJob({
+        id: "bg-b",
+        payload: { indexJobId: "idx-keep-me", connectedRepoId: "r-2", branch: "main" },
+      });
+      const { queue, calls } = createFakeQueue([jobA, jobB]);
+      const fakeTimers = createFakeTimers();
+      const worker = new JobsWorker({
+        jobsService: queue,
+        workerId: "w-1",
+        pollIntervalMs: 1_000,
+        concurrency: 2,
+        timers: fakeTimers.timers,
+        logger: silentLogger,
+      });
+
+      let abortedA = false;
+      let abortedB = false;
+      let resolveB!: () => void;
+
+      worker.register("INDEX_FULL", async (job, ctx) => {
+        if (job.id === "bg-a") {
+          await new Promise<void>((resolve) => {
+            ctx.signal.addEventListener("abort", () => {
+              abortedA = true;
+              resolve();
+            });
+          });
+          return;
+        }
+        ctx.signal.addEventListener("abort", () => {
+          abortedB = true;
+        });
+        await new Promise<void>((resolve) => {
+          resolveB = resolve;
+        });
+      });
+
+      worker.start();
+      await fakeTimers.advanceBy(1_000);
+
+      expect(worker.abortByIndexJobId("idx-missing", "cancelled")).toBe(false);
+      expect(worker.abortByIndexJobId("idx-cancel-me", "Build cancelled by user")).toBe(true);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(abortedA).toBe(true);
+      expect(abortedB).toBe(false);
+      expect(calls.completeJob).toEqual([]);
+      expect(calls.failJob).toEqual([]);
+
+      resolveB();
+      await worker.stop();
+      expect(calls.completeJob).toEqual([{ jobId: "bg-b", workerId: "w-1" }]);
+    });
+
+    it("runs concurrent jobs up to configured concurrency so a long build does not block PR_REVIEW", async () => {
+      const longBuild = makeJob({ id: "job-long", type: "INDEX_FULL" });
+      const prJob: TypedBackgroundJob<"PR_REVIEW"> = {
+        ...makeJob({ id: "job-pr" }),
+        type: "PR_REVIEW",
+        payload: { prId: "pr-99" },
+      };
+      const { queue, calls } = createFakeQueue([longBuild, prJob]);
+      const fakeTimers = createFakeTimers();
+      const worker = new JobsWorker({
+        jobsService: queue,
+        workerId: "w-1",
+        pollIntervalMs: 1_000,
+        concurrency: 2,
+        timers: fakeTimers.timers,
+        logger: silentLogger,
+      });
+
+      const order: string[] = [];
+      let releaseLongBuild!: () => void;
+      worker.register("INDEX_FULL", async () => {
+        order.push("build:start");
+        await new Promise<void>((resolve) => {
+          releaseLongBuild = resolve;
+        });
+        order.push("build:end");
+      });
+      worker.register("PR_REVIEW", async () => {
+        order.push("pr:start");
+        order.push("pr:end");
+      });
+
+      worker.start();
+      await fakeTimers.advanceBy(1_000);
+
+      expect(order).toEqual(["build:start", "pr:start", "pr:end"]);
+      expect(calls.completeJob).toEqual([{ jobId: "job-pr", workerId: "w-1" }]);
+
+      releaseLongBuild();
+      await worker.stop();
+      expect(order).toEqual(["build:start", "pr:start", "pr:end", "build:end"]);
+      expect(calls.completeJob).toEqual([
+        { jobId: "job-pr", workerId: "w-1" },
+        { jobId: "job-long", workerId: "w-1" },
+      ]);
+      expect(sharedJobsWorker.getConcurrency()).toBe(2);
+    });
+
+    it("streamIndexJobNdjson guards updates against overwriting CANCELLED/FAILED rows and stops on abort", async () => {
+      const capturedWhereSql: string[] = [];
+      const dialect = new PgDialect();
+      const mockDb = {
+        update: () => ({
+          set: () => ({
+            where: (cond: unknown) => {
+              capturedWhereSql.push(dialect.sqlToQuery(cond as never).sql);
+              return Promise.resolve();
+            },
+          }),
+        }),
+      };
+
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              JSON.stringify({ stage: "DISCOVERY", status: "RUNNING" }) + "\n",
+            ),
+          );
+          controller.enqueue(
+            new TextEncoder().encode(
+              JSON.stringify({ stage: "COMPLETED", status: "COMPLETED" }) + "\n",
+            ),
+          );
+          controller.close();
+        },
+      });
+
+      await streamIndexJobNdjson({
+        db: mockDb as never,
+        indexJobId: "idx-guard-1",
+        body: stream,
+        disconnectMessage: "disconnected",
+      });
+
+      expect(capturedWhereSql.length).toBeGreaterThanOrEqual(2);
+      for (const sqlText of capturedWhereSql) {
+        expect(sqlText.toLowerCase()).toContain("not in");
+      }
+
+      const abortController = new AbortController();
+      abortController.abort(new DOMException("Cancelled", "AbortError"));
+      const abortStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              JSON.stringify({ stage: "DISCOVERY", status: "RUNNING" }) + "\n",
+            ),
+          );
+        },
+      });
+
+      const beforeCount = capturedWhereSql.length;
+      await expect(
+        streamIndexJobNdjson({
+          db: mockDb as never,
+          indexJobId: "idx-abort-1",
+          body: abortStream,
+          disconnectMessage: "disconnected",
+          ctx: { signal: abortController.signal },
+        }),
+      ).rejects.toThrow();
+      expect(capturedWhereSql.length).toBe(beforeCount);
     });
   });
 });

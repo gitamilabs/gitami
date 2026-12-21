@@ -32,6 +32,7 @@ export const indexIncrementalPayloadSchema = z.object({
 
 export const prReviewPayloadSchema = z.object({
   prId: z.string().min(1),
+  headSha: z.string().min(1).optional(),
 });
 
 export const prSyncPayloadSchema = z.object({

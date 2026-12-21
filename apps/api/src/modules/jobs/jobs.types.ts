@@ -103,6 +103,7 @@ export interface JobsWorkerOptions {
   leaseMs?: number;
   heartbeatIntervalMs?: number;
   shutdownGraceMs?: number;
+  concurrency?: number;
   timers?: JobsWorkerTimers;
   logger?: JobsWorkerLogger;
 }

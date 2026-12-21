@@ -16,6 +16,7 @@ import type {
   BuildsServiceDeps,
   FormattedBuild,
 } from "@/modules/builds/builds.types";
+import { jobsWorker } from "@/modules/jobs/jobs.worker";
 import { formatBuildWithStages } from "@/modules/projects/projects.service";
 import { AppError, ForbiddenError, NotFoundError } from "@/utils/app-error";
 
@@ -25,9 +26,13 @@ import { AppError, ForbiddenError, NotFoundError } from "@/utils/app-error";
  */
 export class BuildsService {
   private readonly db: BuildsDatabase;
+  private readonly abortIndexJob: (indexJobId: string, reason?: unknown) => boolean;
 
   constructor(deps: BuildsServiceDeps = {}) {
     this.db = deps.db ?? db;
+    this.abortIndexJob =
+      deps.abortIndexJob ??
+      ((indexJobId, reason) => jobsWorker.abortByIndexJobId(indexJobId, reason));
   }
 
   private async requireAuthorizedBuild(
@@ -129,6 +134,8 @@ export class BuildsService {
           inArray(backgroundJobs.status, ["QUEUED", "RUNNING"]),
         ),
       );
+
+    this.abortIndexJob(buildId, "Build cancelled by user");
 
     return updated;
   }

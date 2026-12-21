@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import logging
 import time
@@ -107,19 +108,28 @@ async def ingest_repository(req: IngestRequest):
                         "duration_seconds": job.stats.duration_seconds,
                     }
                     await queue_cb("COMPLETED", "COMPLETED", final_stats)
+            except asyncio.CancelledError:
+                logger.info("Ingestion worker cancelled for repo %s", req.repo_id)
+                raise
             except Exception as e:
                 logger.exception("Ingestion worker failed for repo %s", req.repo_id)
                 await queue_cb("FAILED", "FAILED", {}, f"Ingestion failed: {type(e).__name__}")
             finally:
                 await queue.put(None)
 
-        asyncio.create_task(worker())
+        worker_task = asyncio.create_task(worker())
 
-        while True:
-            item = await queue.get()
-            if item is None:
-                break
-            yield (json.dumps(item) + "\n").encode("utf-8")
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                yield (json.dumps(item) + "\n").encode("utf-8")
+        finally:
+            if not worker_task.done():
+                worker_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await worker_task
 
     return StreamingResponse(stream_progress(), media_type="application/x-ndjson")
 

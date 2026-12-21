@@ -12,6 +12,7 @@ import type {
 import type { AuthContextVariables } from "@/middlewares/auth.middleware";
 import { createErrorHandler } from "@/middlewares/error.middleware";
 import { createPRRouter } from "@/modules/pr/pr.routes";
+import { prIssueSeveritySchema } from "@/modules/pr/pr.schema";
 import { PRService } from "@/modules/pr/pr.service";
 import type {
   IsRepoIngestedFn,
@@ -538,6 +539,8 @@ describe("PR Module", () => {
           [],
           // connectedRepositories rootDirectory lookup
           [{ rootDirectory: "apps/api" }],
+          // transactional existingReview lookup (none yet)
+          [],
           // getPullRequestDetails at end of evaluatePRWithAIService
           [reviewedPr],
           [createdReview],
@@ -672,7 +675,7 @@ describe("PR Module", () => {
         },
         fetch: async (input, init) => {
           const url = String(input);
-          if (url.includes("/contents/src/index.ts?ref=feat/hardening")) {
+          if (url.includes("/contents/src/index.ts?ref=feat%2Fhardening")) {
             return new Response("export const ok = false;\n", { status: 200 });
           }
           if (url.includes("/pulls/42")) {
@@ -690,7 +693,7 @@ describe("PR Module", () => {
               headers: { "Content-Type": "application/json" },
             });
           }
-          if (url.includes("/contents/src/index.ts?ref=ai-fix")) {
+          if (url.includes("/contents/src/index.ts?ref=ai-fix%2F")) {
             return new Response(JSON.stringify({ sha: "file-sha-1" }), {
               status: 200,
               headers: { "Content-Type": "application/json" },
@@ -817,6 +820,196 @@ describe("PR Module", () => {
       };
       expect(body.success).toBe(true);
       expect(body.data.job_id).toBe("job-1");
+    });
+
+    it("fixSelectedPRIssues prefers installation token over global GITHUB_TOKEN, URL-encodes paths/branches, and marks only committed issues fixed", async () => {
+      const pr = makePullRequest({
+        headBranch: "feat/hash#1 50%done",
+      });
+      const review = makeReview();
+      const issuePatched = makeIssue({
+        id: "issue-patched",
+        filePath: "src/dir #1/file%2.ts",
+      });
+      const issueUnpatched = makeIssue({
+        id: "issue-unpatched",
+        filePath: "src/missing.ts",
+      });
+
+      const { db, state } = createMockPRDb({
+        selectQueue: [
+          [pr],
+          [review],
+          [issuePatched, issueUnpatched],
+          [issuePatched, issueUnpatched],
+        ],
+      });
+
+      const seenRequests: Array<{ url: string; auth: string | null; method: string }> = [];
+      const service = new PRService({
+        db,
+        githubToken: "ghp_global_fallback_should_not_win",
+        getInstallationTokenForRepo: async () => "ghs_install_token_wins",
+        fetchAIService: async () =>
+          new Response(
+            JSON.stringify({
+              file_fixes: [
+                {
+                  file_path: "src/dir #1/file%2.ts",
+                  content: "export const fixed = true;\n",
+                },
+              ],
+              plan_rationale: "Fixed only reachable file",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        fetch: async (input, init) => {
+          const url = String(input);
+          const headers = new Headers(init?.headers);
+          seenRequests.push({
+            url,
+            auth: headers.get("Authorization"),
+            method: init?.method ?? "GET",
+          });
+
+          if (url.includes("/contents/src/dir%20%231/file%252.ts?ref=feat%2Fhash%231%2050%25done")) {
+            return new Response("export const fixed = false;\n", { status: 200 });
+          }
+          if (url.includes("/contents/src/missing.ts")) {
+            return new Response("Not Found", { status: 404 });
+          }
+          if (url.includes("/pulls/42")) {
+            return new Response("diff", { status: 200 });
+          }
+          if (url.includes("/git/ref/heads/feat/hash%231%2050%25done")) {
+            return new Response(JSON.stringify({ object: { sha: "base-sha-1" } }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (url.endsWith("/git/refs") && init?.method === "POST") {
+            return new Response(JSON.stringify({ ref: "refs/heads/ai-fix" }), {
+              status: 201,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (url.includes("/contents/src/dir%20%231/file%252.ts?ref=ai-fix%2F")) {
+            return new Response(JSON.stringify({ sha: "file-sha-1" }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (url.endsWith("/contents/src/dir%20%231/file%252.ts") && init?.method === "PUT") {
+            return new Response(JSON.stringify({ commit: { sha: "new-sha" } }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (url.endsWith("/pulls") && init?.method === "POST") {
+            return new Response(
+              JSON.stringify({ html_url: "https://github.com/acme/core-platform/pull/101" }),
+              { status: 201, headers: { "Content-Type": "application/json" } },
+            );
+          }
+          return new Response(`Unexpected URL: ${url}`, { status: 404 });
+        },
+      });
+
+      const result = await service.fixSelectedPRIssues("pr-1", [
+        "issue-patched",
+        "issue-unpatched",
+      ]);
+
+      expect(result.fixedIssuesCount).toBe(1);
+      expect(result.fixPrUrl).toBe("https://github.com/acme/core-platform/pull/101");
+
+      const contentFetch = seenRequests.find((r) => r.url.includes("file%252.ts?ref=feat%2F"));
+      expect(contentFetch?.auth).toBe("Bearer ghs_install_token_wins");
+
+      const refFetch = seenRequests.find((r) => r.url.includes("/git/ref/heads/feat/hash%231%2050%25done"));
+      expect(refFetch?.auth).toBe("Bearer ghs_install_token_wins");
+
+      const putReq = seenRequests.find((r) => r.method === "PUT");
+      expect(putReq?.auth).toBe("Bearer ghs_install_token_wins");
+
+      const createPrReq = seenRequests.find((r) => r.url.endsWith("/pulls") && r.method === "POST");
+      expect(createPrReq?.auth).toBe("Bearer ghs_install_token_wins");
+
+      expect(state.updatedRows).toHaveLength(1);
+      expect(state.updatedRows[0]?.values).toMatchObject({
+        isFixed: true,
+        fixPrUrl: "https://github.com/acme/core-platform/pull/101",
+      });
+    });
+
+    it("evaluatePRWithAIService runs review/issues persistence inside transaction and truncates title to 512 chars", async () => {
+      const pr = makePullRequest();
+      const existingReview = makeReview({ id: "rev-existing" });
+      const reviewedPr = makePullRequest({ status: "reviewed" });
+      const longTitle = "A".repeat(700);
+      let transactionCalls = 0;
+
+      const { db, state } = createMockPRDb({
+        selectQueue: [
+          [pr],
+          [existingReview],
+          [],
+          [{ rootDirectory: null }],
+          [reviewedPr],
+          [existingReview],
+          [],
+        ],
+      });
+
+      const dbWithTx = Object.assign(db as unknown as Record<string, unknown>, {
+        transaction: async <T>(fn: (tx: PRDatabase) => Promise<T>): Promise<T> => {
+          transactionCalls += 1;
+          return fn(db);
+        },
+      }) as unknown as PRDatabase;
+
+      const service = new PRService({
+        db: dbWithTx,
+        getIngestedRepoNames: async () => new Set(["acme/core-platform"]),
+        isRepoIngested: () => true,
+        fetch: async () => new Response("diff", { status: 200 }),
+        fetchAIService: async () =>
+          new Response(
+            JSON.stringify({
+              verdict: "REQUEST_CHANGES",
+              risk_score: 0.9,
+              summary: "Blocking issue",
+              agent_rationale: "Found bug",
+              issues: [
+                {
+                  title: longTitle,
+                  description: "Detailed description",
+                  category: "bug",
+                  severity: "blocking",
+                  file_path: "src/app.ts",
+                  line: 10,
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+      });
+
+      await service.evaluatePRWithAIService("pr-1");
+
+      expect(transactionCalls).toBe(1);
+      expect(state.deletedTables).toHaveLength(1);
+      expect(state.insertedRows).toHaveLength(1);
+      const insertedIssue = state.insertedRows[0]!.values as { title: string; severity: string };
+      expect(insertedIssue.title.length).toBe(512);
+      expect(insertedIssue.severity).toBe("blocking");
+    });
+
+    it("prIssueSeveritySchema accepts ReviewAgent severities alongside legacy values", () => {
+      for (const sev of ["blocking", "warning", "suggestion", "error", "info"]) {
+        expect(prIssueSeveritySchema.safeParse(sev).success).toBe(true);
+      }
+      expect(prIssueSeveritySchema.safeParse("critical").success).toBe(false);
     });
   });
 });
