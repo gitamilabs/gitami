@@ -13,6 +13,7 @@ import type { AuthContextVariables } from "@/middlewares/auth.middleware";
 import { createErrorHandler } from "@/middlewares/error.middleware";
 import { createProjectsRouter } from "@/modules/projects/projects.routes";
 import { ProjectsService } from "@/modules/projects/projects.service";
+import { CircuitBreakerOpenError } from "@/utils/circuit-breaker";
 import type {
   FetchAIServiceFn,
   ListPullRequestsForProjectFn,
@@ -811,6 +812,134 @@ describe("Projects Module", () => {
 
       const res = await app.request("/projects/core-platform/graph?maxNodes=abc");
       expect(res.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY);
+    });
+
+    it("GET /projects/:projectIdOrSlug/graph returns NOT_INDEXED only on 404 or empty graph", async () => {
+      const project = makeProject();
+      const organization = makeOrganization();
+      const repo = makeRepository();
+      const completedJob = makeIndexJob({ status: "COMPLETED" });
+
+      const { db } = createMockProjectsDb({
+        selectQueue: [
+          [{ project, organization }],
+          [repo],
+          [completedJob],
+          [{ project, organization }],
+          [repo],
+          [completedJob],
+        ],
+      });
+
+      let call = 0;
+      const mockFetchAI: FetchAIServiceFn = async () => {
+        call += 1;
+        if (call === 1) {
+          return new Response(JSON.stringify({ detail: "Not found" }), {
+            status: 404,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(
+          JSON.stringify({ nodes: [], edges: [], communities: [] }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      };
+
+      const app = createTestApp(
+        new ProjectsService({ db, fetchAIService: mockFetchAI }),
+      );
+
+      const res404 = await app.request("/projects/core-platform/graph");
+      expect(res404.status).toBe(StatusCodes.OK);
+      const body404 = (await res404.json()) as { data: { status: string } };
+      expect(body404.data.status).toBe("NOT_INDEXED");
+
+      const resEmpty = await app.request("/projects/core-platform/graph");
+      expect(resEmpty.status).toBe(StatusCodes.OK);
+      const bodyEmpty = (await resEmpty.json()) as { data: { status: string } };
+      expect(bodyEmpty.data.status).toBe("NOT_INDEXED");
+    });
+
+    it("GET /projects/:projectIdOrSlug/graph surfaces 401, 403, 5xx, circuit breaker, and network errors instead of NOT_INDEXED", async () => {
+      const project = makeProject();
+      const organization = makeOrganization();
+      const repo = makeRepository();
+      const completedJob = makeIndexJob({ status: "COMPLETED" });
+
+      const cases: Array<{
+        name: string;
+        impl: FetchAIServiceFn;
+        expectedStatus: number;
+      }> = [
+        {
+          name: "401",
+          impl: async () =>
+            new Response(JSON.stringify({ detail: "Invalid signature" }), {
+              status: 401,
+              headers: { "Content-Type": "application/json" },
+            }),
+          expectedStatus: StatusCodes.BAD_GATEWAY,
+        },
+        {
+          name: "403",
+          impl: async () =>
+            new Response(JSON.stringify({ detail: "Forbidden" }), {
+              status: 403,
+              headers: { "Content-Type": "application/json" },
+            }),
+          expectedStatus: StatusCodes.BAD_GATEWAY,
+        },
+        {
+          name: "500",
+          impl: async () =>
+            new Response(JSON.stringify({ detail: "Neo4j crashed" }), {
+              status: 500,
+              headers: { "Content-Type": "application/json" },
+            }),
+          expectedStatus: StatusCodes.BAD_GATEWAY,
+        },
+        {
+          name: "503",
+          impl: async () =>
+            new Response(JSON.stringify({ detail: "Overloaded" }), {
+              status: 503,
+              headers: { "Content-Type": "application/json" },
+            }),
+          expectedStatus: StatusCodes.SERVICE_UNAVAILABLE,
+        },
+        {
+          name: "circuit-breaker",
+          impl: async () => {
+            throw new CircuitBreakerOpenError("AI circuit breaker open");
+          },
+          expectedStatus: StatusCodes.SERVICE_UNAVAILABLE,
+        },
+        {
+          name: "network-error",
+          impl: async () => {
+            throw new TypeError("fetch failed");
+          },
+          expectedStatus: StatusCodes.BAD_GATEWAY,
+        },
+      ];
+
+      for (const testCase of cases) {
+        const { db } = createMockProjectsDb({
+          selectQueue: [[{ project, organization }], [repo], [completedJob]],
+        });
+        const app = createTestApp(
+          new ProjectsService({ db, fetchAIService: testCase.impl }),
+        );
+        const res = await app.request("/projects/core-platform/graph");
+        expect(res.status).toBe(testCase.expectedStatus);
+        const body = (await res.json()) as {
+          success: boolean;
+          error: { message: string };
+        };
+        expect(body.success).toBe(false);
+        expect(body.error.message).not.toContain("No graph records found in Neo4j");
+      }
     });
   });
 

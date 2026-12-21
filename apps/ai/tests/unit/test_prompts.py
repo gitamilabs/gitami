@@ -1,5 +1,7 @@
 """Unit tests for modular AI system prompts."""
 
+from pathlib import Path
+
 from src.prompts import (
     PROMPT_MODULES,
     get_prompt,
@@ -63,18 +65,21 @@ def test_get_prompt_info():
 
 def test_update_and_reset_prompt():
     test_key = "context_compressor"
+    prompt_file = Path(__file__).resolve().parents[2] / "src" / "prompts" / f"{test_key}.py"
+    original_file_content = prompt_file.read_text(encoding="utf-8")
     original_info = get_prompt_info(test_key)
     assert original_info is not None
     original_text = original_info["prompt"]
 
     custom_text = "Custom compression test prompt text 12345."
     try:
-        # Update prompt
+        # Update prompt in memory without mutating source file on disk
         updated_info = update_prompt(test_key, custom_text)
         assert updated_info is not None
         assert updated_info["prompt"] == custom_text
         assert updated_info["is_customized"] is True
         assert get_prompt(test_key) == custom_text
+        assert prompt_file.read_text(encoding="utf-8") == original_file_content
 
         # Reset prompt
         reset_info = reset_prompt(test_key)
@@ -82,6 +87,7 @@ def test_update_and_reset_prompt():
         assert reset_info["prompt"] == original_text
         assert reset_info["is_customized"] is False
         assert get_prompt(test_key) == original_text
+        assert prompt_file.read_text(encoding="utf-8") == original_file_content
     finally:
         # Ensure reset even if test assertions fail
         reset_prompt(test_key)

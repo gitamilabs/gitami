@@ -39,7 +39,6 @@ async def get_system_config():
             "worker_provider": settings.worker_provider,
         },
         "local_llm": {
-            "url": settings.local_llm_url,
             "orchestrator_model": settings.local_orchestrator_model,
             "worker_model": settings.local_worker_model,
             "orchestrator_provider": settings.orchestrator_provider,
@@ -49,14 +48,9 @@ async def get_system_config():
         "storage": {
             "chroma_persist_dir": settings.chroma_persist_dir,
         },
-        "chroma_tenant": settings.chroma_tenant,
-        "chroma_database": settings.chroma_database,
         "chroma_batch_size": settings.chroma_batch_size,
         "gemini_embedding_model": settings.gemini_embedding_model,
         "fastembed_model": settings.fastembed_model,
-        "neo4j_uri": settings.neo4j_uri,
-        "neo4j_user": settings.neo4j_user,
-        "neo4j_database": settings.neo4j_database,
         "has_gemini_api_key": bool(settings.gemini_api_key),
         "has_groq_api_key": bool(settings.groq_api_key),
         "has_local_llm": bool(settings.local_llm_url),

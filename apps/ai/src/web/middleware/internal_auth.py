@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import time
 from typing import Set
+from urllib.parse import unquote
 
 from src.config import settings
 from starlette.datastructures import Headers
@@ -20,6 +21,13 @@ DEFAULT_WHITELIST_PATHS: frozenset[str] = frozenset(
 )
 
 
+def _canonicalize_path(path: str | None) -> str:
+    """Single-pass percent-decode path to match TypeScript canonical HMAC signing."""
+    if not path:
+        return ""
+    return unquote(path)
+
+
 def _build_signing_payload(
     ts_str: str,
     method: str | None = None,
@@ -33,7 +41,7 @@ def _build_signing_payload(
     if method is None and path is None:
         return ts_str
     norm_method = (method or "").upper()
-    norm_path = path or ""
+    norm_path = _canonicalize_path(path)
     body_hash = hashlib.sha256(body or b"").hexdigest()
     return f"{ts_str}.{norm_method}.{norm_path}.{body_hash}"
 
@@ -193,12 +201,17 @@ class InternalServiceAuthMiddleware:
             more_body = message.get("more_body", False)
         raw_body = b"".join(body_chunks)
 
+        # Prefer raw_path so _canonicalize_path performs a single percent-decode
+        # (matching TS decodeURIComponent on URL.pathname even for %252F).
+        raw_path = scope.get("raw_path")
+        signing_path = raw_path.decode("latin-1") if raw_path else path
+
         valid, reason = verify_internal_token(
             auth_header,
             secret=self.secret,
             max_drift_ms=self.max_drift_ms,
             method=method,
-            path=path,
+            path=signing_path,
             body=raw_body,
         )
 

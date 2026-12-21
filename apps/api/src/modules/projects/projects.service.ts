@@ -51,7 +51,14 @@ import type {
 } from "@/modules/projects/projects.types";
 import { generateSlug } from "@/modules/teams/teams.service";
 import { fetchAIService } from "@/utils/ai-client";
-import { AppError, ConflictError, NotFoundError } from "@/utils/app-error";
+import {
+  AppError,
+  ConflictError,
+  ExternalServiceError,
+  NotFoundError,
+  ServiceUnavailableError,
+} from "@/utils/app-error";
+import { CircuitBreakerOpenError } from "@/utils/circuit-breaker";
 import { logger } from "@/utils/logger";
 
 const UUID_REGEX =
@@ -550,7 +557,7 @@ export class ProjectsService {
     try {
       const res = await this.fetchAI(graphQueryPath);
 
-      if (!res.ok) {
+      if (res.status === StatusCodes.NOT_FOUND) {
         return this.notIndexedGraphResponse(
           targetRepo,
           "No graph records found in Neo4j for this repository.",
@@ -558,10 +565,47 @@ export class ProjectsService {
         );
       }
 
+      if (!res.ok) {
+        const errorBody = (await res.json().catch(() => null)) as
+          | Record<string, unknown>
+          | null;
+        const upstreamDetail =
+          (typeof errorBody?.detail === "string" && errorBody.detail.trim()) ||
+          (typeof errorBody?.error === "string" && errorBody.error.trim()) ||
+          (typeof errorBody?.message === "string" && errorBody.message.trim()) ||
+          "";
+        const message = upstreamDetail
+          ? `Failed to retrieve knowledge graph from intelligence service (HTTP ${res.status}: ${upstreamDetail})`
+          : `Failed to retrieve knowledge graph from intelligence service (HTTP ${res.status})`;
+
+        logger.error("AI Service graph endpoint returned non-OK status", {
+          status: res.status,
+          repository: targetRepo.fullName,
+          detail: upstreamDetail || undefined,
+        });
+
+        const details = {
+          upstreamStatus: res.status,
+          ...(upstreamDetail ? { upstreamDetail } : {}),
+        };
+        if (res.status === StatusCodes.SERVICE_UNAVAILABLE) {
+          throw new ServiceUnavailableError(message, details);
+        }
+        throw new ExternalServiceError(message, details);
+      }
+
       const data = (await res.json()) as AIGraphPayload;
       const nodes = data.nodes ?? [];
       const edges = data.edges ?? [];
       const communities = data.communities ?? [];
+
+      if (nodes.length === 0 && edges.length === 0) {
+        return this.notIndexedGraphResponse(
+          targetRepo,
+          "No graph records found in Neo4j for this repository.",
+          latestBuild,
+        );
+      }
 
       return {
         status: "READY",
@@ -579,13 +623,24 @@ export class ProjectsService {
         totalEdges: data.total_edges ?? edges.length,
       };
     } catch (err) {
-      logger.warn("Could not reach AI Service graph endpoint", {
-        error: err instanceof Error ? err.message : String(err),
+      if (err instanceof AppError) {
+        throw err;
+      }
+      if (err instanceof CircuitBreakerOpenError) {
+        logger.warn("AI Service circuit breaker open for graph endpoint", {
+          repository: targetRepo.fullName,
+          error: err.message,
+        });
+        throw new ServiceUnavailableError(err.message);
+      }
+      const errMessage = err instanceof Error ? err.message : String(err);
+      logger.error("Could not reach AI Service graph endpoint", {
+        repository: targetRepo.fullName,
+        error: errMessage,
       });
-      return this.notIndexedGraphResponse(
-        targetRepo,
+      throw new ExternalServiceError(
         "Could not retrieve knowledge graph from intelligence service.",
-        latestBuild,
+        { cause: errMessage },
       );
     }
   }

@@ -209,5 +209,80 @@ describe("Internal Service Authentication & HMAC Signing", () => {
         globalThis.fetch = originalFetch;
       }
     });
+
+    it("canonicalizes percent-encoded %2F paths so tokens match ASGI decoded paths", async () => {
+      let interceptedHeaders: Headers | null = null;
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = mock(
+        (_url: string | URL | Request, init?: RequestInit) => {
+          interceptedHeaders = new Headers(init?.headers);
+          return Promise.resolve(new Response(JSON.stringify({ ok: true })));
+        },
+      ) as unknown as typeof fetch;
+
+      try {
+        await fetchWithInternalAuth(
+          "http://localhost:8000/api/graph/AryanRacha%2Frepo?branch=main",
+          { method: "GET" },
+          { secret: testSecret, timestamp: testTimestamp },
+        );
+
+        const token = interceptedHeaders!.get(INTERNAL_AUTH_HEADER)!;
+        // ASGI/Starlette decodes %2F -> / in scope["path"]
+        const decodedVerification = await verifyInternalServiceToken(token, {
+          secret: testSecret,
+          currentTime: testTimestamp,
+          method: "GET",
+          path: "/api/graph/AryanRacha/repo",
+        });
+        expect(decodedVerification.valid).toBe(true);
+
+        // Encoded path also matches canonically
+        const encodedVerification = await verifyInternalServiceToken(token, {
+          secret: testSecret,
+          currentTime: testTimestamp,
+          method: "GET",
+          path: "/api/graph/AryanRacha%2Frepo",
+        });
+        expect(encodedVerification.valid).toBe(true);
+
+        // Double-encoded %252F only decodes once to %2F
+        const doubleEncodedToken = await signInternalServiceToken({
+          secret: testSecret,
+          timestamp: testTimestamp,
+          method: "GET",
+          path: "/api/graph/AryanRacha%252Frepo",
+        });
+        const emptyBodyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        const expectedSingleDecodedSig = createHmac("sha256", testSecret)
+          .update(`${testTimestamp}.GET./api/graph/AryanRacha%2Frepo.${emptyBodyHash}`)
+          .digest("hex");
+        expect(doubleEncodedToken).toBe(`${testTimestamp}.${expectedSingleDecodedSig}`);
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
+  });
+
+  describe("production secret guard", () => {
+    it("throws in production when INTERNAL_API_SECRET is not set instead of falling back to dev default", async () => {
+      const prevNodeEnv = process.env.NODE_ENV;
+      const prevSecret = process.env.INTERNAL_API_SECRET;
+      process.env.NODE_ENV = "production";
+      delete process.env.INTERNAL_API_SECRET;
+
+      try {
+        await expect(
+          signInternalServiceToken({ timestamp: testTimestamp }),
+        ).rejects.toThrow(/INTERNAL_API_SECRET/);
+      } finally {
+        process.env.NODE_ENV = prevNodeEnv;
+        if (prevSecret === undefined) {
+          delete process.env.INTERNAL_API_SECRET;
+        } else {
+          process.env.INTERNAL_API_SECRET = prevSecret;
+        }
+      }
+    });
   });
 });
