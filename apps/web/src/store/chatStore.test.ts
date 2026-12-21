@@ -260,4 +260,33 @@ describe("useChatStore rAF streaming & batching", () => {
     expect(finalState.messages).toHaveLength(3);
     expect(finalState.messages[2]?.content).toBe("Before crash");
   });
+
+  it("finalizes streaming cleanly on SSE error event without appending fake completion message", async () => {
+    const sse = createControlledSseStream();
+
+    globalThis.fetch = mock(async () => {
+      return new Response(sse.stream, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    }) as unknown as typeof fetch;
+
+    const sendPromise = useChatStore.getState().sendMessage("Trigger SSE error");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    sse.push({ type: "error", message: "Upstream model overloaded" });
+    sse.close();
+    await sendPromise;
+
+    const finalState = useChatStore.getState();
+    expect(finalState.isStreaming).toBe(false);
+    expect(finalState.abortController).toBeNull();
+    expect(finalState.activeAnswerDelta).toBe("");
+    expect(finalState.error).toBe("Upstream model overloaded");
+    expect(finalState.messages).toHaveLength(3);
+    expect(finalState.messages[2]?.content).not.toBe(
+      "I have analyzed the codebase and completed the query.",
+    );
+    expect(finalState.messages[2]?.content).toContain("Upstream model overloaded");
+  });
 });

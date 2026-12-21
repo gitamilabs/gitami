@@ -636,9 +636,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
         }
 
         case "error": {
-          cancelScheduledFlush();
-          flushDelta(true);
-          set({ error: event.message });
+          finalizeStream({
+            resolveContent: () =>
+              answerAccumulator ||
+              `⚠️ Request encountered an error: ${event.message}`,
+            error: event.message,
+          });
           break;
         }
       }

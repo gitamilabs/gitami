@@ -16,6 +16,16 @@ interface PRReviewCardProps {
   isDeleting?: boolean;
 }
 
+export function isApproveVerdict(verdict: string): boolean {
+  return verdict === "ACCEPT" || verdict === "APPROVE";
+}
+
+export function getRiskColor(score: number): string {
+  if (score >= 75) return "text-rose-400 bg-rose-500/10 border-rose-500/30";
+  if (score >= 40) return "text-amber-400 bg-amber-500/10 border-amber-500/30";
+  return "text-emerald-400 bg-emerald-500/10 border-emerald-500/30";
+}
+
 export const PRReviewCard: React.FC<PRReviewCardProps> = ({
   review,
   prNumber,
@@ -61,7 +71,7 @@ export const PRReviewCard: React.FC<PRReviewCardProps> = ({
               >
                 {isEvaluating ? (
                   <>
-                    <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <div className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
                     <span>Analyzing PR with GitAmi...</span>
                   </>
                 ) : (
@@ -89,13 +99,8 @@ export const PRReviewCard: React.FC<PRReviewCardProps> = ({
   }
 
   const isSkipped = review.status === "skipped_ai_fix" || headBranch.startsWith("ai-fix/");
-  const isAccept = review.verdict === "ACCEPT";
+  const isAccept = isApproveVerdict(review.verdict);
   const riskScore = review.riskScore || 0;
-  const getRiskColor = (score: number) => {
-    if (score >= 5) return "text-rose-400 bg-rose-500/10 border-rose-500/30";
-    if (score >= 2.5) return "text-amber-400 bg-amber-500/10 border-amber-500/30";
-    return "text-emerald-400 bg-emerald-500/10 border-emerald-500/30";
-  };
 
   return (
     <div className="bg-[#11131a] border border-white/[0.06] rounded-xl p-6 mb-6 shadow-sm relative overflow-hidden">
@@ -165,7 +170,7 @@ export const PRReviewCard: React.FC<PRReviewCardProps> = ({
               </div>
 
               <div className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${getRiskColor(riskScore)}`}>
-                Risk: {riskScore.toFixed(1)} / 10
+                Risk: {riskScore.toFixed(0)} / 100
               </div>
             </>
           )}

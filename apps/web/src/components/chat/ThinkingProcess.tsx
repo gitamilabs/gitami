@@ -144,6 +144,13 @@ export const ThinkingProcess = React.memo<ThinkingProcessProps>(({
     return items;
   }, [reasoningTimeline, thoughts, toolSteps]);
 
+  const handleCopy = useCallback((id: string, text: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    navigator.clipboard.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 2000);
+  }, []);
+
   const hasContent = sequentialItems.length > 0 || isStreaming;
   if (!hasContent) return null;
 
@@ -164,13 +171,6 @@ export const ThinkingProcess = React.memo<ThinkingProcessProps>(({
         return <Search className="w-3 h-3 text-zinc-400" />;
     }
   };
-
-  const handleCopy = useCallback((id: string, text: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
-  }, []);
 
   const formatSeconds = (ms: number) => {
     if (ms <= 0) return "";

@@ -67,8 +67,8 @@ export const prApi = {
   reviewPullRequest: (
     id: string,
     token?: string,
-  ): Promise<{ pullRequest: PRData }> =>
-    apiClient<{ pullRequest: PRData }>(
+  ): Promise<{ pullRequest?: PRData; status?: string; reason?: string }> =>
+    apiClient<{ pullRequest?: PRData; status?: string; reason?: string }>(
       `/prs/${encodeURIComponent(id)}/review`,
       {
         method: "POST",
