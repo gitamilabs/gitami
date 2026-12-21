@@ -836,7 +836,7 @@ export class GitHubAppService {
             const account = inst.account;
             const matchesGithubId =
               Boolean(userGithubId) &&
-              account?.id !== undefined &&
+              account?.id != null &&
               String(account.id) === String(userGithubId);
             const matchesUsername =
               Boolean(username) &&

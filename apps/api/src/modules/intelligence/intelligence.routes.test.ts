@@ -136,11 +136,13 @@ mock.module(dbPath, () => ({
           };
 
           const promise = Promise.resolve().then(resolveRows);
-          return {
+          const result = {
             limit: () => promise,
+            orderBy: () => result,
             then: promise.then.bind(promise),
             catch: promise.catch.bind(promise),
           };
+          return result;
         };
 
         return {

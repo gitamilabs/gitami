@@ -108,9 +108,11 @@ export class IntelligenceService {
             .where(
               and(
                 eq(connectedRepositories.fullName, repoId),
+                eq(connectedRepositories.isActive, true),
                 inArray(projects.organizationId, orgIds),
               ),
             )
+            .orderBy(connectedRepositories.id)
         : [];
 
     if (candidateRepos.length === 0) {
@@ -418,6 +420,9 @@ export class IntelligenceService {
       project_id: tenancy.project_id,
       team_id: tenancy.team_id,
     });
+    if (tenancy.root_directory && tenancy.root_directory.trim()) {
+      params.set("root_directory", tenancy.root_directory.trim());
+    }
     return this.proxyGet(
       `/api/graph-report/${encodeURIComponent(repoId)}?${params.toString()}`,
     );

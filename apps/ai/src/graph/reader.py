@@ -257,15 +257,10 @@ async def _resolve_canonical_repo(
     assembly: _GraphAssembly,
 ) -> Tuple[str, str, Dict[str, Any]]:
     """Resolve the canonical Repository node and register its aliases."""
-    match_clause = (
-        "toLower(r.repo_id) = toLower($repo_id)"
-        if "/" in repo_id
-        else "(toLower(r.repo_id) = toLower($repo_id) OR toLower(r.repo_id) ENDS WITH '/' + toLower($repo_id))"
-    )
     repo_records = await client.execute_query(
-        f"""
+        """
         MATCH (r:Repository)
-        WHERE {match_clause}
+        WHERE toLower(r.repo_id) = toLower($repo_id)
           AND ($project_id IS NULL OR r.project_id = $project_id)
         RETURN r.repo_id AS canonical_id, r.uid AS id, properties(r) AS props
         LIMIT 1
