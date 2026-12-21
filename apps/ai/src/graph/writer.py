@@ -110,7 +110,13 @@ async def upsert_call_edges(client: Neo4jClient, repo_id: str, branch: str, call
     return len(calls)
 
 
-async def upsert_import_edges(client: Neo4jClient, repo_id: str, branch: str, imports: List[ImportEdge]) -> int:
+async def upsert_import_edges(
+    client: Neo4jClient,
+    repo_id: str,
+    branch: str,
+    imports: List[ImportEdge],
+    project_id: Optional[str] = None,
+) -> int:
     """Create IMPORTS relationships. Internal imports connect to existing Symbols.
     External imports create a Package node."""
     if not imports:
@@ -140,6 +146,7 @@ async def upsert_import_edges(client: Neo4jClient, repo_id: str, branch: str, im
         ext_query = """
         MATCH (f:File {repo_id: $repo_id, branch: $branch, file_path: $importer_file})
         MERGE (pkg:Package {name: $module_path, repo_id: $repo_id, branch: $branch})
+        SET pkg.project_id = coalesce($project_id, pkg.project_id)
         MERGE (f)-[r:DEPENDS_ON]->(pkg)
         SET r.imported_symbol = $imported_symbol, r.line = $line
         """
@@ -152,6 +159,7 @@ async def upsert_import_edges(client: Neo4jClient, repo_id: str, branch: str, im
                 "module_path": imp.module_path,
                 "imported_symbol": imp.imported_symbol,
                 "line": imp.line,
+                "project_id": project_id,
             },
         )
 

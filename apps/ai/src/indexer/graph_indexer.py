@@ -550,6 +550,7 @@ class GraphIndexer:
         commit_sha: str,
         parse_results: List[ParseResult],
         branch: str = "main",
+        project_id: Optional[str] = None,
     ) -> Tuple[int, int]:
         """
         Upsert CALLS, IMPORTS, DEPENDS_ON, and DEPENDS_ON_FILE relationships.
@@ -708,9 +709,13 @@ class GraphIndexer:
                 i.qualified_name = item.name,
                 i.repo_id = item.repo_id,
                 i.branch = item.branch,
+                i.project_id = coalesce($project_id, i.project_id),
                 i.provenance = 'INFERRED'
             """
-            await self.client.execute_query(inferred_query, {"batch": inferred_batch})
+            await self.client.execute_query(
+                inferred_query,
+                {"batch": inferred_batch, "project_id": project_id},
+            )
 
         # Upsert Packages & DEPENDS_ON
         if package_batch:
@@ -722,6 +727,7 @@ class GraphIndexer:
                 p.name = item.name,
                 p.repo_id = item.repo_id,
                 p.branch = item.branch,
+                p.project_id = coalesce($project_id, p.project_id),
                 p.provenance = 'EXTRACTED'
             MERGE (f)-[r:DEPENDS_ON]->(p)
             SET r.provenance = 'DETERMINISTIC',
@@ -731,7 +737,10 @@ class GraphIndexer:
                 r.line = item.line,
                 r.commit_sha = item.commit_sha
             """
-            await self.client.execute_query(pkg_query, {"batch": package_batch})
+            await self.client.execute_query(
+                pkg_query,
+                {"batch": package_batch, "project_id": project_id},
+            )
 
         # Upsert file IMPORTS and DEPENDS_ON_FILE (strictly File -> File)
         if file_dep_batch:
@@ -862,6 +871,8 @@ class GraphIndexer:
         Purge all File, Directory, Symbol, Test, Package, and Inferred nodes for a repository on an INITIAL full reindex.
         Scoped strictly by project_id and exact repo_id to prevent cross-tenant deletion.
         """
+        if not project_id:
+            raise ValueError("project_id is required for clear_repository() to enforce tenant isolation")
         query = """
         MATCH (n)
         WHERE (n:File OR n:Directory OR n:Symbol OR n:Package OR n:Inferred OR n:Test)

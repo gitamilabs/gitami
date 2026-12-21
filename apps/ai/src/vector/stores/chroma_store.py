@@ -15,7 +15,7 @@ class ChromaStore:
     are all present in settings; falls back to local otherwise.
 
     Validates embedding dimension at construction time to catch model-switch
-    mismatches early (logs a WARNING and recreates the collection if needed).
+    mismatches early (fails fast instead of destroying existing vectors).
     """
 
     def __init__(self, settings, embedder):
@@ -78,16 +78,6 @@ class ChromaStore:
                 "Update EMBEDDER config or explicitly re-index into a fresh collection."
             )
         return col
-
-    def _recreate_collection(self):
-        try:
-            self._client.delete_collection(name="knowledge_base")
-        except Exception:
-            pass
-        return self._client.create_collection(
-            name="knowledge_base",
-            embedding_function=self._embedder,
-        )
 
     # ── BaseVectorStore interface ─────────────────────────────────────────────
 
