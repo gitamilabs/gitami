@@ -749,9 +749,11 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       const internalToken = forwardedHeaders!.get(INTERNAL_AUTH_HEADER);
       expect(internalToken).toBeDefined();
       expect(internalToken).not.toBeNull();
+      const parsedForwardedUrl = new URL(forwardedUrl);
       const verification = await verifyInternalServiceToken(internalToken!, {
         method: forwardedMethod,
-        path: new URL(forwardedUrl).pathname,
+        path: parsedForwardedUrl.pathname,
+        query: parsedForwardedUrl.search,
         body: forwardedBody,
       });
       expect(verification.valid).toBe(true);

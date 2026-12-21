@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from src.config import settings
 from src.web.app import app
 from src.web.middleware.internal_auth import (
+    DEFAULT_MAX_BODY_BYTES,
     INTERNAL_AUTH_HEADER,
     InternalServiceAuthMiddleware,
     sign_internal_token,
@@ -370,8 +371,8 @@ def test_percent_encoded_slash_canonicalization_matches_ts_hmac():
 
     ts = int(time.time() * 1000)
     empty_body_sha256 = hashlib.sha256(b"").hexdigest()
-    # Independently simulate TS canonicalized HMAC payload for /api/graph/AryanRacha/repo
-    ts_canonical_payload = f"{ts}.GET./api/graph/AryanRacha/repo.{empty_body_sha256}"
+    # Independently simulate TS canonicalized HMAC payload for /api/graph/AryanRacha/repo?branch=main
+    ts_canonical_payload = f"{ts}.GET./api/graph/AryanRacha/repo?branch=main.{empty_body_sha256}"
     ts_sig = hmac.new(
         secret.encode("utf-8"),
         ts_canonical_payload.encode("utf-8"),
@@ -386,12 +387,26 @@ def test_percent_encoded_slash_canonicalization_matches_ts_hmac():
     assert res_encoded.status_code == 200
     assert res_encoded.json() == {"repo_id": "AryanRacha/repo"}
 
-    # Python helper signing an encoded %2F path must also produce the same canonical signature
+    # Missing or tampered query string must be rejected with 401
+    res_missing_query = client.get(
+        "/api/graph/AryanRacha%2Frepo",
+        headers={INTERNAL_AUTH_HEADER: ts_token},
+    )
+    assert res_missing_query.status_code == 401
+
+    res_tampered_query = client.get(
+        "/api/graph/AryanRacha%2Frepo?branch=evil",
+        headers={INTERNAL_AUTH_HEADER: ts_token},
+    )
+    assert res_tampered_query.status_code == 401
+
+    # Python helper signing an encoded %2F path + query must also produce the same canonical signature
     py_encoded_token = sign_internal_token(
         secret=secret,
         timestamp_ms=ts,
         method="GET",
         path="/api/graph/AryanRacha%2Frepo",
+        query="branch=main",
     )
     assert py_encoded_token == ts_token
 
@@ -407,3 +422,89 @@ def test_percent_encoded_slash_canonicalization_matches_ts_hmac():
         headers={INTERNAL_AUTH_HEADER: f"{ts}.{double_sig}"},
     )
     assert res_double.status_code == 200
+
+
+def test_canonical_sorted_query_string_matches_ts_hmac():
+    """Verify Python canonical query signing matches the exact TypeScript vector byte-for-byte."""
+    secret = "cross_lang_query_secret_32_bytes"
+    ts = 1700000000000
+    empty_body_sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    expected_payload = (
+        f"{ts}.GET./api/graph/owner/repo?a=0&a=1&special=%21%27%28%29%2A~&z=hello%20world.{empty_body_sha256}"
+    )
+    expected_sig = hmac.new(
+        secret.encode("utf-8"),
+        expected_payload.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+    token_unsorted = sign_internal_token(
+        secret=secret,
+        timestamp_ms=ts,
+        method="GET",
+        path="/api/graph/owner%2Frepo",
+        query="z=hello+world&a=1&a=0&special=!'()*~",
+    )
+    assert token_unsorted == f"{ts}.{expected_sig}"
+
+    token_embedded = sign_internal_token(
+        secret=secret,
+        timestamp_ms=ts,
+        method="GET",
+        path="/api/graph/owner%2Frepo?z=hello%20world&a=1&a=0&special=%21%27%28%29%2A~",
+    )
+    assert token_embedded == f"{ts}.{expected_sig}"
+
+
+def test_middleware_rejects_oversized_request_body_with_413():
+    """Verify middleware caps request body size before HMAC verification."""
+    assert DEFAULT_MAX_BODY_BYTES == 25 * 1024 * 1024
+
+    custom_app = FastAPI()
+    secret = "body_limit_test_secret_32_bytes_ok"
+    custom_app.add_middleware(
+        InternalServiceAuthMiddleware,
+        secret=secret,
+        max_body_bytes=16,
+    )
+
+    @custom_app.post("/upload")
+    async def upload():
+        return {"ok": True}
+
+    client = TestClient(custom_app)
+
+    # 1. Exactly at limit succeeds with valid signature
+    ok_body = b"x" * 16
+    ok_token = sign_internal_token(secret=secret, method="POST", path="/upload", body=ok_body)
+    res_ok = client.post(
+        "/upload",
+        content=ok_body,
+        headers={INTERNAL_AUTH_HEADER: ok_token},
+    )
+    assert res_ok.status_code == 200
+    assert res_ok.json() == {"ok": True}
+
+    # 2. Exceeding Content-Length returns 413 even before verifying HMAC
+    big_body = b"x" * 17
+    fake_token = f"{int(time.time() * 1000)}.{'0' * 64}"
+    res_too_large = client.post(
+        "/upload",
+        content=big_body,
+        headers={INTERNAL_AUTH_HEADER: fake_token},
+    )
+    assert res_too_large.status_code == 413
+    assert "payload too large" in res_too_large.json()["detail"].lower()
+
+    # 3. Streaming/chunked body without Content-Length exceeding cap returns 413
+    def gen_chunks():
+        yield b"a" * 10
+        yield b"b" * 10
+
+    res_chunked = client.post(
+        "/upload",
+        content=gen_chunks(),
+        headers={INTERNAL_AUTH_HEADER: fake_token},
+    )
+    assert res_chunked.status_code == 413
+    assert "payload too large" in res_chunked.json()["detail"].lower()

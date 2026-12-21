@@ -2,7 +2,7 @@ import hashlib
 import hmac
 import time
 from typing import Set
-from urllib.parse import unquote
+from urllib.parse import parse_qsl, quote, unquote
 
 from src.config import settings
 from starlette.datastructures import Headers
@@ -11,6 +11,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 INTERNAL_AUTH_HEADER = "X-Gitami-Internal-Auth"
 DEFAULT_MAX_DRIFT_MS = 60_000
+DEFAULT_MAX_BODY_BYTES = 25 * 1024 * 1024  # 25 MB
 DEFAULT_WHITELIST_PATHS: frozenset[str] = frozenset(
     {
         "/api/health",
@@ -28,22 +29,56 @@ def _canonicalize_path(path: str | None) -> str:
     return unquote(path)
 
 
+def _canonicalize_query(query: str | bytes | None) -> str:
+    """Canonicalize a query string by sorting RFC-3986 encoded (key, value) pairs."""
+    if not query:
+        return ""
+    query_str = query.decode("latin-1") if isinstance(query, (bytes, bytearray)) else query
+    if query_str.startswith("?"):
+        query_str = query_str[1:]
+    if not query_str:
+        return ""
+    pairs = [
+        (quote(k, safe="-_.~"), quote(v, safe="-_.~"))
+        for k, v in parse_qsl(query_str, keep_blank_values=True)
+    ]
+    pairs.sort()
+    return "&".join(f"{k}={v}" for k, v in pairs)
+
+
+def _build_canonical_target(path: str | None = None, query: str | bytes | None = None) -> str:
+    raw_path = path or ""
+    raw_query = query
+
+    if "?" in raw_path:
+        path_part, embedded_query = raw_path.split("?", 1)
+        raw_path = path_part
+        if raw_query is None:
+            raw_query = embedded_query
+
+    norm_path = _canonicalize_path(raw_path)
+    norm_query = _canonicalize_query(raw_query)
+    return f"{norm_path}?{norm_query}" if norm_query else norm_path
+
+
 def _build_signing_payload(
     ts_str: str,
     method: str | None = None,
     path: str | None = None,
     body: bytes | None = None,
+    query: str | bytes | None = None,
 ) -> str:
     """
     Build the HMAC signing payload.
-    When method/path are supplied, binds signature to HTTP method, path, and SHA-256 of the body.
+    When method/path/query are supplied, binds signature to HTTP method, canonical path+query,
+    and SHA-256 of the body.
     """
-    if method is None and path is None:
+    if method is None and path is None and query is None:
         return ts_str
     norm_method = (method or "").upper()
-    norm_path = _canonicalize_path(path)
+    norm_target = _build_canonical_target(path=path, query=query)
     body_hash = hashlib.sha256(body or b"").hexdigest()
-    return f"{ts_str}.{norm_method}.{norm_path}.{body_hash}"
+    return f"{ts_str}.{norm_method}.{norm_target}.{body_hash}"
 
 
 def sign_internal_token(
@@ -52,15 +87,16 @@ def sign_internal_token(
     method: str | None = None,
     path: str | None = None,
     body: bytes | None = None,
+    query: str | bytes | None = None,
 ) -> str:
     """
     Signs an internal service token formatted as `<timestamp>.<signature>` using HMAC-SHA256.
-    When method/path are supplied, binds the signature to the exact HTTP request.
+    When method/path/query are supplied, binds the signature to the exact HTTP request.
     """
     effective_secret = secret if secret is not None else settings.internal_api_secret
     effective_ts = int(time.time() * 1000) if timestamp_ms is None else timestamp_ms
     ts_str = str(effective_ts)
-    payload = _build_signing_payload(ts_str, method=method, path=path, body=body)
+    payload = _build_signing_payload(ts_str, method=method, path=path, body=body, query=query)
 
     signature = hmac.new(
         effective_secret.encode("utf-8"),
@@ -79,6 +115,7 @@ def verify_internal_token(
     method: str | None = None,
     path: str | None = None,
     body: bytes | None = None,
+    query: str | bytes | None = None,
 ) -> tuple[bool, str | None]:
     """
     Verifies an internal service token against the internal API secret and checks
@@ -122,7 +159,7 @@ def verify_internal_token(
         return False, "Invalid signature format: expected 64-character hexadecimal digest"
 
     effective_secret = secret if secret is not None else settings.internal_api_secret
-    payload = _build_signing_payload(timestamp_str, method=method, path=path, body=body)
+    payload = _build_signing_payload(timestamp_str, method=method, path=path, body=body, query=query)
     expected_sig = hmac.new(
         effective_secret.encode("utf-8"),
         payload.encode("utf-8"),
@@ -148,11 +185,13 @@ class InternalServiceAuthMiddleware:
         secret: str | None = None,
         whitelist_paths: Set[str] | frozenset[str] | None = None,
         max_drift_ms: int = DEFAULT_MAX_DRIFT_MS,
+        max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
     ):
         self.app = app
         self.secret = secret
         self.whitelist_paths = set(whitelist_paths) if whitelist_paths is not None else set(DEFAULT_WHITELIST_PATHS)
         self.max_drift_ms = max_drift_ms
+        self.max_body_bytes = max_body_bytes
 
     def _is_whitelisted(self, path: str) -> bool:
         norm_path = path.rstrip("/") if path != "/" else "/"
@@ -188,8 +227,25 @@ class InternalServiceAuthMiddleware:
             await response(scope, receive, send)
             return
 
-        # Buffer raw body so the HMAC signature binds method, path, and body hash.
+        content_length_header = headers.get("content-length")
+        if content_length_header is not None:
+            try:
+                content_length = int(content_length_header)
+            except ValueError:
+                content_length = None
+            if content_length is not None and content_length > self.max_body_bytes:
+                response = JSONResponse(
+                    status_code=413,
+                    content={
+                        "detail": f"Payload Too Large: request body exceeds {self.max_body_bytes} bytes"
+                    },
+                )
+                await response(scope, receive, send)
+                return
+
+        # Buffer raw body up to max_body_bytes so HMAC binds method, path, query, and body hash.
         body_chunks: list[bytes] = []
+        total_bytes = 0
         more_body = True
         while more_body:
             message = await receive()
@@ -197,6 +253,16 @@ class InternalServiceAuthMiddleware:
                 return
             chunk = message.get("body", b"")
             if chunk:
+                total_bytes += len(chunk)
+                if total_bytes > self.max_body_bytes:
+                    response = JSONResponse(
+                        status_code=413,
+                        content={
+                            "detail": f"Payload Too Large: request body exceeds {self.max_body_bytes} bytes"
+                        },
+                    )
+                    await response(scope, receive, send)
+                    return
                 body_chunks.append(chunk)
             more_body = message.get("more_body", False)
         raw_body = b"".join(body_chunks)
@@ -205,6 +271,7 @@ class InternalServiceAuthMiddleware:
         # (matching TS decodeURIComponent on URL.pathname even for %252F).
         raw_path = scope.get("raw_path")
         signing_path = raw_path.decode("latin-1") if raw_path else path
+        raw_query = scope.get("query_string", b"")
 
         valid, reason = verify_internal_token(
             auth_header,
@@ -213,6 +280,7 @@ class InternalServiceAuthMiddleware:
             method=method,
             path=signing_path,
             body=raw_body,
+            query=raw_query,
         )
 
         if not valid:

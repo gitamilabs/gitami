@@ -701,6 +701,12 @@ export class WebhookService {
           disconnectMessage:
             "Reindex stream disconnected unexpectedly before completion",
           ctx,
+          repository: {
+            repositoryId: repoId,
+            branch,
+            commitSha: headSha,
+            projectId,
+          },
         });
       } else {
         await this.db

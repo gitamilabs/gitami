@@ -8,6 +8,7 @@ export interface InternalAuthOptions {
   timestamp?: number | string;
   method?: string;
   path?: string;
+  query?: string;
   body?: string | Uint8Array | ArrayBuffer | null;
 }
 
@@ -17,6 +18,7 @@ export interface VerifyInternalAuthOptions {
   currentTime?: number;
   method?: string;
   path?: string;
+  query?: string;
   body?: string | Uint8Array | ArrayBuffer | null;
 }
 
@@ -49,19 +51,66 @@ function canonicalizePath(path?: string): string {
   }
 }
 
+function encodeRfc3986(value: string): string {
+  return encodeURIComponent(value).replace(
+    /[!'()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+}
+
+/**
+ * Canonicalizes a query string by sorting RFC-3986 encoded `(key, value)` pairs.
+ * Matches Python `urllib.parse.parse_qsl` + `quote(safe="-_.~")` byte-for-byte.
+ */
+export function canonicalizeQuery(query?: string): string {
+  if (!query) return "";
+  const trimmed = query.startsWith("?") ? query.slice(1) : query;
+  if (!trimmed) return "";
+
+  const params = new URLSearchParams(trimmed);
+  const pairs: Array<[string, string]> = [];
+  params.forEach((value, key) => {
+    pairs.push([encodeRfc3986(key), encodeRfc3986(value)]);
+  });
+  pairs.sort((a, b) => {
+    if (a[0] !== b[0]) return a[0] < b[0] ? -1 : 1;
+    if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
+    return 0;
+  });
+  return pairs.map(([k, v]) => `${k}=${v}`).join("&");
+}
+
+function buildCanonicalTarget(path?: string, query?: string): string {
+  let rawPath = path ?? "";
+  let rawQuery = query;
+
+  const qIndex = rawPath.indexOf("?");
+  if (qIndex !== -1) {
+    if (rawQuery === undefined) {
+      rawQuery = rawPath.slice(qIndex + 1);
+    }
+    rawPath = rawPath.slice(0, qIndex);
+  }
+
+  const normPath = canonicalizePath(rawPath);
+  const normQuery = canonicalizeQuery(rawQuery);
+  return normQuery ? `${normPath}?${normQuery}` : normPath;
+}
+
 async function buildSigningPayload(
   timestamp: string,
   method?: string,
   path?: string,
   body?: string | Uint8Array | ArrayBuffer | null,
+  query?: string,
 ): Promise<string> {
-  if (method === undefined && path === undefined) {
+  if (method === undefined && path === undefined && query === undefined) {
     return timestamp;
   }
   const normMethod = (method || "").toUpperCase();
-  const normPath = canonicalizePath(path);
+  const normTarget = buildCanonicalTarget(path, query);
   const bodyHash = await sha256Hex(body);
-  return `${timestamp}.${normMethod}.${normPath}.${bodyHash}`;
+  return `${timestamp}.${normMethod}.${normTarget}.${bodyHash}`;
 }
 
 export interface VerificationResult {
@@ -105,7 +154,13 @@ export async function signInternalServiceToken(
     ["sign"],
   );
 
-  const payload = await buildSigningPayload(timestamp, options.method, options.path, options.body);
+  const payload = await buildSigningPayload(
+    timestamp,
+    options.method,
+    options.path,
+    options.body,
+    options.query,
+  );
   const signatureBuffer = await crypto.subtle.sign(
     "HMAC",
     key,
@@ -173,7 +228,13 @@ export async function verifyInternalServiceToken(
       ["verify"],
     );
 
-    const payload = await buildSigningPayload(timestampStr, options.method, options.path, options.body);
+    const payload = await buildSigningPayload(
+      timestampStr,
+      options.method,
+      options.path,
+      options.body,
+      options.query,
+    );
     const isValid = await crypto.subtle.verify(
       "HMAC",
       key,
@@ -215,10 +276,19 @@ export async function fetchWithInternalAuth(
   const method = (init.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
   const urlStr = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
   let path = "";
+  let query = "";
   try {
-    path = new URL(urlStr).pathname;
+    const parsed = new URL(urlStr);
+    path = parsed.pathname;
+    query = parsed.search;
   } catch {
-    path = urlStr;
+    const qIdx = urlStr.indexOf("?");
+    if (qIdx !== -1) {
+      path = urlStr.slice(0, qIdx);
+      query = urlStr.slice(qIdx + 1);
+    } else {
+      path = urlStr;
+    }
   }
   const body =
     typeof init.body === "string" || init.body instanceof Uint8Array || init.body instanceof ArrayBuffer
@@ -229,6 +299,7 @@ export async function fetchWithInternalAuth(
     ...options,
     method: options?.method ?? method,
     path: options?.path ?? path,
+    query: options?.query !== undefined ? options.query : query,
     body: options?.body !== undefined ? options.body : body,
   });
   const headers = new Headers(init.headers);

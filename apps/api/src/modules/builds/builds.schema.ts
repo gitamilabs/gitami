@@ -16,6 +16,15 @@ export const indexJobStageSchema = z.enum([
   "GRAPH_INDEXING",
   "SEMANTIC_INDEXING",
   "VALIDATION",
+  "DIFF",
+  "AFFECTED_DISCOVERY",
+  "DELETIONS",
+  "RECONCILIATION",
+  "RELATIONSHIPS",
+  "REWIRING",
+  "DEGRADED_VECTOR",
+  "COMPLETED",
+  "FAILED",
 ]);
 
 export const buildIdParamSchema = z.object({

@@ -681,5 +681,122 @@ describe("JobsWorker", () => {
       ).rejects.toThrow();
       expect(capturedWhereSql.length).toBe(beforeCount);
     });
+
+    it("streamIndexJobNdjson flushes trailing line without newline and persists repository_index_states", async () => {
+      const inserted: Array<Record<string, unknown>> = [];
+      const updated: Array<Record<string, unknown>> = [];
+      const selectQueue: unknown[][] = [
+        [], // no existing row -> insert DEGRADED_VECTOR
+        [{ id: "state-1" }], // existing row -> update READY
+        [{ id: "state-1" }], // existing row -> update FAILED
+      ];
+
+      const mockDb = {
+        select: () => {
+          const rows = selectQueue.shift() ?? [];
+          const chain = {
+            from: () => chain,
+            where: () => chain,
+            limit: () => Promise.resolve(rows),
+          };
+          return chain;
+        },
+        insert: () => ({
+          values: (vals: Record<string, unknown>) => {
+            inserted.push(vals);
+            return Promise.resolve();
+          },
+        }),
+        update: () => ({
+          set: (vals: Record<string, unknown>) => ({
+            where: () => {
+              updated.push(vals);
+              return Promise.resolve();
+            },
+          }),
+        }),
+      };
+
+      const makeStream = (payload: string) =>
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(payload));
+            controller.close();
+          },
+        });
+
+      const repoCtx = {
+        repositoryId: "acme/core",
+        branch: "main",
+        commitSha: "sha-123",
+        projectId: "proj-1",
+      };
+
+      // Trailing line without final \n and DEGRADED_VECTOR status
+      await streamIndexJobNdjson({
+        db: mockDb as never,
+        indexJobId: "idx-degraded",
+        body: makeStream(
+          JSON.stringify({
+            stage: "DEGRADED_VECTOR",
+            status: "COMPLETED",
+            stats: { symbols_parsed: 10 },
+          }),
+        ),
+        disconnectMessage: "disconnected",
+        repository: repoCtx,
+      });
+
+      expect(inserted).toHaveLength(1);
+      expect(inserted[0]).toMatchObject({
+        repositoryId: "acme/core",
+        branch: "main",
+        indexedCommitSha: "sha-123",
+        status: "DEGRADED_VECTOR",
+        stats: { symbols_parsed: 10 },
+      });
+
+      // Existing row updated to READY on COMPLETED
+      await streamIndexJobNdjson({
+        db: mockDb as never,
+        indexJobId: "idx-ready",
+        body: makeStream(
+          JSON.stringify({
+            stage: "COMPLETED",
+            status: "COMPLETED",
+            stats: { symbols_parsed: 12 },
+          }),
+        ),
+        disconnectMessage: "disconnected",
+        repository: repoCtx,
+      });
+
+      // Existing row updated to FAILED on FAILED
+      await streamIndexJobNdjson({
+        db: mockDb as never,
+        indexJobId: "idx-failed",
+        body: makeStream(
+          JSON.stringify({
+            stage: "FAILED",
+            status: "FAILED",
+            error: "boom",
+          }),
+        ),
+        disconnectMessage: "disconnected",
+        repository: repoCtx,
+      });
+
+      const stateUpdates = updated.filter((u) => "indexedCommitSha" in u);
+      expect(stateUpdates).toHaveLength(2);
+      expect(stateUpdates[0]).toMatchObject({
+        indexedCommitSha: "sha-123",
+        status: "READY",
+        stats: { symbols_parsed: 12 },
+      });
+      expect(stateUpdates[1]).toMatchObject({
+        indexedCommitSha: "sha-123",
+        status: "FAILED",
+      });
+    });
   });
 });

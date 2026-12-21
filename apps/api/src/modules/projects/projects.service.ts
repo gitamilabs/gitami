@@ -65,9 +65,9 @@ const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Standard Index Job pipeline stages in canonical order.
+ * Full Index Job pipeline stages in canonical order.
  */
-export const PIPELINE_STAGES: ReadonlyArray<{
+export const FULL_PIPELINE_STAGES: ReadonlyArray<{
   key: PipelineStageKey;
   name: string;
 }> = [
@@ -80,15 +80,46 @@ export const PIPELINE_STAGES: ReadonlyArray<{
 ];
 
 /**
+ * Incremental Index Job pipeline stages in canonical order.
+ */
+export const INCREMENTAL_PIPELINE_STAGES: ReadonlyArray<{
+  key: PipelineStageKey;
+  name: string;
+}> = [
+  { key: "DIFF", name: "Diff analysis" },
+  { key: "AFFECTED_DISCOVERY", name: "Affected file discovery" },
+  { key: "DELETIONS", name: "Deletions cleanup" },
+  { key: "AST_ANALYSIS", name: "Code analysis" },
+  { key: "RECONCILIATION", name: "Graph reconciliation" },
+  { key: "RELATIONSHIPS", name: "Relationship resolution" },
+  { key: "REWIRING", name: "Graph rewiring" },
+  { key: "SEMANTIC_INDEXING", name: "Semantic indexing" },
+  { key: "VALIDATION", name: "Validation" },
+];
+
+/**
+ * Standard Index Job pipeline stages in canonical order.
+ */
+export const PIPELINE_STAGES: ReadonlyArray<{
+  key: PipelineStageKey;
+  name: string;
+}> = FULL_PIPELINE_STAGES;
+
+/**
  * Formats an Index Job with structured pipeline stages and honest metrics.
  */
 export function formatBuildWithStages(job: IndexJob): FormattedBuild {
-  const currentStage = job.stage || "SNAPSHOT";
+  const isIncremental = job.type === "INCREMENTAL";
+  const pipelineStages = isIncremental
+    ? INCREMENTAL_PIPELINE_STAGES
+    : FULL_PIPELINE_STAGES;
+  const fallbackStage: PipelineStageKey = isIncremental ? "DIFF" : "SNAPSHOT";
+  const currentStage = job.stage || fallbackStage;
   const status = job.status;
 
-  const currentIndex = PIPELINE_STAGES.findIndex((s) => s.key === currentStage);
+  const currentIndex = pipelineStages.findIndex((s) => s.key === currentStage);
 
-  const stages: BuildStage[] = PIPELINE_STAGES.map((stageDef, idx) => {
+  const stages: BuildStage[] = pipelineStages.map((stageDef, idx) => {
     let stageStatus: PipelineStageStatus = "QUEUED";
 
     if (status === "COMPLETED") {
@@ -814,6 +845,12 @@ export class ProjectsService {
           disconnectMessage:
             "Indexing stream disconnected unexpectedly before completion",
           ctx,
+          repository: {
+            repositoryId: repo.fullName,
+            branch,
+            commitSha: "HEAD",
+            projectId: repo.projectId || "default",
+          },
         });
       } else {
         const data = (await res.json()) as AIIngestResultPayload;
