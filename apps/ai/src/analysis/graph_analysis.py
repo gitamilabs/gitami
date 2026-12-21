@@ -383,6 +383,28 @@ def compute_graph_presentation(graph_data: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+_GOD_NODE_TYPES = frozenset(
+    {
+        "Symbol",
+        "Package",
+        "Function",
+        "Class",
+        "Method",
+        "Router",
+        "Interface",
+        "Type",
+        "Component",
+        "Hook",
+        "Endpoint",
+        "Route",
+        "Model",
+        "Schema",
+    }
+)
+
+_IMPORT_EDGE_RELATIONS = frozenset({"IMPORTS", "DEPENDS_ON_FILE"})
+
+
 def find_god_nodes(G: nx.DiGraph, top_n: int = 10) -> List[Dict[str, Any]]:
     """Find the most highly connected nodes (hubs/god nodes)."""
     in_degrees = dict(G.in_degree())
@@ -392,7 +414,7 @@ def find_god_nodes(G: nx.DiGraph, top_n: int = 10) -> List[Dict[str, Any]]:
     hub_nodes = []
     for node, deg in total_degrees.items():
         node_data = G.nodes[node]
-        if node_data.get("type") in ("Symbol", "Package"):
+        if node_data.get("type") in _GOD_NODE_TYPES:
             hub_nodes.append(
                 {
                     "id": node,
@@ -441,14 +463,32 @@ def cluster_graph(G: nx.DiGraph) -> Dict[int, List[str]]:
     return detect_communities(G)
 
 
-def find_import_cycles(G: nx.DiGraph, max_cycles: int = 50) -> List[List[str]]:
+def find_import_cycles(
+    G: nx.DiGraph, max_cycles: int = 50, max_nodes: int = 2000
+) -> List[List[str]]:
     """
-    Detect circular dependencies (cycles) in the directed code graph.
-    Returns up to max_cycles cycles as lists of node identifiers.
+    Detect circular dependencies (cycles) restricted to IMPORTS / DEPENDS_ON_FILE edges.
+    Guards max_nodes and max_cycles to prevent exponential CPU blowup on large graphs.
     """
+    import_edges = [
+        (u, v)
+        for u, v, data in G.edges(data=True)
+        if data.get("relation") in _IMPORT_EDGE_RELATIONS
+    ]
+    if not import_edges:
+        return []
+
+    import_G = nx.DiGraph()
+    import_G.add_edges_from(import_edges)
+    if import_G.number_of_nodes() > max_nodes:
+        logger.warning(
+            f"Skipping import cycle detection: {import_G.number_of_nodes()} nodes exceeds max_nodes={max_nodes}"
+        )
+        return []
+
     cycles: List[List[str]] = []
     try:
-        for cycle in nx.simple_cycles(G):
+        for cycle in nx.simple_cycles(import_G):
             cycles.append([str(node) for node in cycle])
             if len(cycles) >= max_cycles:
                 break

@@ -51,8 +51,9 @@ class ContextBudgeter:
                 # If even the very first item exceeds budget, include it to avoid empty context
                 if not selected:
                     selected.append(item)
+                    accumulated_tokens += item_tokens
                 truncated = True
-                break
+                continue
 
             selected.append(item)
             accumulated_tokens += item_tokens

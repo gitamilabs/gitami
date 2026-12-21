@@ -28,6 +28,55 @@ class ScoringConfig:
     background_score: float = DEFAULT_BACKGROUND_SCORE
 
 
+_COMMON_FILE_EXTENSIONS = frozenset(
+    {
+        "py",
+        "js",
+        "jsx",
+        "ts",
+        "tsx",
+        "go",
+        "rs",
+        "java",
+        "kt",
+        "rb",
+        "php",
+        "cs",
+        "cpp",
+        "cc",
+        "h",
+        "hpp",
+        "md",
+        "txt",
+        "json",
+        "yaml",
+        "yml",
+        "toml",
+        "ini",
+        "cfg",
+        "css",
+        "scss",
+        "html",
+        "xml",
+        "sql",
+        "sh",
+        "bash",
+    }
+)
+
+
+def _is_exact_title_token_match(token: str, title_lower: str) -> bool:
+    """Return True if token matches title as an exact symbol/name, ignoring file extensions."""
+    escaped = re.escape(token)
+    if token == title_lower:
+        return True
+    if re.search(rf"::{escaped}(?!\w)", title_lower):
+        return True
+    if token not in _COMMON_FILE_EXTENSIONS and re.search(rf"\w\.{escaped}(?!\w)", title_lower):
+        return True
+    return False
+
+
 class DeterministicRanker:
     """
     Ranks context candidates deterministically based on match signals,
@@ -42,9 +91,11 @@ class DeterministicRanker:
         q_tokens = [t.lower() for t in re.findall(r"\w+", query) if len(t) > 1]
         title_lower = item.title.lower()
 
-        # Check for exact token/symbol matches in title
-        exact_title_match = any(t == title_lower or f".{t}" in title_lower or f"::{t}" in title_lower for t in q_tokens)
-        token_title_overlap = sum(1 for t in q_tokens if t in title_lower) / max(len(q_tokens), 1)
+        # Check for exact token/symbol matches in title without matching file extensions like ".py"
+        exact_title_match = any(_is_exact_title_token_match(t, title_lower) for t in q_tokens)
+        token_title_overlap = sum(
+            1 for t in q_tokens if re.search(rf"\b{re.escape(t)}\b", title_lower)
+        ) / max(len(q_tokens), 1)
 
         hop_count = item.metadata.get("hop_distance", 1)
 

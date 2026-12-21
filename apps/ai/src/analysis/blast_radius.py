@@ -51,13 +51,12 @@ async def compute_blast_radius(
         file_syms = await get_file_symbols(client, repo_id, branch, item_clean)
         if file_syms:
             for s in file_syms:
-                sym_identifier = s.get("name") or s.get("qualified_name")
+                sym_identifier = s.get("qualified_name") or s.get("file_path") or s.get("name")
                 if sym_identifier:
                     expanded_target_symbols.append(sym_identifier)
 
         if not file_syms:
-            sym_name = item_clean.split("::")[-1].split(".")[-1]
-            expanded_target_symbols.append(sym_name)
+            expanded_target_symbols.append(item_clean)
 
     for sym_name in set(expanded_target_symbols):
         dependents = await get_dependents(client, repo_id, branch, callee_name=sym_name, max_depth=max_depth)

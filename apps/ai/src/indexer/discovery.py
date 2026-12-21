@@ -56,6 +56,9 @@ IGNORED_EXTENSIONS: Set[str] = {
 }
 
 
+MAX_FILE_SIZE_BYTES: int = 2 * 1024 * 1024  # 2MB max for single source file
+
+
 class FileDiscovery:
     """Discovers and filters indexable source files from a RepositorySnapshot."""
 
@@ -63,7 +66,7 @@ class FileDiscovery:
         self,
         ignored_dirs: Optional[Set[str]] = None,
         ignored_extensions: Optional[Set[str]] = None,
-        max_file_size_bytes: int = 2 * 1024 * 1024,  # 2MB max for single source file
+        max_file_size_bytes: int = MAX_FILE_SIZE_BYTES,
     ):
         self.ignored_dirs = ignored_dirs or IGNORED_DIRECTORIES
         self.ignored_extensions = ignored_extensions or IGNORED_EXTENSIONS

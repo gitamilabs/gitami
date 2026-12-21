@@ -255,6 +255,11 @@ class ReviewAgent(BaseAgent):
         # 3. Security Anti-Pattern Scan
         security_items = self._scan_security_anti_patterns(diff_text, hunks)
         checklist.extend(security_items)
+        reported_secret_locations = {
+            (item.file_path, item.line)
+            for item in security_items
+            if "credential" in item.title.lower() or "secret" in item.title.lower()
+        }
 
         # 4. Test Coverage Gap Scan
         test_gap_items = self._scan_test_coverage_gaps(changed_files, hunks)
@@ -271,6 +276,8 @@ class ReviewAgent(BaseAgent):
         all_violations.extend(check_diff_conventions(diff_text))
 
         for v in all_violations:
+            if v.rule_id == "RULE-009" and (v.file_path, v.line) in reported_secret_locations:
+                continue
             checklist.append(
                 ChecklistItem(
                     id=str(uuid.uuid4()),

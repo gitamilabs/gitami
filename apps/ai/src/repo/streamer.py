@@ -1,51 +1,14 @@
 import io
 import tarfile
-from typing import List, Optional, Set
+from typing import List, Optional
 
 import httpx
 
+from src.indexer.discovery import IGNORED_DIRECTORIES, IGNORED_EXTENSIONS, MAX_FILE_SIZE_BYTES
 from src.parsing.models import ParseResult
 from src.parsing.parser import CodeParser
 
-IGNORED_DIRECTORIES: Set[str] = {
-    ".git",
-    "node_modules",
-    ".venv",
-    "venv",
-    "__pycache__",
-    "build",
-    "dist",
-    ".next",
-    "out",
-    "coverage",
-    ".idea",
-    ".vscode",
-    ".pytest_cache",
-}
-
-IGNORED_EXTENSIONS: Set[str] = {
-    ".png",
-    ".jpg",
-    ".jpeg",
-    ".gif",
-    ".svg",
-    ".ico",
-    ".woff",
-    ".woff2",
-    ".ttf",
-    ".eot",
-    ".mp4",
-    ".mp3",
-    ".zip",
-    ".tar",
-    ".gz",
-    ".pdf",
-    ".exe",
-    ".dll",
-    ".so",
-    ".dylib",
-    ".pyc",
-}
+MAX_TARBALL_BYTES: int = 100 * 1024 * 1024  # 100 MB cap
 
 
 async def stream_and_parse_github_repo(
@@ -54,6 +17,7 @@ async def stream_and_parse_github_repo(
     branch: str = "main",
     parser: Optional[CodeParser] = None,
     root_directory: Optional[str] = None,
+    max_tarball_bytes: int = MAX_TARBALL_BYTES,
 ) -> List[ParseResult]:
     """
     Streams a repository tarball from GitHub directly into memory (0 local disk writes),
@@ -73,11 +37,27 @@ async def stream_and_parse_github_repo(
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
             response = await client.get(url, headers=headers)
             response.raise_for_status()
+            raw_headers = getattr(response, "headers", None)
+            content_length = raw_headers.get("content-length") if raw_headers else None
+            if content_length:
+                try:
+                    if int(content_length) > max_tarball_bytes:
+                        raise RuntimeError(
+                            f"Repository archive exceeds maximum allowed size ({content_length} > {max_tarball_bytes} bytes)"
+                        )
+                except ValueError:
+                    pass
             tar_bytes = response.content
+            if len(tar_bytes) > max_tarball_bytes:
+                raise RuntimeError(
+                    f"Repository archive exceeds maximum allowed size ({len(tar_bytes)} > {max_tarball_bytes} bytes)"
+                )
     except httpx.HTTPStatusError as e:
         raise RuntimeError(
             f"GitHub Tarball API failed with status {e.response.status_code}: {e.response.reason_phrase}"
         ) from e
+    except RuntimeError:
+        raise
     except Exception as e:
         raise RuntimeError(f"Failed to fetch repository archive: {str(e)}") from e
 
@@ -123,8 +103,8 @@ async def stream_and_parse_github_repo(
 
             code_bytes = f.read()
 
-            # Skip very large files (> 1MB)
-            if len(code_bytes) > 1024 * 1024:
+            # Skip very large files
+            if len(code_bytes) > MAX_FILE_SIZE_BYTES:
                 continue
 
             res = parser.parse_code_bytes(code_bytes, rel_path)
