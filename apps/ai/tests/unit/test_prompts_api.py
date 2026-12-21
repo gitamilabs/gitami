@@ -19,6 +19,19 @@ def test_api_config_endpoint():
     assert "primary_orchestrator" in data["models"]
     assert "worker_model" in data["models"]
     assert "storage" in data
+    assert "chroma_persist_dir" not in data["storage"]
+    # Sensitive internal infrastructure details must not be exposed
+    for forbidden in (
+        "neo4j_uri",
+        "neo4j_user",
+        "neo4j_database",
+        "chroma_tenant",
+        "chroma_database",
+    ):
+        assert forbidden not in data
+    assert "local_llm" in data
+    assert "url" not in data["local_llm"]
+    assert "has_local_llm" in data["local_llm"]
 
 
 def test_api_prompts_list():

@@ -37,6 +37,18 @@ async function sha256Hex(body?: string | Uint8Array | ArrayBuffer | null): Promi
     .join("");
 }
 
+const DEV_INTERNAL_API_SECRET = "gitami_dev_internal_api_secret_default_32bytes";
+
+function canonicalizePath(path?: string): string {
+  if (!path) return "";
+  try {
+    // Single-pass percent-decode so Bun's URL.pathname (e.g. %2F) matches ASGI scope["raw_path"] decoding.
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
 async function buildSigningPayload(
   timestamp: string,
   method?: string,
@@ -47,7 +59,7 @@ async function buildSigningPayload(
     return timestamp;
   }
   const normMethod = (method || "").toUpperCase();
-  const normPath = path || "";
+  const normPath = canonicalizePath(path);
   const bodyHash = await sha256Hex(body);
   return `${timestamp}.${normMethod}.${normPath}.${bodyHash}`;
 }
@@ -61,12 +73,17 @@ export interface VerificationResult {
  * Resolves the internal API secret key from options or environment configuration.
  */
 function resolveSecret(customSecret?: string): string {
-  return (
-    customSecret ||
-    process.env.INTERNAL_API_SECRET ||
-    env.INTERNAL_API_SECRET ||
-    "gitami_dev_internal_api_secret_default_32bytes"
-  );
+  const isProd = process.env.NODE_ENV === "production" || env.NODE_ENV === "production";
+  const candidate = customSecret ?? process.env.INTERNAL_API_SECRET ?? env.INTERNAL_API_SECRET;
+  if (isProd) {
+    if (!candidate || !candidate.trim() || candidate === DEV_INTERNAL_API_SECRET) {
+      throw new Error(
+        "INTERNAL_API_SECRET must be set to a non-default secret in production; refusing to fall back to development default.",
+      );
+    }
+    return candidate;
+  }
+  return candidate && candidate.trim() ? candidate : DEV_INTERNAL_API_SECRET;
 }
 
 /**

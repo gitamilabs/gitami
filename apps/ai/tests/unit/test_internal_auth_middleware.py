@@ -351,3 +351,59 @@ def test_middleware_custom_secret_isolated_app():
     res_right = client.get("/custom/secure", headers={INTERNAL_AUTH_HEADER: token_right})
     assert res_right.status_code == 200
     assert res_right.json() == {"secure": True}
+
+
+def test_percent_encoded_slash_canonicalization_matches_ts_hmac():
+    """
+    A token signed for /api/graph/owner%2Frepo (as Bun's new URL().pathname produces)
+    or its decoded form /api/graph/owner/repo must both verify cleanly in Python middleware.
+    """
+    custom_app = FastAPI()
+    secret = "cross_lang_hmac_secret_32_bytes_ok"
+    custom_app.add_middleware(InternalServiceAuthMiddleware, secret=secret)
+
+    @custom_app.get("/api/graph/{repo_id:path}")
+    def get_graph(repo_id: str):
+        return {"repo_id": repo_id}
+
+    client = TestClient(custom_app)
+
+    ts = int(time.time() * 1000)
+    empty_body_sha256 = hashlib.sha256(b"").hexdigest()
+    # Independently simulate TS canonicalized HMAC payload for /api/graph/AryanRacha/repo
+    ts_canonical_payload = f"{ts}.GET./api/graph/AryanRacha/repo.{empty_body_sha256}"
+    ts_sig = hmac.new(
+        secret.encode("utf-8"),
+        ts_canonical_payload.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    ts_token = f"{ts}.{ts_sig}"
+
+    res_encoded = client.get(
+        "/api/graph/AryanRacha%2Frepo?branch=main",
+        headers={INTERNAL_AUTH_HEADER: ts_token},
+    )
+    assert res_encoded.status_code == 200
+    assert res_encoded.json() == {"repo_id": "AryanRacha/repo"}
+
+    # Python helper signing an encoded %2F path must also produce the same canonical signature
+    py_encoded_token = sign_internal_token(
+        secret=secret,
+        timestamp_ms=ts,
+        method="GET",
+        path="/api/graph/AryanRacha%2Frepo",
+    )
+    assert py_encoded_token == ts_token
+
+    # Verify raw_path prevents double-decoding of %252F
+    double_encoded_payload = f"{ts}.GET./api/graph/AryanRacha%2Frepo.{empty_body_sha256}"
+    double_sig = hmac.new(
+        secret.encode("utf-8"),
+        double_encoded_payload.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    res_double = client.get(
+        "/api/graph/AryanRacha%252Frepo",
+        headers={INTERNAL_AUTH_HEADER: f"{ts}.{double_sig}"},
+    )
+    assert res_double.status_code == 200

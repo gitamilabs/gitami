@@ -22,7 +22,7 @@ async def get_single_prompt(key: str):
 
 @router.put("/api/prompts/{key}")
 async def update_single_prompt(key: str, body: PromptUpdateRequest):
-    """Update and persist an AI system prompt."""
+    """Update an AI system prompt in memory (PostgreSQL persistence is a follow-up)."""
     if not body.text or not body.text.strip():
         raise HTTPException(status_code=400, detail="Prompt text cannot be empty.")
     result = update_prompt(key, body.text)
@@ -33,7 +33,7 @@ async def update_single_prompt(key: str, body: PromptUpdateRequest):
 
 @router.post("/api/prompts/{key}/reset")
 async def reset_single_prompt(key: str):
-    """Reset an AI system prompt to its default original text."""
+    """Reset an AI system prompt override back to its default text."""
     result = reset_prompt(key)
     if not result:
         raise HTTPException(status_code=404, detail=f"Prompt '{key}' not found or could not be reset.")

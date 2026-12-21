@@ -145,8 +145,10 @@ export const AISettings: React.FC = () => {
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 font-mono text-[11px]">
                   <div className="p-2 rounded bg-white/[0.02] border border-white/[0.04]">
-                    <span className="text-zinc-500 block text-[10px]">ENDPOINT</span>
-                    <span className="text-zinc-200 truncate block">{aiConfig.local_llm.url || "http://localhost:11434/v1"}</span>
+                    <span className="text-zinc-500 block text-[10px]">STATUS</span>
+                    <span className="text-zinc-200 truncate block">
+                      {aiConfig.local_llm.has_local_llm ? "Configured" : "Not configured"}
+                    </span>
                   </div>
                   <div className="p-2 rounded bg-white/[0.02] border border-white/[0.04]">
                     <span className="text-zinc-500 block text-[10px]">LOCAL ORCHESTRATOR</span>

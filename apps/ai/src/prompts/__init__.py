@@ -2,7 +2,6 @@
 
 import importlib
 import logging
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from src.prompts.chat_synthesis import PROMPT as CHAT_SYNTHESIS_SYSTEM_PROMPT
@@ -34,7 +33,10 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-PROMPTS_DIR = Path(__file__).parent
+# In-memory runtime overrides keyed by prompt_key.
+# NOTE: Do NOT mutate Python source files on disk at runtime.
+# Follow-up: persist prompt overrides in PostgreSQL instead of process memory.
+_PROMPT_OVERRIDES: Dict[str, str] = {}
 
 # Registry mapping prompt_key -> module_name
 PROMPT_MODULES = {
@@ -61,8 +63,14 @@ def _get_module(key: str):
         return None
 
 
+def _get_default_prompt(mod: Any) -> str:
+    return getattr(mod, "DEFAULT_PROMPT", getattr(mod, "PROMPT", ""))
+
+
 def get_prompt(key: str, default: str = "") -> str:
     """Get the active prompt string for a key."""
+    if key in _PROMPT_OVERRIDES:
+        return _PROMPT_OVERRIDES[key]
     mod = _get_module(key)
     if mod and hasattr(mod, "PROMPT"):
         return getattr(mod, "PROMPT")
@@ -74,13 +82,15 @@ def get_prompt_info(key: str) -> Optional[Dict[str, Any]]:
     mod = _get_module(key)
     if not mod:
         return None
+    default_prompt = _get_default_prompt(mod)
+    current_prompt = _PROMPT_OVERRIDES.get(key, getattr(mod, "PROMPT", ""))
     return {
         "key": key,
         "title": getattr(mod, "TITLE", key.replace("_", " ").title()),
         "description": getattr(mod, "DESCRIPTION", ""),
-        "prompt": getattr(mod, "PROMPT", ""),
-        "default_prompt": getattr(mod, "DEFAULT_PROMPT", getattr(mod, "PROMPT", "")),
-        "is_customized": getattr(mod, "PROMPT", "") != getattr(mod, "DEFAULT_PROMPT", ""),
+        "prompt": current_prompt,
+        "default_prompt": default_prompt,
+        "is_customized": current_prompt != default_prompt,
     }
 
 
@@ -95,41 +105,29 @@ def list_prompts() -> List[Dict[str, Any]]:
 
 
 def update_prompt(key: str, new_text: str) -> Optional[Dict[str, Any]]:
-    """Update a prompt in memory and persist it to its .py file."""
+    """Update a prompt via in-memory runtime override without mutating source files on disk."""
     if key not in PROMPT_MODULES:
         return None
     mod = _get_module(key)
     if not mod:
         return None
 
-    file_path = PROMPTS_DIR / f"{key}.py"
-    title = getattr(mod, "TITLE", key.replace("_", " ").title())
-    description = getattr(mod, "DESCRIPTION", "")
-    default_prompt = getattr(mod, "DEFAULT_PROMPT", getattr(mod, "PROMPT", ""))
-
-    content = f'''"""System Prompt - {title}."""
-
-TITLE = {repr(title)}
-DESCRIPTION = {repr(description)}
-
-DEFAULT_PROMPT = {repr(default_prompt)}
-
-PROMPT = {repr(new_text)}
-'''
-    try:
-        file_path.write_text(content, encoding="utf-8")
-        # Update in-memory module
-        setattr(mod, "PROMPT", new_text)
-        return get_prompt_info(key)
-    except Exception as e:
-        logger.error(f"Failed to save prompt file {file_path}: {e}")
-        return None
+    # Store override in memory only; PostgreSQL persistence is tracked as a follow-up.
+    if new_text == getattr(mod, "PROMPT", ""):
+        _PROMPT_OVERRIDES.pop(key, None)
+    else:
+        _PROMPT_OVERRIDES[key] = new_text
+    return get_prompt_info(key)
 
 
 def reset_prompt(key: str) -> Optional[Dict[str, Any]]:
-    """Reset a prompt to its original default text."""
+    """Reset a prompt override back to its original default text."""
     mod = _get_module(key)
     if not mod:
         return None
-    default_prompt = getattr(mod, "DEFAULT_PROMPT", "")
-    return update_prompt(key, default_prompt)
+    default_prompt = _get_default_prompt(mod)
+    if getattr(mod, "PROMPT", "") == default_prompt:
+        _PROMPT_OVERRIDES.pop(key, None)
+    else:
+        _PROMPT_OVERRIDES[key] = default_prompt
+    return get_prompt_info(key)
