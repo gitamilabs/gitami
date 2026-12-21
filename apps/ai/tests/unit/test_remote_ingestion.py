@@ -238,3 +238,62 @@ async def test_remote_github_snapshot_aread_bytes_fetches_via_httpx():
     with patch("src.indexer.remote.httpx.AsyncClient", return_value=mock_client):
         with pytest.raises(FileNotFoundError):
             await snapshot.aread_bytes("src/missing.py")
+
+
+@pytest.mark.asyncio
+async def test_remote_incremental_rewiring_uses_async_read():
+    """Verify remote incremental rewiring reads affected files via async aread_bytes."""
+    from src.indexer.contracts import ChangedFile
+    from src.indexer.pipeline import RepositoryIndexer
+    from src.parsing.models import ParseResult
+
+    mock_graph = AsyncMock()
+    indexer = RepositoryIndexer(graph_client=mock_graph, vector_client=None)
+
+    diff_res = DiffResult(
+        base_commit_sha="base_111",
+        target_commit_sha="head_222",
+        is_ancestor=True,
+        is_safe_incremental=True,
+        changed_files=[ChangedFile(path="src/lib.py", change_type=ChangedFileType.MODIFIED)],
+    )
+
+    async def fake_aread_bytes(self, file_path: str) -> bytes:
+        return b"def foo():\n    return 42\n"
+
+    fake_pr = ParseResult(file_path="src/caller.py", language="python", symbols=[])
+
+    with (
+        patch("src.indexer.pipeline.GitHubApiDiffer") as mock_differ_cls,
+        patch("src.indexer.pipeline.GraphIndexer") as mock_gi_cls,
+        patch.object(RemoteGitHubSnapshot, "aread_bytes", new=fake_aread_bytes),
+        patch.object(indexer.parser, "parse_code_bytes", return_value=fake_pr),
+    ):
+        mock_differ_cls.return_value.compute_diff = AsyncMock(return_value=diff_res)
+
+        gi = mock_gi_cls.return_value
+        gi.find_affected_files = AsyncMock(return_value={"src/caller.py"})
+        gi.delete_file_and_symbols = AsyncMock()
+        gi.reconcile_file_symbols = AsyncMock(return_value=(0, 1, 0))
+        gi.purge_file_outgoing_relationships = AsyncMock()
+        gi.index_heritage = AsyncMock(return_value=0)
+        gi.index_calls_and_imports = AsyncMock(return_value=(0, 0))
+        gi.index_tests = AsyncMock(return_value=0)
+        gi.rewire_affected_relationships = AsyncMock(return_value=1)
+        gi.cleanup_empty_directories = AsyncMock()
+        gi.cleanup_orphaned_external_entities = AsyncMock()
+        gi.index_repository_node = AsyncMock()
+
+        job, _state, report = await indexer.run_incremental(
+            repo_id="owner/repo",
+            full_name="owner/repo",
+            base_commit_sha="base_111",
+            target_commit_sha="head_222",
+            branch="main",
+            project_id="proj_1",
+            access_token="tok",
+        )
+
+    assert not any("Failed to parse affected file" in w for w in report.warnings)
+    assert gi.rewire_affected_relationships.await_count == 1
+    assert job.stats.relationships_reconciled == 1

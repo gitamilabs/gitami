@@ -48,18 +48,12 @@ class ChromaStore:
     # ── Internal helpers ──────────────────────────────────────────────────────
 
     def _get_or_create_collection(self):
-        """Create the collection, recreating it if the stored dimension mismatches."""
-        try:
-            col = self._client.get_or_create_collection(
-                name="knowledge_base",
-                embedding_function=self._embedder,
-            )
-            # Dimension validation: probe with a tiny dummy doc
-            return self._validate_dimension(col)
-        except Exception as e:
-            # Conflicting embedding function on disk — recreate
-            logger.warning(f"ChromaStore: collection error ({e}). Recreating collection.")
-            return self._recreate_collection()
+        """Open or create the collection and validate its embedding dimension without wiping existing data."""
+        col = self._client.get_or_create_collection(
+            name="knowledge_base",
+            embedding_function=self._embedder,
+        )
+        return self._validate_dimension(col)
 
     def _validate_dimension(self, col):
         """
@@ -72,8 +66,12 @@ class ChromaStore:
             logger.debug(f"Chroma dimension probe: {e}")
             return col
 
-        stored_embeddings = probe.get("embeddings") or []
-        if stored_embeddings and len(stored_embeddings[0]) != self._embedder.dimension:
+        stored_embeddings = probe.get("embeddings") if probe else None
+        if (
+            stored_embeddings is not None
+            and len(stored_embeddings) > 0
+            and len(stored_embeddings[0]) != self._embedder.dimension
+        ):
             raise RuntimeError(
                 f"ChromaStore embedding dimension mismatch: stored={len(stored_embeddings[0])}, "
                 f"configured={self._embedder.dimension}. Refusing to delete 'knowledge_base' collection. "

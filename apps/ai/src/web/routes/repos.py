@@ -64,7 +64,7 @@ async def delete_repository(
     # 1. Purge from Neo4j
     try:
         graph_client = await get_shared_graph_client()
-        await delete_repo_data(graph_client, repo_id=repo_id, branch=branch)
+        await delete_repo_data(graph_client, repo_id=repo_id, branch=branch, project_id=project_id)
         deleted_graph = True
     except Exception as e:
         logger.exception("Graph deletion failed for repo %s", repo_id)

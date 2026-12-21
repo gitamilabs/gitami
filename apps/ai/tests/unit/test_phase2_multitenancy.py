@@ -215,3 +215,39 @@ def test_add_code_entries_batch_uses_bounded_ids(client):
     doc_id = stored_ids[0]
     assert len(doc_id.encode("utf-8")) <= 64
     assert doc_id.startswith("code_")
+
+
+@pytest.mark.asyncio
+async def test_pipeline_initial_vector_delete_scoped_by_project_and_branch():
+    """Verify INITIAL build scopes vector cleanup to repo, branch, and project_id."""
+    from src.indexer.contracts import IndexJobType
+
+    mock_vector = MagicMock()
+    indexer = RepositoryIndexer(graph_client=None, vector_client=mock_vector)
+
+    sym = SymbolNode(
+        name="handler",
+        qualified_name="handler",
+        kind="function",
+        language="python",
+        file_path="src/app.py",
+        start_line=1,
+        end_line=5,
+        signature="def handler():",
+        code_body="return 1",
+    )
+    pr = ParseResult(file_path="src/app.py", language="python", symbols=[sym])
+
+    await indexer.run(
+        repo_id="org/shared-repo",
+        target_commit_sha="c1c2c3c4",
+        branch="feature/x",
+        project_id="proj_alpha",
+        job_type=IndexJobType.INITIAL,
+        validate_only=True,
+        parse_results=[pr],
+    )
+
+    mock_vector.delete.assert_called_once_with(
+        {"$and": [{"repo": "org/shared-repo"}, {"branch": "feature/x"}, {"project_id": "proj_alpha"}]}
+    )

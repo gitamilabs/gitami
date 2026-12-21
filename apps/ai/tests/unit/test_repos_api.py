@@ -48,7 +48,9 @@ def test_delete_repository_endpoint():
         assert data["deleted_graph"] is True
         assert data["deleted_vector"] is True
 
-        mock_delete_graph.assert_called_once_with(gc_instance, repo_id="AryanRacha/test-repo", branch=None)
+        mock_delete_graph.assert_called_once_with(
+            gc_instance, repo_id="AryanRacha/test-repo", branch=None, project_id=None
+        )
         vc_instance.delete.assert_called_once_with(where={"repo": "AryanRacha/test-repo"})
 
 
@@ -70,7 +72,34 @@ def test_delete_repository_with_branch():
         assert data["success"] is True
         assert data["branch"] == "dev"
 
-        mock_delete_graph.assert_called_once_with(gc_instance, repo_id="AryanRacha/test-repo", branch="dev")
+        mock_delete_graph.assert_called_once_with(
+            gc_instance, repo_id="AryanRacha/test-repo", branch="dev", project_id=None
+        )
         vc_instance.delete.assert_called_once_with(
             where={"$and": [{"repo": "AryanRacha/test-repo"}, {"branch": "dev"}]}
+        )
+
+
+def test_delete_repository_with_project_id():
+    with (
+        patch("src.web.routes.repos.get_shared_vector_client") as mock_vc,
+        patch("src.web.routes.repos.get_shared_graph_client", new_callable=AsyncMock) as mock_gc,
+        patch("src.web.routes.repos.delete_repo_data", new_callable=AsyncMock) as mock_delete_graph,
+    ):
+        vc_instance = MagicMock()
+        mock_vc.return_value = vc_instance
+
+        gc_instance = AsyncMock()
+        mock_gc.return_value = gc_instance
+
+        response = client.delete("/api/repos/AryanRacha/test-repo?branch=main&project_id=proj_1")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["success"] is True
+
+        mock_delete_graph.assert_called_once_with(
+            gc_instance, repo_id="AryanRacha/test-repo", branch="main", project_id="proj_1"
+        )
+        vc_instance.delete.assert_called_once_with(
+            where={"$and": [{"repo": "AryanRacha/test-repo"}, {"branch": "main"}, {"project_id": "proj_1"}]}
         )

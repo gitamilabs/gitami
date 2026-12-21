@@ -327,7 +327,10 @@ class RepositoryIndexer:
                 try:
                     if job_type == IndexJobType.INITIAL:
                         try:
-                            self.vector_client.delete({"repo": repo_id})
+                            del_clauses = [{"repo": repo_id}, {"branch": branch}]
+                            if project_id:
+                                del_clauses.append({"project_id": project_id})
+                            self.vector_client.delete({"$and": del_clauses})
                         except Exception as vec_clean_err:
                             logger.debug(f"Vector cleanup notice: {vec_clean_err}")
 
@@ -860,7 +863,7 @@ class RepositoryIndexer:
                             affected_prs: List[ParseResult] = []
                             for af_path in affected_to_rewire:
                                 try:
-                                    af_bytes = snapshot.read_bytes(af_path)
+                                    af_bytes = await read_snapshot_bytes(af_path)
                                     af_pr = self.parser.parse_code_bytes(af_bytes, af_path)
                                     if af_pr:
                                         affected_prs.append(af_pr)

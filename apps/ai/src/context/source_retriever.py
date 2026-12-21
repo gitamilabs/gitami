@@ -62,11 +62,11 @@ class SourceRetriever:
             return None
 
         lines: List[str] = []
-        resolved_sha = commit_sha or "HEAD"
+        target_sha = commit_sha or "HEAD"
+        resolved_sha = target_sha
 
         repo_path = self._resolve_repo_path(repo_id, scope)
         if repo_path and repo_path.exists():
-            target_sha = commit_sha or "HEAD"
             snapshot: Optional[RepositorySnapshot] = None
             try:
                 snapshot = RepositorySnapshot(repo_path, target_sha)

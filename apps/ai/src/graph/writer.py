@@ -168,15 +168,23 @@ async def delete_file_data(client: Neo4jClient, repo_id: str, branch: str, file_
     await client.execute_query(query, {"repo_id": repo_id, "branch": branch, "file_path": file_path})
 
 
-async def delete_repo_data(client: Neo4jClient, repo_id: str, branch: Optional[str] = None) -> None:
-    """Delete all nodes and edges belonging to a specific repo_id (and optional branch)."""
+async def delete_repo_data(
+    client: Neo4jClient,
+    repo_id: str,
+    branch: Optional[str] = None,
+    project_id: Optional[str] = None,
+) -> None:
+    """Delete all nodes and edges belonging to a specific repo_id (and optional branch/project_id)."""
+    props = ["repo_id: $repo_id"]
+    params: Dict[str, str] = {"repo_id": repo_id}
     if branch:
-        query = "MATCH (n {repo_id: $repo_id, branch: $branch}) DETACH DELETE n"
-        params = {"repo_id": repo_id, "branch": branch}
-    else:
-        query = "MATCH (n {repo_id: $repo_id}) DETACH DELETE n"
-        params = {"repo_id": repo_id}
+        props.append("branch: $branch")
+        params["branch"] = branch
+    if project_id:
+        props.append("project_id: $project_id")
+        params["project_id"] = project_id
 
+    query = f"MATCH (n {{{', '.join(props)}}}) DETACH DELETE n"
     await client.execute_query(query, params)
 
 

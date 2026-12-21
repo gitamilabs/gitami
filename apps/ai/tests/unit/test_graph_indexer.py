@@ -64,3 +64,18 @@ async def test_idempotent_entity_indexing():
     assert count2 == 1
     params_2 = mock_client.execute_query.call_args[0][1]
     assert params_1["batch"][0]["uid"] == params_2["batch"][0]["uid"]
+
+
+@pytest.mark.asyncio
+async def test_clear_repository_scopes_strictly_by_project_and_exact_repo_id():
+    mock_client = AsyncMock()
+    indexer = GraphIndexer(mock_client)
+
+    await indexer.clear_repository(repo_id="org/repo", branch="main", project_id="proj_1")
+
+    assert mock_client.execute_query.call_count == 1
+    query, params = mock_client.execute_query.call_args[0]
+    assert "ENDS WITH" not in query.upper()
+    assert "n.repo_id = $repo_id" in query
+    assert "n.project_id = $project_id" in query
+    assert params == {"repo_id": "org/repo", "branch": "main", "project_id": "proj_1"}
