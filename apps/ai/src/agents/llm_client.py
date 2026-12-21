@@ -10,17 +10,29 @@ from src.config import settings
 load_dotenv()
 logger = logging.getLogger(__name__)
 
-GEMINI_MODELS = [
+DEFAULT_GEMINI_MODELS = [
     "gemini-2.5-flash",
     "gemini-2.0-flash",
-    "gemini-1.5-flash",
-    "gemini-1.5-flash-8b",
 ]
 
-GROQ_MODELS = [
+DEFAULT_GROQ_MODELS = [
     "llama-3.3-70b-versatile",
     "llama-3.1-8b-instant",
 ]
+
+
+def _parse_model_list(env_var: str, defaults: List[str]) -> List[str]:
+    raw = os.getenv(env_var, "")
+    parsed = [m.strip() for m in raw.split(",") if m.strip()]
+    return parsed or list(defaults)
+
+
+GEMINI_MODELS = _parse_model_list("GEMINI_MODELS", DEFAULT_GEMINI_MODELS)
+GROQ_MODELS = _parse_model_list("GROQ_MODELS", DEFAULT_GROQ_MODELS)
+
+
+class LLMUnavailableError(RuntimeError):
+    """Raised when no configured LLM provider can complete a request."""
 
 LOCAL_MODELS = [
     "hf.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M",
@@ -48,8 +60,10 @@ class DualLLMClient:
     def get_default_model(cls, provider: str = "gemini") -> str:
         """Returns the primary production model identifier for a given provider."""
         if provider.lower() == "groq":
-            return GROQ_MODELS[0] if GROQ_MODELS else "llama-3.3-70b-versatile"
-        return GEMINI_MODELS[0] if GEMINI_MODELS else "gemini-2.5-flash"
+            models = _parse_model_list("GROQ_MODELS", GROQ_MODELS)
+            return models[0] if models else DEFAULT_GROQ_MODELS[0]
+        models = _parse_model_list("GEMINI_MODELS", GEMINI_MODELS)
+        return models[0] if models else DEFAULT_GEMINI_MODELS[0]
 
     def __init__(
         self,
@@ -68,15 +82,24 @@ class DualLLMClient:
         )
         self.groq_key = groq_api_key or settings.groq_api_key or os.getenv("GROQ_API_KEY")
 
-        self.local_url = (
-            local_llm_url or os.getenv("LOCAL_LLM_URL") or settings.local_llm_url or "http://localhost:11434/v1"
-        )
+        if local_llm_url is not None:
+            self.local_url = local_llm_url.strip()
+        else:
+            env_url = os.getenv("LOCAL_LLM_URL")
+            self.local_url = env_url.strip() if env_url is not None else (settings.local_llm_url or "").strip()
+
         self.local_api_key = (
             local_llm_api_key or os.getenv("LOCAL_LLM_API_KEY") or settings.local_llm_api_key or "ollama"
         )
-        self.local_timeout = (
-            local_timeout or float(os.getenv("LOCAL_LLM_TIMEOUT", "60.0")) or settings.local_llm_timeout
-        )
+
+        if local_timeout is not None:
+            self.local_timeout = local_timeout
+        else:
+            env_timeout = os.getenv("LOCAL_LLM_TIMEOUT")
+            if env_timeout is not None and env_timeout.strip() != "":
+                self.local_timeout = float(env_timeout)
+            else:
+                self.local_timeout = settings.local_llm_timeout
 
         self.local_orchestrator_model = (
             local_orchestrator_model
@@ -226,7 +249,7 @@ class DualLLMClient:
         if not client:
             return None
 
-        target_models = models or GEMINI_MODELS
+        target_models = models or _parse_model_list("GEMINI_MODELS", GEMINI_MODELS)
         config = {"response_mime_type": "application/json"} if json_mode else None
         for model_name in target_models:
             try:
@@ -255,7 +278,7 @@ class DualLLMClient:
         if not client:
             return None
 
-        target_models = models or GROQ_MODELS
+        target_models = models or _parse_model_list("GROQ_MODELS", GROQ_MODELS)
         for model_name in target_models:
             try:
                 kwargs: Dict[str, Any] = {
@@ -300,7 +323,7 @@ class DualLLMClient:
             # Fallback to cloud if local is unreachable
             if self.has_gemini:
                 logger.info("Local orchestrator offline, falling back to Gemini")
-                res = await self._call_gemini(prompt, system_prompt)
+                res = await self._call_gemini(prompt, system_prompt, json_mode=json_mode)
                 if res:
                     return res
             if self.has_groq:
@@ -345,14 +368,14 @@ class DualLLMClient:
             if res:
                 return res
             if self.has_gemini:
-                res = await self._call_gemini(prompt, system_prompt)
+                res = await self._call_gemini(prompt, system_prompt, json_mode=json_mode)
                 if res:
                     return res
 
         # 4. Auto mode: Gemini -> Groq -> Local
         else:
             if self.has_gemini:
-                res = await self._call_gemini(prompt, system_prompt)
+                res = await self._call_gemini(prompt, system_prompt, json_mode=json_mode)
                 if res:
                     return res
             if self.has_groq:
@@ -370,11 +393,18 @@ class DualLLMClient:
             if res:
                 return res
 
-        # Offline RAG Synthesis fallback
-        return (
-            "### Knowledge Base Intelligence Summary\n\n"
-            "Retrieved relevant code passages and structural knowledge graph entities for your query. "
-            "Refer to the cited source cards below for file snippets, line numbers, and symbol definitions."
+        configured = [
+            name
+            for name, enabled in (
+                ("gemini", self.has_gemini),
+                ("groq", self.has_groq),
+                ("local", self.has_local),
+            )
+            if enabled
+        ]
+        providers_desc = ", ".join(configured) if configured else "none configured"
+        raise LLMUnavailableError(
+            f"All LLM providers unavailable for orchestrator (preferred={provider}, configured={providers_desc})."
         )
 
     async def run_worker(self, prompt: str, system_prompt: str, json_mode: bool = True) -> str:
@@ -462,11 +492,23 @@ class DualLLMClient:
             if res:
                 return res
             if self.has_gemini:
-                res = await self._call_gemini(prompt, system_prompt)
+                res = await self._call_gemini(prompt, system_prompt, json_mode=json_mode)
                 if res:
                     return res
 
-        return "[Worker Node - Offline Mode] Hunk analysis completed."
+        configured = [
+            name
+            for name, enabled in (
+                ("gemini", self.has_gemini),
+                ("groq", self.has_groq),
+                ("local", self.has_local),
+            )
+            if enabled
+        ]
+        providers_desc = ", ".join(configured) if configured else "none configured"
+        raise LLMUnavailableError(
+            f"All LLM providers unavailable for worker (preferred={provider}, configured={providers_desc})."
+        )
 
     async def call_orchestrator_json(self, prompt: str, system_prompt: str, max_tokens: Optional[int] = 350) -> str:
         """Helper to invoke the active Orchestrator with structured JSON expectation."""

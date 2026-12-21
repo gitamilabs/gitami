@@ -246,6 +246,7 @@ class CodeAgent(BaseAgent):
         worker_system = get_prompt("fixer_worker")
 
         file_fixes: List[Dict[str, str]] = []
+        rejected_files: List[str] = []
         file_block_pattern = re.compile(r"<<<FILE:\s*([^\n>]+)>>>\n?(.*?)\n?<<<ENDFILE>>>", re.DOTALL)
 
         for fp in target_files:
@@ -294,18 +295,57 @@ Wrap your output in <<<FILE: {fp}>>> ... <<<ENDFILE>>> blocks."""
                     break
 
             if clean_fixed_content:
-                file_fixes.append({"file_path": fp, "content": clean_fixed_content})
+                if _is_truncated_or_placeholder(original_content, clean_fixed_content):
+                    logger.warning(
+                        f"Rejecting truncated/placeholder LLM fix output for {fp} "
+                        f"(orig={len(original_content)} chars, candidate={len(clean_fixed_content)} chars)"
+                    )
+                    rejected_files.append(fp)
+                else:
+                    file_fixes.append({"file_path": fp, "content": clean_fixed_content})
             else:
                 patched = _apply_simple_fix(original_content, file_issues)
                 if patched != original_content:
                     file_fixes.append({"file_path": fp, "content": patched})
 
+        error_msg = None
+        if not file_fixes:
+            if rejected_files:
+                error_msg = f"Rejected truncated/placeholder LLM output for: {', '.join(rejected_files)}"
+            else:
+                error_msg = "No surgical fixes generated"
+
         return {
             "success": len(file_fixes) > 0,
             "plan_rationale": plan.summary,
             "file_fixes": file_fixes,
-            "error": None if file_fixes else "No surgical fixes generated",
+            "error": error_msg,
         }
+
+
+_TRUNCATION_MARKER_PATTERNS = [
+    re.compile(
+        r"(?i)(?://|#|/\*|<!--)\s*\.{3,}\s*(?:rest of|existing|remaining|unchanged|same as|omitted|more\b|other\b)"
+    ),
+    re.compile(
+        r"(?i)(?://|#)\s*(?:rest of (?:the )?(?:code|file|implementation)|existing (?:code|implementation|content))\b"
+    ),
+    re.compile(r"^\s*\.\.\.\s*$", re.MULTILINE),
+]
+
+
+def _is_truncated_or_placeholder(original_content: str, candidate_content: str) -> bool:
+    """Detect empty, placeholder-marked, or heavily truncated LLM file replacements."""
+    orig = original_content.strip()
+    cand = candidate_content.strip()
+    if not cand:
+        return True
+    for pat in _TRUNCATION_MARKER_PATTERNS:
+        if pat.search(cand) and not pat.search(orig):
+            return True
+    if len(orig) >= 200 and len(cand) < len(orig) * 0.3:
+        return True
+    return False
 
 
 def _apply_simple_fix(original_content: str, issues: List[Dict[str, Any]]) -> str:
