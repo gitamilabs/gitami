@@ -24,7 +24,10 @@ def parse_git_diff(raw_diff_text: str) -> List[DiffHunk]:
         hunks: List[DiffHunk] = []
 
         for patched_file in patch:
-            path = patched_file.target_file or patched_file.source_file
+            if patched_file.target_file == "/dev/null" or not patched_file.target_file:
+                path = patched_file.source_file
+            else:
+                path = patched_file.target_file
             if path.startswith("a/") or path.startswith("b/"):
                 path = path[2:]
 

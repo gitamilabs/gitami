@@ -2,11 +2,12 @@ import logging
 import re
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from src.agents.base import BaseAgent, parse_llm_json
 from src.agents.diff_parser import DiffHunk, extract_changed_symbols, parse_git_diff
+from src.agents.llm_client import LLMUnavailableError
 from src.analysis.blast_radius import compute_blast_radius
 from src.analysis.conventions import check_conventions, check_diff_conventions
 
@@ -38,6 +39,7 @@ class ReviewResult:
     changed_symbols: List[str]
     claude_code_export: str
     latency_ms: int
+    checks_degraded: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -64,6 +66,7 @@ class ReviewResult:
             "changed_symbols": self.changed_symbols,
             "claude_code_export": self.claude_code_export,
             "latency_ms": self.latency_ms,
+            "checks_degraded": self.checks_degraded,
         }
 
 
@@ -87,7 +90,7 @@ class ReviewAgent(BaseAgent):
         ),
         (r"dangerouslySetInnerHTML\s*=", "Unsafe inner HTML injection"),
         (r"\beval\s*\(", "Use of eval() function"),
-        (r"exec\s*\(", "Use of dynamic code execution (exec)"),
+        (r"(?<!\.)\bexec\s*\(", "Use of dynamic code execution (exec)"),
         (r"(?i)select\s+.*\s+from\s+.*\s*\+\s*['\"]", "Possible SQL string concatenation injection"),
     ]
 
@@ -205,6 +208,7 @@ class ReviewAgent(BaseAgent):
             changed_symbols = extract_changed_symbols(hunks, diff_text)
 
         checklist: List[ChecklistItem] = []
+        checks_degraded: List[str] = []
 
         # 2. Blast Radius Analysis via Neo4j (typed contract)
         blast_data: Dict[str, Any] = {}
@@ -294,23 +298,45 @@ class ReviewAgent(BaseAgent):
         worker_system = (
             "You are an expert static analysis code reviewer. Detect non-trivial bugs and return structured JSON."
         )
-        worker_raw = await self.llm_client.run_worker(worker_prompt, worker_system)
-        parsed_worker = parse_llm_json(worker_raw)
-        if isinstance(parsed_worker, dict) and "issues" in parsed_worker:
-            for item in parsed_worker["issues"]:
-                sev = item.get("severity", "warning").lower()
-                checklist.append(
-                    ChecklistItem(
-                        id=str(uuid.uuid4()),
-                        title=item.get("title", "Potential Logic Bug"),
-                        description=item.get("description", "Identified possible flaw during deep diff analysis."),
-                        category="logic",
-                        severity="blocking" if "error" in sev or "blocking" in sev else "warning",
-                        file_path=item.get("file_path", changed_files[0] if changed_files else "codebase"),
-                        line=item.get("line", 1),
-                        suggested_fix=item.get("suggested_fix", "Review logic boundary condition."),
-                    )
+        worker_raw = ""
+        try:
+            worker_raw = await self.llm_client.run_worker(worker_prompt, worker_system)
+        except LLMUnavailableError as e:
+            logger.warning(f"LLM deep diff review unavailable for PR #{pr_number}: {e}")
+            checks_degraded.append("llm_deep_review")
+            checklist.append(
+                ChecklistItem(
+                    id=str(uuid.uuid4()),
+                    title="Deep Diff Review Degraded: LLM Unavailable",
+                    description=(
+                        f"Automated deep diff analysis could not run because all configured LLM providers were unavailable ({e}). "
+                        "Static checks still ran; manual review is recommended."
+                    ),
+                    category="degraded_check",
+                    severity="warning",
+                    file_path=changed_files[0] if changed_files else "codebase",
+                    line=1,
+                    suggested_fix="Re-run review once an LLM provider is available, or review logic changes manually.",
                 )
+            )
+
+        if worker_raw:
+            parsed_worker = parse_llm_json(worker_raw)
+            if isinstance(parsed_worker, dict) and "issues" in parsed_worker:
+                for item in parsed_worker["issues"]:
+                    sev = item.get("severity", "warning").lower()
+                    checklist.append(
+                        ChecklistItem(
+                            id=str(uuid.uuid4()),
+                            title=item.get("title", "Potential Logic Bug"),
+                            description=item.get("description", "Identified possible flaw during deep diff analysis."),
+                            category="logic",
+                            severity="blocking" if "error" in sev or "blocking" in sev else "warning",
+                            file_path=item.get("file_path", changed_files[0] if changed_files else "codebase"),
+                            line=item.get("line", 1),
+                            suggested_fix=item.get("suggested_fix", "Review logic boundary condition."),
+                        )
+                    )
 
         # 8. Compute Deterministic Risk Score (0 - 100)
         risk = 15  # baseline
@@ -335,6 +361,8 @@ class ReviewAgent(BaseAgent):
             f"PR #{pr_number} evaluation complete. Verdict: {verdict} with Risk Score: {risk_score}/100. "
             f"Found {len(checklist)} findings ({blocking_count} blocking, {warning_count} warning)."
         )
+        if checks_degraded:
+            summary += f" WARNING: Checks degraded ({', '.join(checks_degraded)}) — manual review recommended."
 
         claude_export = self._generate_claude_code_export(repo_id, pr_number, checklist)
         elapsed_ms = int((time.perf_counter() - start_time) * 1000)
@@ -351,4 +379,5 @@ class ReviewAgent(BaseAgent):
             changed_symbols=changed_symbols,
             claude_code_export=claude_export,
             latency_ms=elapsed_ms,
+            checks_degraded=checks_degraded,
         )

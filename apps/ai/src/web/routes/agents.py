@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from src.agents import CodeAgent, DocAgent, FixPlan, InvestigationAgent, IssueAgent
 from src.web.deps import get_shared_graph_client, get_shared_llm_client, get_shared_vector_client
 from src.web.schemas import (
@@ -126,12 +126,18 @@ async def execute_code_fix(req: CodeExecuteRequest):
     Executes Code Agent Stage 2:
     - Synthesizes reproduction test and verified implementation patch for an approved plan
     """
+    p = req.plan
+    if p.get("approved") is not True:
+        raise HTTPException(
+            status_code=400,
+            detail="Fix plan must be explicitly approved before execution.",
+        )
+
     agent = CodeAgent(
         llm_client=get_shared_llm_client(),
         graph_client=await get_shared_graph_client(),
         vector_client=get_shared_vector_client(),
     )
-    p = req.plan
     plan_obj = FixPlan(
         plan_id=p.get("plan_id", "plan_1"),
         repo_id=p.get("repo_id", ""),
@@ -141,7 +147,7 @@ async def execute_code_fix(req: CodeExecuteRequest):
         approach=p.get("approach", ""),
         test_strategy=p.get("test_strategy", ""),
         risk_assessment=p.get("risk_assessment", "medium"),
-        needs_approval=False,
+        needs_approval=bool(p.get("needs_approval", False)),
         approved=True,
     )
     result = await agent.execute_approved_plan(

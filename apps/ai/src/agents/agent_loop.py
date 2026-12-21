@@ -4,7 +4,7 @@ import logging
 import time
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
-from src.agents.llm_client import DualLLMClient
+from src.agents.llm_client import DualLLMClient, LLMUnavailableError
 from src.mcp.tools import execute_tool_by_name
 from src.prompts import get_prompt
 
@@ -84,6 +84,12 @@ class AutonomousAgentLoop:
                     answer_parts.append(delta)
             elif etype == "citations":
                 citations = event.get("citations", [])
+            elif etype == "error":
+                err_code = event.get("error", "agent_error")
+                err_msg = event.get("message", "Agent execution failed.")
+                if err_code == "llm_unavailable":
+                    raise LLMUnavailableError(err_msg)
+                raise RuntimeError(err_msg)
             elif etype == "done":
                 total_latency_ms = float(event.get("total_latency_ms", 0.0))
 
@@ -239,13 +245,28 @@ class AutonomousAgentLoop:
                         if not llm_task.done():
                             yield {"type": "ping"}
                 llm_response_text = await llm_task
-            except Exception as e:
-                logger.warning(f"LLM reasoning turn error: {e}")
+            except LLMUnavailableError as e:
+                logger.error(f"LLM unavailable during reasoning step #{step_idx}: {e}")
+                total_latency = round((time.perf_counter() - loop_start) * 1000.0, 2)
                 yield {
-                    "type": "thought",
+                    "type": "error",
                     "step_index": step_idx,
-                    "content": f"LLM reasoning turn encountered an issue ({str(e)}), retrying tool execution...",
+                    "error": "llm_unavailable",
+                    "message": str(e),
                 }
+                yield {"type": "done", "total_latency_ms": total_latency, "status": "error"}
+                return
+            except Exception as e:
+                logger.exception(f"Unexpected error during reasoning step #{step_idx}: {e}")
+                total_latency = round((time.perf_counter() - loop_start) * 1000.0, 2)
+                yield {
+                    "type": "error",
+                    "step_index": step_idx,
+                    "error": "agent_error",
+                    "message": "Agent reasoning failed unexpectedly.",
+                }
+                yield {"type": "done", "total_latency_ms": total_latency, "status": "error"}
+                return
 
             # Parse JSON action
             decision = self._parse_llm_json(llm_response_text)
@@ -361,22 +382,43 @@ class AutonomousAgentLoop:
             f"{json.dumps(synth_obs, indent=2)}\n\n"
             f"Synthesize a final cited answer to the user query."
         )
-        synth_task = asyncio.create_task(
-            self.llm_client.run_orchestrator(
-                prompt=synth_prompt,
-                system_prompt=get_prompt(
-                    "chat_synthesis", "Synthesize an accurate codebase answer using bracketed citations [1], [2]."
-                ),
-                max_tokens=600,
+        try:
+            synth_task = asyncio.create_task(
+                self.llm_client.run_orchestrator(
+                    prompt=synth_prompt,
+                    system_prompt=get_prompt(
+                        "chat_synthesis", "Synthesize an accurate codebase answer using bracketed citations [1], [2]."
+                    ),
+                    max_tokens=600,
+                )
             )
-        )
-        while not synth_task.done():
-            try:
-                await asyncio.wait_for(asyncio.shield(synth_task), timeout=2.5)
-            except asyncio.TimeoutError:
-                if not synth_task.done():
-                    yield {"type": "ping"}
-        final_answer = await synth_task
+            while not synth_task.done():
+                try:
+                    await asyncio.wait_for(asyncio.shield(synth_task), timeout=2.5)
+                except asyncio.TimeoutError:
+                    if not synth_task.done():
+                        yield {"type": "ping"}
+            final_answer = await synth_task
+        except LLMUnavailableError as e:
+            logger.error(f"LLM unavailable during final synthesis: {e}")
+            total_latency = round((time.perf_counter() - loop_start) * 1000.0, 2)
+            yield {
+                "type": "error",
+                "error": "llm_unavailable",
+                "message": str(e),
+            }
+            yield {"type": "done", "total_latency_ms": total_latency, "status": "error"}
+            return
+        except Exception as e:
+            logger.exception(f"Unexpected error during final synthesis: {e}")
+            total_latency = round((time.perf_counter() - loop_start) * 1000.0, 2)
+            yield {
+                "type": "error",
+                "error": "agent_error",
+                "message": "Answer synthesis failed unexpectedly.",
+            }
+            yield {"type": "done", "total_latency_ms": total_latency, "status": "error"}
+            return
         yield {"type": "answer_delta", "delta": final_answer}
         yield {"type": "citations", "citations": citations}
 
