@@ -79,11 +79,13 @@ function GraphPageContent() {
   // Reset selected repo and cached report when active project changes
   useEffect(() => {
     setSelectedRepoId("");
+    setGraphData(null);
     setReportMarkdown("");
   }, [activeProjectId]);
 
-  // Clear cached architectural report when selected repo changes
+  // Clear cached architectural report & stale graph when selected repo changes
   useEffect(() => {
+    setGraphData(null);
     setReportMarkdown("");
   }, [effectiveRepoId]);
 
@@ -140,15 +142,40 @@ function GraphPageContent() {
 
   // Secondary architectural report fetch
   useEffect(() => {
-    if (viewMode === "report" && !reportMarkdown && graphData?.repository) {
-      setIsLoadingReport(true);
-      aiApi
-        .getGraphReport(graphData.repository.fullName)
-        .then((res) => setReportMarkdown(res.report_markdown || "No architectural report available."))
-        .catch(() => setReportMarkdown("Could not generate architectural report at this time."))
-        .finally(() => setIsLoadingReport(false));
+    if (
+      viewMode !== "report" ||
+      reportMarkdown ||
+      isLoading ||
+      !graphData?.repository ||
+      (effectiveRepoId && graphData.repository.id !== effectiveRepoId)
+    ) {
+      return;
     }
-  }, [viewMode, reportMarkdown, graphData?.repository]);
+
+    let cancelled = false;
+    setIsLoadingReport(true);
+    aiApi
+      .getGraphReport(graphData.repository.fullName)
+      .then((res) => {
+        if (!cancelled) {
+          setReportMarkdown(res.report_markdown || "No architectural report available.");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setReportMarkdown("Could not generate architectural report at this time.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoadingReport(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [viewMode, reportMarkdown, isLoading, graphData?.repository, effectiveRepoId]);
 
   const handleStartBuild = async () => {
     if (!token || !activeProject) return;
