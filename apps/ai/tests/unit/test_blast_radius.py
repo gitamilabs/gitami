@@ -43,9 +43,9 @@ async def test_compute_blast_radius_expands_files_and_subsequent_symbols():
         if "callee_name" in params:
             callee = params["callee_name"]
             queried_callees.append(callee)
-            if callee == "login":
+            if callee == "src/auth.py::login":
                 return [{"qualified_name": "routes.py::post_login", "file_path": "routes.py", "depth": 1}]
-            if callee == "helper":
+            if callee == "util.py::helper":
                 return [{"qualified_name": "worker.py::run_job", "file_path": "worker.py", "depth": 1}]
         return []
 
@@ -59,6 +59,6 @@ async def test_compute_blast_radius_expands_files_and_subsequent_symbols():
         max_depth=3,
     )
 
-    assert set(queried_callees) == {"login", "helper"}
+    assert set(queried_callees) == {"src/auth.py::login", "util.py::helper"}
     affected_qnames = {s.qualified_name for s in res.affected_symbols}
     assert affected_qnames == {"routes.py::post_login", "worker.py::run_job"}

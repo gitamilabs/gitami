@@ -168,7 +168,7 @@ class ContextEngine:
                     seen_source_keys.add(key)
 
                     symbol_name = item.metadata.get("name") or item.title
-                    snippet_item = self.source_retriever.retrieve_snippet(
+                    snippet_item = await self.source_retriever.retrieve_snippet_async(
                         repo_id=src.repository_id,
                         file_path=src.file_path,
                         scope=scope,

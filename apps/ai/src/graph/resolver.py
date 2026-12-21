@@ -1,6 +1,6 @@
 import os
 from pathlib import Path
-from typing import Dict, Optional, Set
+from typing import Dict, List, Optional, Set
 
 from src.graph.client import Neo4jClient
 
@@ -94,52 +94,56 @@ async def resolve_repo_imports(client: Neo4jClient, repo_id: str, branch: str) -
     """
     import_records = await client.execute_query(imports_query, {"repo_id": repo_id, "branch": branch})
 
-    resolved_internal_count = 0
-    file_dep_count = 0
+    resolved_edges: List[Dict[str, str]] = []
+    relative_modules: Set[str] = set()
 
     for rec in import_records:
         importer_file = rec["importer_file"]
         module_path = rec["module_path"]
         imported_symbol = rec.get("imported_symbol", "")
 
-        target_file = None
         if module_path.startswith((".", "@/", "~/")):
             target_file = resolve_relative_path(importer_file, module_path, known_files)
         else:
             target_file = resolve_python_path(importer_file, module_path, known_files)
 
         if target_file:
-            # 3. Create DEPENDS_ON_FILE and IMPORTS relationships to actual Symbol
-            link_query = """
-            MATCH (f:File {repo_id: $repo_id, branch: $branch, file_path: $importer_file})
-            MATCH (target:File {repo_id: $repo_id, branch: $branch, file_path: $target_file})
-            MERGE (f)-[:DEPENDS_ON_FILE]->(target)
-            WITH f, target
-            OPTIONAL MATCH (s:Symbol {repo_id: $repo_id, branch: $branch, file_path: $target_file, name: $imported_symbol})
-            FOREACH (_ IN CASE WHEN s IS NOT NULL THEN [1] ELSE [] END | MERGE (f)-[:IMPORTS {module_path: $module_path}]->(s))
-            """
-            await client.execute_query(
-                link_query,
+            resolved_edges.append(
                 {
-                    "repo_id": repo_id,
-                    "branch": branch,
                     "importer_file": importer_file,
                     "target_file": target_file,
                     "imported_symbol": imported_symbol,
                     "module_path": module_path,
-                },
+                }
             )
-            file_dep_count += 1
-            resolved_internal_count += 1
-
-            # 4. Remove the redundant external Package stub node for relative path
             if module_path.startswith("."):
-                del_pkg_query = """
-                MATCH (p:Package {repo_id: $repo_id, branch: $branch, name: $module_path})
-                DETACH DELETE p
-                """
-                await client.execute_query(
-                    del_pkg_query, {"repo_id": repo_id, "branch": branch, "module_path": module_path}
-                )
+                relative_modules.add(module_path)
 
-    return {"resolved_internal": resolved_internal_count, "file_dependencies": file_dep_count}
+    if not resolved_edges:
+        return {"resolved_internal": 0, "file_dependencies": 0}
+
+    # 3. Batch create DEPENDS_ON_FILE and IMPORTS relationships via UNWIND
+    link_query = """
+    UNWIND $rows AS row
+    MATCH (f:File {repo_id: $repo_id, branch: $branch, file_path: row.importer_file})
+    MATCH (target:File {repo_id: $repo_id, branch: $branch, file_path: row.target_file})
+    MERGE (f)-[:DEPENDS_ON_FILE]->(target)
+    WITH f, row
+    OPTIONAL MATCH (s:Symbol {repo_id: $repo_id, branch: $branch, file_path: row.target_file, name: row.imported_symbol})
+    FOREACH (_ IN CASE WHEN s IS NOT NULL THEN [1] ELSE [] END | MERGE (f)-[:IMPORTS {module_path: row.module_path}]->(s))
+    """
+    await client.execute_query(link_query, {"repo_id": repo_id, "branch": branch, "rows": resolved_edges})
+
+    # 4. Batch remove redundant external Package stub nodes for relative paths
+    if relative_modules:
+        del_pkg_query = """
+        UNWIND $modules AS module_path
+        MATCH (p:Package {repo_id: $repo_id, branch: $branch, name: module_path})
+        DETACH DELETE p
+        """
+        await client.execute_query(
+            del_pkg_query, {"repo_id": repo_id, "branch": branch, "modules": sorted(relative_modules)}
+        )
+
+    count = len(resolved_edges)
+    return {"resolved_internal": count, "file_dependencies": count}

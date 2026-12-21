@@ -1,6 +1,18 @@
 # GitAmi — Knowledge Base
 
-> Single source of truth for the current system. Updated: October 2026.
+> Single source of truth for the current system. Updated: December 2026.
+
+---
+
+## Current State (Dec 2026)
+
+> The sections below preserve the original October 2026 baseline for historical context. Several critical gaps listed there have since been resolved:
+
+- **Security & Tenancy (ADR 0003 / P0-P1):** Strict tenant/project scoping across API, graph, and vector queries; HMAC internal request signing covering `%2F`-encoded paths and query strings; webhook endpoints removed from `apps/ai` (`apps/api` is the sole webhook receiver).
+- **Non-Destructive Indexing & Vector Sync (ADR 0004 / P1):** `ChromaStore` updates are non-destructive; tarball streaming uses shared ignore lists and enforces a configurable 100 MB byte cap; `resolve_repo_imports` batches edge merges via `UNWIND`.
+- **LLM Resilience & Review Agent (P1-P2):** LLM outages surface explicitly as degraded checks instead of silently approving; cooperative cancellation is wired for long-running jobs; `ReviewAgent` deduplicates hardcoded secret findings against `RULE-009` and `conventions.py` no longer flags `console.error` as debug noise.
+- **API & Context Engine Quality (P2):** `GET /prs` is read-only; `SourceRetriever` rejects `..` path traversal and offloads blocking HTTP calls via `asyncio.to_thread`; ranking avoids file-extension false exact-matches and uses word-boundary matching; budgeting uses `continue` so smaller high-value items still fit.
+- **Graph Analysis Performance (P2):** `find_import_cycles()` is restricted to `IMPORTS`/`DEPENDS_ON_FILE` edges with `max_nodes`/`max_cycles` guards; `find_god_nodes()` includes V1 AST labels; CPU-bound graph presentation and report generation run via `asyncio.to_thread`.
 
 ---
 

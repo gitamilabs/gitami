@@ -1,3 +1,4 @@
+import asyncio
 from typing import Optional
 
 from fastapi import APIRouter
@@ -14,6 +15,23 @@ from src.graph.reader import get_entire_graph
 from src.web.deps import get_shared_graph_client
 
 router = APIRouter(tags=["graph"])
+
+
+def _build_report_markdown(repo_id: str, graph_data: dict) -> str:
+    G = build_networkx_graph(graph_data)
+    communities = cluster_graph(G)
+    god_nodes = find_god_nodes(G)
+    surprising = find_surprising_connections(G, communities)
+    cycles = find_import_cycles(G)
+    return render_graph_report(
+        repo_id=repo_id,
+        nodes=graph_data["nodes"],
+        edges=graph_data["edges"],
+        communities=communities,
+        god_nodes=god_nodes,
+        surprising=surprising,
+        cycles=cycles,
+    )
 
 
 @router.get("/api/graph/{repo_id:path}")
@@ -36,7 +54,7 @@ async def get_graph_data(
         project_id=project_id,
         root_directory=root_directory,
     )
-    presentation = compute_graph_presentation(raw_data)
+    presentation = await asyncio.to_thread(compute_graph_presentation, raw_data)
     return {
         "status": "success",
         "repo_id": repo_id,
@@ -69,21 +87,6 @@ async def get_graph_report(
         project_id=project_id,
         root_directory=root_directory,
     )
-    G = build_networkx_graph(graph_data)
-
-    communities = cluster_graph(G)
-    god_nodes = find_god_nodes(G)
-    surprising = find_surprising_connections(G, communities)
-    cycles = find_import_cycles(G)
-
-    report_markdown = render_graph_report(
-        repo_id=repo_id,
-        nodes=graph_data["nodes"],
-        edges=graph_data["edges"],
-        communities=communities,
-        god_nodes=god_nodes,
-        surprising=surprising,
-        cycles=cycles,
-    )
+    report_markdown = await asyncio.to_thread(_build_report_markdown, repo_id, graph_data)
 
     return {"status": "success", "repo_id": repo_id, "report_markdown": report_markdown}

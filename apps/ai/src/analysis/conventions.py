@@ -109,7 +109,7 @@ def check_diff_conventions(raw_diff_text: str) -> List[ConventionViolation]:
         return violations
 
     patterns: List[tuple[str, str, Severity, str]] = [
-        ("RULE-006", r"console\.(log|debug|warn|error)\(", "warning", "Debug console statement left in code"),
+        ("RULE-006", r"console\.(log|debug|warn)\(", "warning", "Debug console statement left in code"),
         ("RULE-007", r"print\(.*DEBUG", "info", "Debug print statement detected in diff"),
         ("RULE-008", r"(?:TODO|FIXME|HACK|XXX):", "info", "TODO/FIXME marker introduced in PR diff"),
         (
