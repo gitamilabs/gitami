@@ -1,5 +1,5 @@
 import json
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import pytest
 from httpx import AsyncClient
@@ -29,9 +29,15 @@ def _ensure_internal_auth_header(method: str, url: str, kwargs: dict) -> None:
         if has_auth:
             return
 
-    path = urlsplit(str(url)).path or "/"
+    split = urlsplit(str(url))
+    path = split.path or "/"
+    query = split.query
+    params = kwargs.get("params")
+    if params:
+        extra_query = urlencode(params, doseq=True) if isinstance(params, (dict, list, tuple)) else str(params)
+        query = f"{query}&{extra_query}" if query else extra_query
     body_bytes = _extract_body_bytes(kwargs)
-    token = sign_internal_token(method=method, path=path, body=body_bytes)
+    token = sign_internal_token(method=method, path=path, query=query, body=body_bytes)
     if headers is None:
         kwargs["headers"] = {INTERNAL_AUTH_HEADER: token}
     elif isinstance(headers, dict):
