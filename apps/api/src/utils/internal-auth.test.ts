@@ -234,6 +234,7 @@ describe("Internal Service Authentication & HMAC Signing", () => {
           currentTime: testTimestamp,
           method: "GET",
           path: "/api/graph/AryanRacha/repo",
+          query: "branch=main",
         });
         expect(decodedVerification.valid).toBe(true);
 
@@ -243,8 +244,27 @@ describe("Internal Service Authentication & HMAC Signing", () => {
           currentTime: testTimestamp,
           method: "GET",
           path: "/api/graph/AryanRacha%2Frepo",
+          query: "?branch=main",
         });
         expect(encodedVerification.valid).toBe(true);
+
+        // Missing or tampered query string must fail verification
+        const missingQuery = await verifyInternalServiceToken(token, {
+          secret: testSecret,
+          currentTime: testTimestamp,
+          method: "GET",
+          path: "/api/graph/AryanRacha/repo",
+        });
+        expect(missingQuery.valid).toBe(false);
+
+        const tamperedQuery = await verifyInternalServiceToken(token, {
+          secret: testSecret,
+          currentTime: testTimestamp,
+          method: "GET",
+          path: "/api/graph/AryanRacha/repo",
+          query: "branch=evil",
+        });
+        expect(tamperedQuery.valid).toBe(false);
 
         // Double-encoded %252F only decodes once to %2F
         const doubleEncodedToken = await signInternalServiceToken({
@@ -261,6 +281,33 @@ describe("Internal Service Authentication & HMAC Signing", () => {
       } finally {
         globalThis.fetch = originalFetch;
       }
+    });
+
+    it("signs canonical sorted query string matching Python HMAC format", async () => {
+      const secret = "cross_lang_query_secret_32_bytes";
+      const emptyBodyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+      const expectedPayload =
+        `${testTimestamp}.GET./api/graph/owner/repo?a=0&a=1&special=%21%27%28%29%2A~&z=hello%20world.${emptyBodyHash}`;
+      const expectedSig = createHmac("sha256", secret)
+        .update(expectedPayload)
+        .digest("hex");
+
+      const tokenUnsorted = await signInternalServiceToken({
+        secret,
+        timestamp: testTimestamp,
+        method: "GET",
+        path: "/api/graph/owner%2Frepo",
+        query: "z=hello+world&a=1&a=0&special=!'()*~",
+      });
+      expect(tokenUnsorted).toBe(`${testTimestamp}.${expectedSig}`);
+
+      const tokenEmbedded = await signInternalServiceToken({
+        secret,
+        timestamp: testTimestamp,
+        method: "GET",
+        path: "/api/graph/owner%2Frepo?z=hello%20world&a=1&a=0&special=%21%27%28%29%2A~",
+      });
+      expect(tokenEmbedded).toBe(`${testTimestamp}.${expectedSig}`);
     });
   });
 

@@ -12,7 +12,12 @@ import type {
 import type { AuthContextVariables } from "@/middlewares/auth.middleware";
 import { createErrorHandler } from "@/middlewares/error.middleware";
 import { createProjectsRouter } from "@/modules/projects/projects.routes";
-import { ProjectsService } from "@/modules/projects/projects.service";
+import {
+  FULL_PIPELINE_STAGES,
+  INCREMENTAL_PIPELINE_STAGES,
+  ProjectsService,
+  formatBuildWithStages,
+} from "@/modules/projects/projects.service";
 import { CircuitBreakerOpenError } from "@/utils/circuit-breaker";
 import type {
   FetchAIServiceFn,
@@ -426,6 +431,36 @@ describe("Projects Module", () => {
       expect(body.success).toBe(true);
       expect(body.data.builds).toHaveLength(1);
       expect(body.data.builds[0]?.stages).toHaveLength(6);
+    });
+
+    it("formatBuildWithStages selects full vs incremental pipeline stages and handles degraded completion", () => {
+      const fullFormatted = formatBuildWithStages(
+        makeIndexJob({ type: "INITIAL", status: "RUNNING", stage: "GRAPH_INDEXING" }),
+      );
+      expect(fullFormatted.stages.map((s) => s.key)).toEqual(
+        FULL_PIPELINE_STAGES.map((s) => s.key),
+      );
+      expect(fullFormatted.stages.find((s) => s.key === "AST_ANALYSIS")?.status).toBe("COMPLETED");
+      expect(fullFormatted.stages.find((s) => s.key === "GRAPH_INDEXING")?.status).toBe("RUNNING");
+      expect(fullFormatted.stages.find((s) => s.key === "VALIDATION")?.status).toBe("QUEUED");
+
+      const incRunning = formatBuildWithStages(
+        makeIndexJob({ type: "INCREMENTAL", status: "RUNNING", stage: "RECONCILIATION" }),
+      );
+      expect(incRunning.stages.map((s) => s.key)).toEqual(
+        INCREMENTAL_PIPELINE_STAGES.map((s) => s.key),
+      );
+      expect(incRunning.currentStage).toBe("RECONCILIATION");
+      expect(incRunning.stages.find((s) => s.key === "DIFF")?.status).toBe("COMPLETED");
+      expect(incRunning.stages.find((s) => s.key === "AFFECTED_DISCOVERY")?.status).toBe("COMPLETED");
+      expect(incRunning.stages.find((s) => s.key === "RECONCILIATION")?.status).toBe("RUNNING");
+      expect(incRunning.stages.find((s) => s.key === "REWIRING")?.status).toBe("QUEUED");
+
+      const incDegraded = formatBuildWithStages(
+        makeIndexJob({ type: "INCREMENTAL", status: "COMPLETED", stage: "DEGRADED_VECTOR" }),
+      );
+      expect(incDegraded.currentStage).toBe("DEGRADED_VECTOR");
+      expect(incDegraded.stages.every((s) => s.status === "COMPLETED")).toBe(true);
     });
 
     it("POST /projects/:projectIdOrSlug/builds validates input, returns 202, and triggers AI ingest", async () => {

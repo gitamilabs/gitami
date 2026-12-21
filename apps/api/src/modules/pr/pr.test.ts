@@ -288,16 +288,47 @@ describe("PR Module", () => {
       expect(syncCalled).toBe(false);
     });
 
-    it("GET /prs returns enriched PRs for owned ingested repositories", async () => {
+    it("GET /prs returns enriched PRs from DB without triggering live GitHub sync", async () => {
       const repo = makeRepository();
       const pr = makePullRequest();
       const review = makeReview();
       const issue = makeIssue();
+      let syncAllCalled = false;
+      let syncRepoCalled = false;
+      let getIngestedCalled = false;
 
       const { db } = createMockPRDb({
-        selectQueue: [[repo], [pr], [review], [issue]],
+        selectQueue: [
+          // 1. User-scoped GET /prs
+          [repo],
+          [pr],
+          [review],
+          [issue],
+          // 2. Project-scoped GET /prs?projectId=proj-1
+          [repo],
+          [pr],
+          [review],
+          [issue],
+        ],
       });
-      const { app } = createTestApp({ db });
+      const { app } = createTestApp({
+        db,
+        getProjectForUser: async () => ({
+          project: { id: "proj-1", slug: "core-platform" } as never,
+          organization: { id: "org-1" } as never,
+        }),
+        getIngestedRepoNames: async () => {
+          getIngestedCalled = true;
+          return new Set(["acme/core-platform"]);
+        },
+        syncAllConnectedPullRequests: async () => {
+          syncAllCalled = true;
+        },
+        syncPullRequestsForRepo: async () => {
+          syncRepoCalled = true;
+          return [];
+        },
+      });
 
       const res = await app.request("/prs");
       expect(res.status).toBe(StatusCodes.OK);
@@ -318,6 +349,18 @@ describe("PR Module", () => {
       expect(body.data.pullRequests[0]?.id).toBe("pr-1");
       expect(body.data.pullRequests[0]?.review?.id).toBe("rev-1");
       expect(body.data.pullRequests[0]?.issues).toHaveLength(1);
+
+      const projectRes = await app.request("/prs?projectId=proj-1");
+      expect(projectRes.status).toBe(StatusCodes.OK);
+      const projectBody = (await projectRes.json()) as {
+        success: boolean;
+        data: { pullRequests: Array<{ id: string }> };
+      };
+      expect(projectBody.data.pullRequests).toHaveLength(1);
+
+      expect(syncAllCalled).toBe(false);
+      expect(syncRepoCalled).toBe(false);
+      expect(getIngestedCalled).toBe(false);
     });
 
     it("POST /prs/sync triggers sync for authenticated user and returns updated PRs", async () => {

@@ -395,6 +395,48 @@ describe("Builds Module", () => {
       expect(emptyBody.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY);
     });
 
+    it("PATCH /builds/:buildId accepts incremental and terminal/degraded stages", async () => {
+      const incrementalStages = [
+        "DIFF",
+        "AFFECTED_DISCOVERY",
+        "DELETIONS",
+        "RECONCILIATION",
+        "RELATIONSHIPS",
+        "REWIRING",
+        "DEGRADED_VECTOR",
+        "COMPLETED",
+        "FAILED",
+      ];
+
+      for (const stage of incrementalStages) {
+        const job = makeIndexJob({ type: "INCREMENTAL", status: "RUNNING", stage: "DIFF" });
+        const proj = makeProject();
+        const updatedJob = makeIndexJob({
+          type: "INCREMENTAL",
+          status: stage === "FAILED" ? "FAILED" : stage === "COMPLETED" || stage === "DEGRADED_VECTOR" ? "COMPLETED" : "RUNNING",
+          stage,
+        });
+        const { db } = createMockBuildsDb({
+          selectQueue: [[job], [{ projects: proj }]],
+          returningQueue: [[updatedJob]],
+        });
+        const app = createTestApp(db);
+
+        const res = await app.request("/builds/build-1", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ stage }),
+        });
+        expect(res.status).toBe(StatusCodes.OK);
+        const body = (await res.json()) as {
+          data: { build: { currentStage: string; stages: Array<{ key: string }> } };
+        };
+        expect(body.data.build.currentStage).toBe(stage);
+        expect(body.data.build.stages.some((s) => s.key === "DIFF")).toBe(true);
+        expect(body.data.build.stages.some((s) => s.key === "REWIRING")).toBe(true);
+      }
+    });
+
     it("PATCH /builds/:buildId returns 403 ForbiddenError when caller is unauthorized", async () => {
       const job = makeIndexJob();
       const { db } = createMockBuildsDb({

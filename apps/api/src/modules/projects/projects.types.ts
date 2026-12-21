@@ -28,7 +28,13 @@ export type PipelineStageKey =
   | "AST_ANALYSIS"
   | "GRAPH_INDEXING"
   | "SEMANTIC_INDEXING"
-  | "VALIDATION";
+  | "VALIDATION"
+  | "DIFF"
+  | "AFFECTED_DISCOVERY"
+  | "DELETIONS"
+  | "RECONCILIATION"
+  | "RELATIONSHIPS"
+  | "REWIRING";
 
 export type PipelineStageStatus = "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED";
 

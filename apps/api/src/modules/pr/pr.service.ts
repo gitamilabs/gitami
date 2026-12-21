@@ -168,41 +168,13 @@ export class PRService {
       return [];
     }
 
-    const ingestedNames = await this.getIngestedRepoNamesImpl();
-
     if (targetFullName) {
-      if (this.isRepoIngestedImpl(targetFullName, ingestedNames)) {
-        try {
-          await this.syncPullRequestsForRepoImpl(targetFullName);
-        } catch (err) {
-          logger.warn("Background PR sync from GitHub encountered an issue", {
-            repoFullName: targetFullName,
-            error: err instanceof Error ? err.message : String(err),
-          });
-        }
-      }
-
       const prs = await this.database
         .select()
         .from(pullRequests)
         .where(eq(pullRequests.repoFullName, targetFullName))
         .orderBy(desc(pullRequests.createdAt));
       return this.enrichPRsWithReviewData(prs);
-    }
-
-    const ingestedOwnedRepos = ownedRepos.filter((r) =>
-      this.isRepoIngestedImpl(r.fullName, ingestedNames),
-    );
-
-    if (ingestedOwnedRepos.length > 0) {
-      try {
-        await this.syncAllConnectedPullRequestsImpl(userId);
-      } catch (err) {
-        logger.warn("Background PR sync from GitHub encountered an issue", {
-          userId,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
     }
 
     const allOwnedFullNames = Array.from(
@@ -258,40 +230,13 @@ export class PRService {
       return [];
     }
 
-    const ingestedNames = await this.getIngestedRepoNamesImpl();
-
     if (targetFullName) {
-      if (this.isRepoIngestedImpl(targetFullName, ingestedNames)) {
-        try {
-          await this.syncPullRequestsForRepoImpl(targetFullName);
-        } catch (err) {
-          logger.warn("Background PR sync from GitHub encountered an issue", {
-            repoFullName: targetFullName,
-            error: err instanceof Error ? err.message : String(err),
-          });
-        }
-      }
-
       const prs = await this.database
         .select()
         .from(pullRequests)
         .where(eq(pullRequests.repoFullName, targetFullName))
         .orderBy(desc(pullRequests.createdAt));
       return this.enrichPRsWithReviewData(prs);
-    }
-
-    const ingestedProjectRepos = connected.filter((r) =>
-      this.isRepoIngestedImpl(r.fullName, ingestedNames),
-    );
-
-    for (const repo of ingestedProjectRepos) {
-      try {
-        await this.syncPullRequestsForRepoImpl(repo.fullName);
-      } catch (err) {
-        logger.warn(`PR sync error for ${repo.fullName}`, {
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
     }
 
     const allProjectFullNames = Array.from(
