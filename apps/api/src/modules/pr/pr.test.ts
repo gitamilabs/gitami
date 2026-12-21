@@ -539,6 +539,8 @@ describe("PR Module", () => {
           [],
           // connectedRepositories rootDirectory lookup
           [{ rootDirectory: "apps/api" }],
+          // transactional existingReview lookup (none yet)
+          [],
           // getPullRequestDetails at end of evaluatePRWithAIService
           [reviewedPr],
           [createdReview],

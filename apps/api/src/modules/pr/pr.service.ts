@@ -60,8 +60,9 @@ import { logger } from "@/utils/logger";
 const PR_ISSUE_TITLE_MAX_LENGTH = 512;
 
 function encodeGitHubPath(path: string): string {
-  return path
+  return normalizeFilePath(path)
     .split("/")
+    .filter((segment) => segment.length > 0)
     .map((segment) => encodeURIComponent(segment))
     .join("/");
 }
@@ -487,7 +488,6 @@ export class PRService {
 
     const data = (await response.json()) as AIReviewResponsePayload;
 
-    const existingReview = pr.review;
     const runInTx = <T>(fn: (tx: PRDatabase) => Promise<T>): Promise<T> => {
       if (typeof this.database.transaction === "function") {
         return this.database.transaction((tx) =>
@@ -498,6 +498,11 @@ export class PRService {
     };
 
     await runInTx(async (tx) => {
+      const [existingReview] = await tx
+        .select({ id: prReviews.id })
+        .from(prReviews)
+        .where(eq(prReviews.pullRequestId, pr.id))
+        .limit(1);
       let reviewId: string;
 
       if (existingReview) {
@@ -803,6 +808,12 @@ export class PRService {
         committedFilePaths.has(normalizeFilePath(i.filePath)),
       );
 
+      if (fixedIssues.length === 0) {
+        throw new BadRequestError(
+          "No selected issues matched any committed AI fix file.",
+        );
+      }
+
       const prRes = await this.fetchImpl(
         `https://api.github.com/repos/${pr.repoFullName}/pulls`,
         {
@@ -833,7 +844,11 @@ export class PRService {
       const prData = (await prRes.json()) as GitHubPullRequestResponse;
       fixPrUrl = prData.html_url;
     } catch (err) {
-      if (err instanceof ForbiddenError || err instanceof ExternalServiceError) {
+      if (
+        err instanceof BadRequestError ||
+        err instanceof ForbiddenError ||
+        err instanceof ExternalServiceError
+      ) {
         throw err;
       }
       logger.error("GitHub Token REST API Error", {

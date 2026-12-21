@@ -262,13 +262,30 @@ export class JobsWorker {
   private startJob(job: TypedBackgroundJob): Promise<void> {
     const handler = this.handlers.get(job.type);
     if (!handler) {
-      const failPromise = this.jobsService
-        .failJob(
-          job.id,
-          this.workerId,
-          `No handler registered for job type ${job.type}`,
-        )
-        .then(() => undefined);
+      const controller = new AbortController();
+      const failPromise = (async () => {
+        try {
+          await this.jobsService.failJob(
+            job.id,
+            this.workerId,
+            `No handler registered for job type ${job.type}`,
+          );
+        } catch (err) {
+          this.log.error("Failed to record missing-handler failure", {
+            jobId: job.id,
+            type: job.type,
+            workerId: this.workerId,
+            error: toErrorMessage(err),
+          });
+        } finally {
+          this.activeJobs.delete(job.id);
+        }
+      })();
+      this.activeJobs.set(job.id, {
+        controller,
+        promise: failPromise,
+        indexJobId: null,
+      });
       return failPromise;
     }
 
@@ -298,7 +315,16 @@ export class JobsWorker {
           signal: controller.signal,
         });
         if (!controller.signal.aborted) {
-          await this.jobsService.completeJob(job.id, this.workerId);
+          try {
+            await this.jobsService.completeJob(job.id, this.workerId);
+          } catch (completeErr) {
+            this.log.error("Failed to mark background job completed", {
+              jobId: job.id,
+              type: job.type,
+              workerId: this.workerId,
+              error: toErrorMessage(completeErr),
+            });
+          }
         }
       } catch (err) {
         if (!controller.signal.aborted) {
@@ -309,7 +335,16 @@ export class JobsWorker {
             workerId: this.workerId,
             error: errorMessage,
           });
-          await this.jobsService.failJob(job.id, this.workerId, errorMessage);
+          try {
+            await this.jobsService.failJob(job.id, this.workerId, errorMessage);
+          } catch (failErr) {
+            this.log.error("Failed to mark background job failed", {
+              jobId: job.id,
+              type: job.type,
+              workerId: this.workerId,
+              error: toErrorMessage(failErr),
+            });
+          }
         }
       } finally {
         stopHeartbeat();

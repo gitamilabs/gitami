@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import logging
 import time
@@ -124,13 +125,11 @@ async def ingest_repository(req: IngestRequest):
                 if item is None:
                     break
                 yield (json.dumps(item) + "\n").encode("utf-8")
-        except (asyncio.CancelledError, GeneratorExit):
-            if not worker_task.done():
-                worker_task.cancel()
-            raise
         finally:
             if not worker_task.done():
                 worker_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await worker_task
 
     return StreamingResponse(stream_progress(), media_type="application/x-ndjson")
 
