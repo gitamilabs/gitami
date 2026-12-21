@@ -104,6 +104,7 @@ async def review_pull_request(
         "blast_radius": result.blast_radius,
         "changed_files": result.changed_files,
         "changed_symbols": result.changed_symbols,
+        "checks_degraded": result.checks_degraded,
         "claude_code_export": result.claude_code_export,
     }
 

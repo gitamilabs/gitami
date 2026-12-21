@@ -84,6 +84,12 @@ class AutonomousAgentLoop:
                     answer_parts.append(delta)
             elif etype == "citations":
                 citations = event.get("citations", [])
+            elif etype == "error":
+                err_code = event.get("error", "agent_error")
+                err_msg = event.get("message", "Agent execution failed.")
+                if err_code == "llm_unavailable":
+                    raise LLMUnavailableError(err_msg)
+                raise RuntimeError(err_msg)
             elif etype == "done":
                 total_latency_ms = float(event.get("total_latency_ms", 0.0))
 

@@ -287,14 +287,17 @@ Wrap your output in <<<FILE: {fp}>>> ... <<<ENDFILE>>> blocks."""
 
             matches = file_block_pattern.findall(worker_output)
             clean_fixed_content = None
+            saw_file_block = False
             for matched_path, content in matches:
                 c_path = matched_path.strip()
                 c_content = content.strip()
-                if c_path and c_content:
-                    clean_fixed_content = c_content
-                    break
+                if c_path:
+                    saw_file_block = True
+                    if c_content:
+                        clean_fixed_content = c_content
+                        break
 
-            if clean_fixed_content:
+            if clean_fixed_content is not None:
                 if _is_truncated_or_placeholder(original_content, clean_fixed_content):
                     logger.warning(
                         f"Rejecting truncated/placeholder LLM fix output for {fp} "
@@ -303,6 +306,9 @@ Wrap your output in <<<FILE: {fp}>>> ... <<<ENDFILE>>> blocks."""
                     rejected_files.append(fp)
                 else:
                     file_fixes.append({"file_path": fp, "content": clean_fixed_content})
+            elif saw_file_block:
+                logger.warning(f"Rejecting empty LLM file block output for {fp}")
+                rejected_files.append(fp)
             else:
                 patched = _apply_simple_fix(original_content, file_issues)
                 if patched != original_content:
@@ -328,7 +334,7 @@ _TRUNCATION_MARKER_PATTERNS = [
         r"(?i)(?://|#|/\*|<!--)\s*\.{3,}\s*(?:rest of|existing|remaining|unchanged|same as|omitted|more\b|other\b)"
     ),
     re.compile(
-        r"(?i)(?://|#)\s*(?:rest of (?:the )?(?:code|file|implementation)|existing (?:code|implementation|content))\b"
+        r"(?i)(?://|#|/\*|<!--)\s*(?:rest of (?:the )?(?:code|file|implementation)|existing (?:code|implementation|content))\b"
     ),
     re.compile(r"^\s*\.\.\.\s*$", re.MULTILINE),
 ]
@@ -341,7 +347,7 @@ def _is_truncated_or_placeholder(original_content: str, candidate_content: str) 
     if not cand:
         return True
     for pat in _TRUNCATION_MARKER_PATTERNS:
-        if pat.search(cand) and not pat.search(orig):
+        if len(pat.findall(cand)) > len(pat.findall(orig)):
             return True
     if len(orig) >= 200 and len(cand) < len(orig) * 0.3:
         return True

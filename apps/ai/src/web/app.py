@@ -5,6 +5,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from src.agents.llm_client import LLMUnavailableError
 from src.web.deps import close_shared_clients
 from src.web.middleware import InternalServiceAuthMiddleware
 from src.web.routes import all_routers
@@ -45,6 +46,13 @@ app.add_middleware(
 # Register modular route collections
 for router in all_routers:
     app.include_router(router)
+
+
+@app.exception_handler(LLMUnavailableError)
+async def llm_unavailable_handler(request: Request, exc: LLMUnavailableError) -> JSONResponse:
+    """Return 503 when all configured LLM providers are unavailable."""
+    logger.warning("LLM unavailable on %s %s: %s", request.method, request.url.path, exc)
+    return JSONResponse(status_code=503, content={"error": "llm_unavailable", "detail": str(exc)})
 
 
 @app.exception_handler(Exception)
