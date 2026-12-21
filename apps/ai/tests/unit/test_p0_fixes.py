@@ -148,6 +148,44 @@ def test_chroma_store_dimension_mismatch_raises():
     fake_store._client.delete_collection.assert_not_called()
 
 
+def test_chroma_store_validate_dimension_handles_numpy_arrays():
+    import numpy as np
+
+    fake_store = ChromaStore.__new__(ChromaStore)
+    fake_store._embedder = MagicMock(dimension=768)
+    fake_store._client = MagicMock()
+    col = MagicMock()
+
+    col.get.return_value = {"embeddings": np.empty((0, 768))}
+    assert fake_store._validate_dimension(col) is col
+
+    col.get.return_value = {"embeddings": np.zeros((1, 768))}
+    assert fake_store._validate_dimension(col) is col
+
+    col.get.return_value = {"embeddings": np.zeros((1, 384))}
+    with pytest.raises(RuntimeError, match="dimension mismatch"):
+        fake_store._validate_dimension(col)
+    fake_store._client.delete_collection.assert_not_called()
+
+
+def test_chroma_store_get_or_create_does_not_wipe_collection_on_errors():
+    fake_store = ChromaStore.__new__(ChromaStore)
+    fake_store._embedder = MagicMock(dimension=768)
+    fake_store._client = MagicMock()
+    col = MagicMock()
+    col.get.return_value = {"embeddings": [[0.1] * 384]}
+    fake_store._client.get_or_create_collection.return_value = col
+
+    with pytest.raises(RuntimeError, match="dimension mismatch"):
+        fake_store._get_or_create_collection()
+    fake_store._client.delete_collection.assert_not_called()
+
+    fake_store._client.get_or_create_collection.side_effect = ValueError("transient chroma error")
+    with pytest.raises(ValueError, match="transient chroma error"):
+        fake_store._get_or_create_collection()
+    fake_store._client.delete_collection.assert_not_called()
+
+
 def test_roll_forward_commit_noop_when_same_hash():
     client = VectorKBClient.__new__(VectorKBClient)
     client._store = MagicMock()

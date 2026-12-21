@@ -328,6 +328,54 @@ def test_source_retriever_commit_consistency(tmp_path):
     assert item_bad is None
 
 
+def test_source_retriever_diskless_remote_sets_requested_commit_sha():
+    """Verify remote GitHub fetch without a local repo does not crash with UnboundLocalError."""
+    from unittest.mock import MagicMock, patch
+
+    retriever = SourceRetriever(default_repo_root=None)
+    scope = AuthorizedScope(
+        project_id="proj_1",
+        allowed_repo_ids={"owner/repo"},
+        repo_paths={},
+        default_branch="main",
+    )
+
+    fake_resp = MagicMock()
+    fake_resp.status = 200
+    fake_resp.read.return_value = b"def remote_fn():\n    return 123\n"
+    fake_resp.__enter__.return_value = fake_resp
+    fake_resp.__exit__.return_value = False
+
+    with patch("urllib.request.urlopen", return_value=fake_resp):
+        item = retriever.retrieve_snippet(
+            repo_id="owner/repo",
+            file_path="app.py",
+            scope=scope,
+            commit_sha=None,
+            start_line=1,
+            end_line=2,
+        )
+
+    assert item is not None
+    assert "remote_fn" in item.content
+    assert item.metadata["requested_commit_sha"] == "HEAD"
+    assert item.metadata["resolved_commit_sha"] == "main"
+
+    with patch("urllib.request.urlopen", return_value=fake_resp):
+        item_sha = retriever.retrieve_snippet(
+            repo_id="owner/repo",
+            file_path="app.py",
+            scope=scope,
+            commit_sha="deadbeef",
+            start_line=1,
+            end_line=2,
+        )
+
+    assert item_sha is not None
+    assert item_sha.metadata["requested_commit_sha"] == "deadbeef"
+    assert item_sha.metadata["resolved_commit_sha"] == "deadbeef"
+
+
 # ── 9. Provider Failure Resilience ──────────────────────────────────────────
 
 

@@ -1,7 +1,12 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { StatusCodes } from "http-status-codes";
 import { db as defaultDb } from "@/db";
-import { connectedRepositories, type User } from "@/db/schema";
+import {
+  connectedRepositories,
+  organizationMembers,
+  projects,
+  type User,
+} from "@/db/schema";
 import {
   type EnrichedTenancyPayload,
   type IntelligenceDatabase,
@@ -185,6 +190,143 @@ export class IntelligenceService {
     return this.executeJsonRequest(() =>
       fetchFn(`${this.resolveAIServiceUrl()}/api/health`),
     );
+  }
+
+  private async getAccessibleRepoIdentifiers(userId: string): Promise<Set<string>> {
+    const ownedRows = await this.db
+      .select({
+        fullName: connectedRepositories.fullName,
+        name: connectedRepositories.name,
+      })
+      .from(connectedRepositories)
+      .where(eq(connectedRepositories.userId, userId));
+
+    const memberOrgs = await this.db
+      .select({ organizationId: organizationMembers.organizationId })
+      .from(organizationMembers)
+      .where(eq(organizationMembers.userId, userId));
+
+    const orgIds = memberOrgs.map((m) => m.organizationId);
+    const projectRows =
+      orgIds.length > 0
+        ? await this.db
+            .select({
+              fullName: connectedRepositories.fullName,
+              name: connectedRepositories.name,
+            })
+            .from(connectedRepositories)
+            .innerJoin(
+              projects,
+              sql`${connectedRepositories.projectId}::text = ${projects.id}::text`,
+            )
+            .where(inArray(projects.organizationId, orgIds))
+        : [];
+
+    const allowed = new Set<string>();
+    for (const row of [...ownedRows, ...projectRows]) {
+      if (row.fullName) allowed.add(row.fullName.trim().toLowerCase());
+      if (row.name) allowed.add(row.name.trim().toLowerCase());
+    }
+    return allowed;
+  }
+
+  private async requirePromptAccess(
+    user: Pick<User, "id"> | null | undefined,
+    mode: "read" | "write",
+  ): Promise<void> {
+    if (!user || !user.id) {
+      throw new UnauthorizedError("Unauthorized: User session required");
+    }
+
+    const memberships = await this.db
+      .select({ role: organizationMembers.role })
+      .from(organizationMembers)
+      .where(eq(organizationMembers.userId, user.id));
+
+    if (memberships.length === 0) {
+      throw new ForbiddenError(
+        mode === "write"
+          ? "Only organization owners can modify AI system prompts"
+          : "Organization membership is required to access AI system prompts",
+      );
+    }
+
+    if (
+      mode === "write" &&
+      !memberships.some((m) => String(m.role).toUpperCase() === "OWNER")
+    ) {
+      throw new ForbiddenError(
+        "Only organization owners can modify AI system prompts",
+      );
+    }
+  }
+
+  /**
+   * Lists indexed repositories strictly scoped to repositories the caller owns
+   * or can access via organization/project membership.
+   */
+  async proxyReposForUser(user: Pick<User, "id">): Promise<ProxyJsonResult> {
+    const allowed = await this.getAccessibleRepoIdentifiers(user.id);
+    const upstream = await this.proxyGet("/api/repos");
+    const raw =
+      upstream.data && typeof upstream.data === "object"
+        ? (upstream.data as Record<string, unknown>)
+        : {};
+    const filterList = (value: unknown): string[] =>
+      Array.isArray(value)
+        ? value.filter(
+            (item): item is string =>
+              typeof item === "string" && allowed.has(item.trim().toLowerCase()),
+          )
+        : [];
+
+    const repos = filterList(raw.repos);
+    const graphRepos = filterList(raw.graph_repos);
+    const hasMatch = repos.length > 0 || graphRepos.length > 0;
+
+    return {
+      status: upstream.status,
+      data: {
+        ...raw,
+        repos,
+        graph_repos: graphRepos,
+        vector_count: hasMatch && typeof raw.vector_count === "number" ? raw.vector_count : 0,
+      },
+    };
+  }
+
+  /**
+   * Reads AI system prompts after verifying organization membership.
+   */
+  async proxyPromptsGet(
+    path: string,
+    user: Pick<User, "id">,
+  ): Promise<ProxyJsonResult> {
+    await this.requirePromptAccess(user, "read");
+    return this.proxyGet(path);
+  }
+
+  /**
+   * Updates a global AI system prompt after verifying organization OWNER role.
+   */
+  async proxyPromptsPut(
+    path: string,
+    body: unknown,
+    user: Pick<User, "id">,
+  ): Promise<ProxyJsonResult> {
+    await this.requirePromptAccess(user, "write");
+    return this.proxyPut(path, body);
+  }
+
+  /**
+   * Resets a global AI system prompt after verifying organization OWNER role.
+   */
+  async proxyPromptsPost(
+    path: string,
+    user: Pick<User, "id">,
+  ): Promise<ProxyJsonResult> {
+    await this.requirePromptAccess(user, "write");
+    return this.proxyPost(path);
   }
 
   /**

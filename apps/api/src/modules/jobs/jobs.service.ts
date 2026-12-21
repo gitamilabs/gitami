@@ -91,20 +91,21 @@ export class JobsService {
     assertPositiveLeaseMs(leaseMs);
 
     const now = this.now();
-    const leaseExpiresAt = new Date(now.getTime() + leaseMs);
+    const nowIso = now.toISOString();
+    const leaseExpiresAtIso = new Date(now.getTime() + leaseMs).toISOString();
 
     const expiredFailedResult = await this.db.execute(sql`
       UPDATE background_jobs
       SET status = 'FAILED',
           locked_by = NULL,
           lease_expires_at = NULL,
-          completed_at = ${now},
+          completed_at = ${nowIso}::timestamptz,
           last_error = 'Lease expired after reaching maximum attempts'
       WHERE id IN (
         SELECT id
         FROM background_jobs
         WHERE status = 'RUNNING'
-          AND lease_expires_at < ${now}
+          AND lease_expires_at < ${nowIso}::timestamptz
           AND attempts >= max_attempts
         FOR UPDATE SKIP LOCKED
       )
@@ -129,8 +130,8 @@ export class JobsService {
         SELECT id
         FROM background_jobs
         WHERE (
-          (status = 'QUEUED' AND run_after <= ${now})
-          OR (status = 'RUNNING' AND lease_expires_at < ${now})
+          (status = 'QUEUED' AND run_after <= ${nowIso}::timestamptz)
+          OR (status = 'RUNNING' AND lease_expires_at < ${nowIso}::timestamptz)
         )
         AND attempts < max_attempts
         ORDER BY run_after ASC, created_at ASC
@@ -140,9 +141,9 @@ export class JobsService {
       UPDATE background_jobs AS j
       SET status = 'RUNNING',
           locked_by = ${workerId},
-          lease_expires_at = ${leaseExpiresAt},
+          lease_expires_at = ${leaseExpiresAtIso}::timestamptz,
           attempts = j.attempts + 1,
-          started_at = COALESCE(j.started_at, ${now})
+          started_at = COALESCE(j.started_at, ${nowIso}::timestamptz)
       FROM candidate
       WHERE j.id = candidate.id
       RETURNING j.*

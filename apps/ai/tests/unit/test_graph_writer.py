@@ -45,3 +45,23 @@ async def test_delete_repo_data_scoped():
     call_args = mock_client.execute_query.call_args[0]
     params = call_args[1]
     assert params == {"repo_id": "repo_A", "branch": "dev"}
+
+
+@pytest.mark.asyncio
+async def test_delete_repo_data_scoped_by_project_id():
+    mock_client = AsyncMock()
+    await delete_repo_data(mock_client, repo_id="repo_A", branch="dev", project_id="proj_1")
+
+    query, params = mock_client.execute_query.call_args[0]
+    assert "repo_id: $repo_id" in query
+    assert "branch: $branch" in query
+    assert "project_id: $project_id" in query
+    assert params == {"repo_id": "repo_A", "branch": "dev", "project_id": "proj_1"}
+
+    mock_client.reset_mock()
+    await delete_repo_data(mock_client, repo_id="repo_A", project_id="proj_2")
+    query, params = mock_client.execute_query.call_args[0]
+    assert "repo_id: $repo_id" in query
+    assert "branch:" not in query
+    assert "project_id: $project_id" in query
+    assert params == {"repo_id": "repo_A", "project_id": "proj_2"}

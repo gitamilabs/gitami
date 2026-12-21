@@ -148,10 +148,15 @@ function createFakeJobsDb(initialJobs: BackgroundJob[] = []): {
       const { text, params } = extractSqlInfo(query);
       executedSql.push(text);
 
+      const toIsoDate = (value: unknown): Date => {
+        expect(typeof value).toBe("string");
+        return new Date(value as string);
+      };
+
       // Fail expired RUNNING jobs that exhausted maxAttempts
       if (text.includes("SET status = 'FAILED'") && text.includes("FOR UPDATE SKIP LOCKED")) {
-        const now = params[0] as Date;
-        const now2 = params[1] as Date;
+        const now = toIsoDate(params[0]);
+        const now2 = toIsoDate(params[1]);
         const failedRows: Array<{
           type: string;
           payload: Record<string, unknown>;
@@ -182,9 +187,9 @@ function createFakeJobsDb(initialJobs: BackgroundJob[] = []): {
 
       // Atomic claim via FOR UPDATE SKIP LOCKED
       if (text.includes("WITH candidate AS") && text.includes("FOR UPDATE SKIP LOCKED")) {
-        const now = params[0] as Date;
+        const now = toIsoDate(params[0]);
         const workerId = params[2] as string;
-        const leaseExpiresAt = params[3] as Date;
+        const leaseExpiresAt = toIsoDate(params[3]);
 
         const eligible = jobs
           .filter((job) => {

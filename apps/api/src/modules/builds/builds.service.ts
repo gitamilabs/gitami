@@ -1,7 +1,8 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { StatusCodes } from "http-status-codes";
 import { db } from "@/db";
 import {
+  backgroundJobs,
   indexJobs,
   organizationMembers,
   projects,
@@ -95,21 +96,41 @@ export class BuildsService {
   }
 
   /**
-   * Cancels an active or stuck Index Job by marking it FAILED with a cancellation reason.
+   * Cancels an active or stuck Index Job by marking it and any linked queued/running
+   * background_jobs rows FAILED with a cancellation reason.
    */
   async cancelBuild(user: User, buildId: string): Promise<FormattedBuild> {
     await this.requireAuthorizedBuild(user.id, buildId);
+    const now = new Date();
 
-    return this.persistBuildUpdate(
+    const updated = await this.persistBuildUpdate(
       buildId,
       {
         status: "FAILED",
         error: "Build cancelled by user",
-        completedAt: new Date(),
+        completedAt: now,
       },
       "BUILD_CANCEL_FAILED",
       "Failed to cancel build",
     );
+
+    await this.db
+      .update(backgroundJobs)
+      .set({
+        status: "FAILED",
+        lockedBy: null,
+        leaseExpiresAt: null,
+        completedAt: now,
+        lastError: "Build cancelled by user",
+      })
+      .where(
+        and(
+          sql`${backgroundJobs.payload}->>'indexJobId' = ${buildId}`,
+          inArray(backgroundJobs.status, ["QUEUED", "RUNNING"]),
+        ),
+      );
+
+    return updated;
   }
 
   /**
@@ -136,10 +157,13 @@ export class BuildsService {
   }
 
   /**
-   * Deletes an Index Job record after verifying caller authorization.
+   * Deletes an Index Job record and its linked background_jobs rows after verifying authorization.
    */
   async deleteBuild(user: User, buildId: string): Promise<void> {
     await this.requireAuthorizedBuild(user.id, buildId);
+    await this.db
+      .delete(backgroundJobs)
+      .where(sql`${backgroundJobs.payload}->>'indexJobId' = ${buildId}`);
     await this.db.delete(indexJobs).where(eq(indexJobs.id, buildId));
   }
 }

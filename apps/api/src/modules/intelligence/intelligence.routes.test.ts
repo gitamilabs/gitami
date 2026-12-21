@@ -24,6 +24,7 @@ const projectsServicePath = import.meta.resolve(
 
 let mockDbRepos: Record<string, MockRepoRecord> = {};
 let mockUserProjects: Record<string, Set<string>> = {};
+let mockUserMemberships: Record<string, Array<{ organizationId: string; role: string }>> = {};
 
 const authServiceMock = () => ({
   verifySessionToken: async (token: string) => {
@@ -45,28 +46,61 @@ const authServiceMock = () => ({
 mock.module(authServicePath, authServiceMock);
 mock.module("@/modules/auth/auth.service", authServiceMock);
 
+function extractStrings(node: unknown, out: string[] = []): string[] {
+  if (!node || typeof node !== "object") return out;
+  const rec = node as { value?: unknown; queryChunks?: unknown[] };
+  if (typeof rec.value === "string") out.push(rec.value);
+  if (Array.isArray(rec.queryChunks)) {
+    for (const chunk of rec.queryChunks) {
+      extractStrings(chunk, out);
+    }
+  }
+  return out;
+}
+
 mock.module(dbPath, () => ({
   db: {
-    select: () => ({
-      from: () => ({
-        where: (condition: MockDrizzleCondition) => ({
-          limit: () => {
-            const requestedRepoName = condition?.queryChunks?.find(
-              (chunk) =>
-                chunk?.value &&
-                typeof chunk.value === "string" &&
-                !Array.isArray(chunk.value),
-            )?.value;
-            if (
-              typeof requestedRepoName === "string" &&
-              mockDbRepos[requestedRepoName]
-            ) {
-              return Promise.resolve([mockDbRepos[requestedRepoName]]);
+    select: (fields?: Record<string, unknown>) => ({
+      from: () => {
+        const makeWhereResult = (condition: MockDrizzleCondition) => {
+          const vals = extractStrings(condition);
+          const isRoleQuery = fields && "role" in fields;
+          const isOrgIdQuery = fields && "organizationId" in fields;
+          const isRepoListQuery = fields && "fullName" in fields && "name" in fields;
+
+          const resolveRows = () => {
+            if (isRoleQuery || isOrgIdQuery) {
+              const uid = vals.find((v) => v in mockUserMemberships);
+              return uid ? mockUserMemberships[uid]! : [];
             }
-            return Promise.resolve([]);
-          },
-        }),
-      }),
+            if (isRepoListQuery) {
+              return Object.entries(mockDbRepos)
+                .filter(([, r]) => vals.includes(r.userId))
+                .map(([fullName, r]) => ({
+                  fullName,
+                  name: fullName.split("/").pop() ?? fullName,
+                  ...r,
+                }));
+            }
+            const requestedRepoName = vals.find((v) => v in mockDbRepos);
+            return requestedRepoName ? [mockDbRepos[requestedRepoName]] : [];
+          };
+
+          const promise = Promise.resolve().then(resolveRows);
+          return {
+            limit: () => promise,
+            then: promise.then.bind(promise),
+            catch: promise.catch.bind(promise),
+          };
+        };
+
+        return {
+          innerJoin: () => ({
+            where: (condition: MockDrizzleCondition) => makeWhereResult(condition),
+          }),
+          where: (condition: MockDrizzleCondition) => makeWhereResult(condition),
+        };
+      },
     }),
   },
 }));
@@ -126,6 +160,9 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
     aiCircuitBreaker.reset();
     mockDbRepos = {};
     mockUserProjects = {};
+    mockUserMemberships = {
+      "user-alice": [{ organizationId: "org-alpha", role: "OWNER" }],
+    };
     mockFetch(() =>
       Promise.resolve(
         new Response(JSON.stringify({ status: "ok" }), {
@@ -827,6 +864,87 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       expect(body.success).toBe(false);
       expect(body.error.code).toBe("SERVICE_UNAVAILABLE");
       expect(body.error.message).toContain("circuit breaker is OPEN");
+    });
+  });
+
+  describe("Slice 9: Intelligence Repos Scoping & Prompt RBAC", () => {
+    it("filters GET /repos strictly to caller's accessible repositories", async () => {
+      mockDbRepos["alice/app"] = {
+        id: "repo-a",
+        projectId: "project-alpha",
+        userId: "user-alice",
+        rootDirectory: null,
+      };
+      mockFetch(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              repos: ["alice/app", "other-tenant/secret"],
+              graph_repos: ["alice/app", "other-tenant/secret"],
+              vector_count: 42,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        ),
+      );
+
+      const aliceRes = await testApp.request("/repos", {
+        method: "GET",
+        headers: { Authorization: "Bearer token-alice" },
+      });
+      expect(aliceRes.status).toBe(200);
+      const aliceBody = (await aliceRes.json()) as SuccessEnvelope<{
+        repos: string[];
+        graph_repos: string[];
+        vector_count: number;
+      }>;
+      expect(aliceBody.data.repos).toEqual(["alice/app"]);
+      expect(aliceBody.data.graph_repos).toEqual(["alice/app"]);
+
+      const bobRes = await testApp.request("/repos", {
+        method: "GET",
+        headers: { Authorization: "Bearer token-bob" },
+      });
+      expect(bobRes.status).toBe(200);
+      const bobBody = (await bobRes.json()) as SuccessEnvelope<{
+        repos: string[];
+        graph_repos: string[];
+        vector_count: number;
+      }>;
+      expect(bobBody.data.repos).toEqual([]);
+      expect(bobBody.data.graph_repos).toEqual([]);
+      expect(bobBody.data.vector_count).toBe(0);
+    });
+
+    it("denies users without org membership on GET /prompts and non-owners on PUT/POST reset", async () => {
+      const bobRead = await testApp.request("/prompts/react_agent", {
+        method: "GET",
+        headers: { Authorization: "Bearer token-bob" },
+      });
+      expect(bobRead.status).toBe(403);
+
+      mockUserMemberships["user-bob"] = [{ organizationId: "org-beta", role: "MEMBER" }];
+      const bobMemberRead = await testApp.request("/prompts/react_agent", {
+        method: "GET",
+        headers: { Authorization: "Bearer token-bob" },
+      });
+      expect(bobMemberRead.status).toBe(200);
+
+      const bobWrite = await testApp.request("/prompts/react_agent", {
+        method: "PUT",
+        headers: {
+          Authorization: "Bearer token-bob",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ text: "hijacked" }),
+      });
+      expect(bobWrite.status).toBe(403);
+
+      const bobReset = await testApp.request("/prompts/react_agent/reset", {
+        method: "POST",
+        headers: { Authorization: "Bearer token-bob" },
+      });
+      expect(bobReset.status).toBe(403);
     });
   });
 });

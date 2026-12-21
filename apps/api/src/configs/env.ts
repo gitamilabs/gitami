@@ -95,7 +95,9 @@ export function loadEnv(
 
   if (!result.success) {
     const formatted = result.error.flatten().fieldErrors;
-    console.warn("⚠️ Environment variables fallback to defaults:", formatted);
+    process.stderr.write(
+      `Environment variables fallback to defaults: ${JSON.stringify(formatted)}\n`,
+    );
     return devEnvSchema.parse({});
   }
 

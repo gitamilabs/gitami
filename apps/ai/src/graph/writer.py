@@ -110,7 +110,13 @@ async def upsert_call_edges(client: Neo4jClient, repo_id: str, branch: str, call
     return len(calls)
 
 
-async def upsert_import_edges(client: Neo4jClient, repo_id: str, branch: str, imports: List[ImportEdge]) -> int:
+async def upsert_import_edges(
+    client: Neo4jClient,
+    repo_id: str,
+    branch: str,
+    imports: List[ImportEdge],
+    project_id: Optional[str] = None,
+) -> int:
     """Create IMPORTS relationships. Internal imports connect to existing Symbols.
     External imports create a Package node."""
     if not imports:
@@ -140,6 +146,7 @@ async def upsert_import_edges(client: Neo4jClient, repo_id: str, branch: str, im
         ext_query = """
         MATCH (f:File {repo_id: $repo_id, branch: $branch, file_path: $importer_file})
         MERGE (pkg:Package {name: $module_path, repo_id: $repo_id, branch: $branch})
+        SET pkg.project_id = coalesce($project_id, pkg.project_id)
         MERGE (f)-[r:DEPENDS_ON]->(pkg)
         SET r.imported_symbol = $imported_symbol, r.line = $line
         """
@@ -152,6 +159,7 @@ async def upsert_import_edges(client: Neo4jClient, repo_id: str, branch: str, im
                 "module_path": imp.module_path,
                 "imported_symbol": imp.imported_symbol,
                 "line": imp.line,
+                "project_id": project_id,
             },
         )
 
@@ -168,15 +176,23 @@ async def delete_file_data(client: Neo4jClient, repo_id: str, branch: str, file_
     await client.execute_query(query, {"repo_id": repo_id, "branch": branch, "file_path": file_path})
 
 
-async def delete_repo_data(client: Neo4jClient, repo_id: str, branch: Optional[str] = None) -> None:
-    """Delete all nodes and edges belonging to a specific repo_id (and optional branch)."""
+async def delete_repo_data(
+    client: Neo4jClient,
+    repo_id: str,
+    branch: Optional[str] = None,
+    project_id: Optional[str] = None,
+) -> None:
+    """Delete all nodes and edges belonging to a specific repo_id (and optional branch/project_id)."""
+    props = ["repo_id: $repo_id"]
+    params: Dict[str, str] = {"repo_id": repo_id}
     if branch:
-        query = "MATCH (n {repo_id: $repo_id, branch: $branch}) DETACH DELETE n"
-        params = {"repo_id": repo_id, "branch": branch}
-    else:
-        query = "MATCH (n {repo_id: $repo_id}) DETACH DELETE n"
-        params = {"repo_id": repo_id}
+        props.append("branch: $branch")
+        params["branch"] = branch
+    if project_id:
+        props.append("project_id: $project_id")
+        params["project_id"] = project_id
 
+    query = f"MATCH (n {{{', '.join(props)}}}) DETACH DELETE n"
     await client.execute_query(query, params)
 
 

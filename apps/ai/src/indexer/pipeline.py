@@ -243,6 +243,7 @@ class RepositoryIndexer:
                 await graph_indexer.ensure_v1_schema()
                 if job_type == IndexJobType.INITIAL:
                     await graph_indexer.clear_repository(repo_id=repo_id, branch=branch, project_id=project_id)
+                    await graph_indexer.cleanup_orphaned_external_entities(repo_id)
 
                 await graph_indexer.index_repository_node(
                     project_id=project_id,
@@ -281,6 +282,7 @@ class RepositoryIndexer:
                     commit_sha=resolved_sha,
                     parse_results=parse_results,
                     branch=branch,
+                    project_id=project_id,
                 )
 
                 tests_count = await graph_indexer.index_tests(
@@ -327,7 +329,10 @@ class RepositoryIndexer:
                 try:
                     if job_type == IndexJobType.INITIAL:
                         try:
-                            self.vector_client.delete({"repo": repo_id})
+                            del_clauses = [{"repo": repo_id}, {"branch": branch}]
+                            if project_id:
+                                del_clauses.append({"project_id": project_id})
+                            self.vector_client.delete({"$and": del_clauses})
                         except Exception as vec_clean_err:
                             logger.debug(f"Vector cleanup notice: {vec_clean_err}")
 
@@ -848,7 +853,11 @@ class RepositoryIndexer:
                                 repo_id, resolved_target_sha, directly_changed_prs
                             )
                             c_cnt, i_cnt = await graph_indexer.index_calls_and_imports(
-                                repo_id, resolved_target_sha, directly_changed_prs
+                                repo_id,
+                                resolved_target_sha,
+                                directly_changed_prs,
+                                branch=branch,
+                                project_id=project_id,
                             )
                             t_cnt = await graph_indexer.index_tests(repo_id, resolved_target_sha, directly_changed_prs)
                             stats.relationships_created += h_cnt + c_cnt + i_cnt + t_cnt
@@ -860,7 +869,7 @@ class RepositoryIndexer:
                             affected_prs: List[ParseResult] = []
                             for af_path in affected_to_rewire:
                                 try:
-                                    af_bytes = snapshot.read_bytes(af_path)
+                                    af_bytes = await read_snapshot_bytes(af_path)
                                     af_pr = self.parser.parse_code_bytes(af_bytes, af_path)
                                     if af_pr:
                                         affected_prs.append(af_pr)
