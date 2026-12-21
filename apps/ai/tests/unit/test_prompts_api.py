@@ -19,6 +19,7 @@ def test_api_config_endpoint():
     assert "primary_orchestrator" in data["models"]
     assert "worker_model" in data["models"]
     assert "storage" in data
+    assert "chroma_persist_dir" not in data["storage"]
     # Sensitive internal infrastructure details must not be exposed
     for forbidden in (
         "neo4j_uri",

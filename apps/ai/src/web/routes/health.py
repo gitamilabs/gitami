@@ -45,9 +45,7 @@ async def get_system_config():
             "worker_provider": settings.worker_provider,
             "has_local_llm": bool(settings.local_llm_url),
         },
-        "storage": {
-            "chroma_persist_dir": settings.chroma_persist_dir,
-        },
+        "storage": {},
         "chroma_batch_size": settings.chroma_batch_size,
         "gemini_embedding_model": settings.gemini_embedding_model,
         "fastembed_model": settings.fastembed_model,

@@ -65,7 +65,12 @@ const prodEnvSchema = z.object({
     .min(32, "JWT_SECRET must be at least 32 characters in production"),
   INTERNAL_API_SECRET: z
     .string()
-    .min(32, "INTERNAL_API_SECRET must be at least 32 characters in production"),
+    .trim()
+    .min(32, "INTERNAL_API_SECRET must be at least 32 characters in production")
+    .refine(
+      (val) => val !== "gitami_dev_internal_api_secret_default_32bytes",
+      "INTERNAL_API_SECRET must not use the development default in production",
+    ),
   FRONTEND_URL: z.string().url("FRONTEND_URL must be a valid URL"),
   AI_SERVICE_URL: z.string().url("AI_SERVICE_URL must be a valid URL"),
 });

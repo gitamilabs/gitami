@@ -574,9 +574,10 @@ export class ProjectsService {
           (typeof errorBody?.error === "string" && errorBody.error.trim()) ||
           (typeof errorBody?.message === "string" && errorBody.message.trim()) ||
           "";
-        const message = upstreamDetail
-          ? `Failed to retrieve knowledge graph from intelligence service (HTTP ${res.status}: ${upstreamDetail})`
-          : `Failed to retrieve knowledge graph from intelligence service (HTTP ${res.status})`;
+        const message =
+          res.status === StatusCodes.SERVICE_UNAVAILABLE
+            ? "Intelligence service is temporarily unavailable."
+            : "Failed to retrieve knowledge graph from intelligence service.";
 
         logger.error("AI Service graph endpoint returned non-OK status", {
           status: res.status,
@@ -584,10 +585,7 @@ export class ProjectsService {
           detail: upstreamDetail || undefined,
         });
 
-        const details = {
-          upstreamStatus: res.status,
-          ...(upstreamDetail ? { upstreamDetail } : {}),
-        };
+        const details = { upstreamStatus: res.status };
         if (res.status === StatusCodes.SERVICE_UNAVAILABLE) {
           throw new ServiceUnavailableError(message, details);
         }
@@ -640,7 +638,6 @@ export class ProjectsService {
       });
       throw new ExternalServiceError(
         "Could not retrieve knowledge graph from intelligence service.",
-        { cause: errMessage },
       );
     }
   }

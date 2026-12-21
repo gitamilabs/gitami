@@ -73,18 +73,17 @@ export interface VerificationResult {
  * Resolves the internal API secret key from options or environment configuration.
  */
 function resolveSecret(customSecret?: string): string {
-  if (customSecret) {
-    return customSecret;
+  const isProd = process.env.NODE_ENV === "production" || env.NODE_ENV === "production";
+  const candidate = customSecret ?? process.env.INTERNAL_API_SECRET ?? env.INTERNAL_API_SECRET;
+  if (isProd) {
+    if (!candidate || !candidate.trim() || candidate === DEV_INTERNAL_API_SECRET) {
+      throw new Error(
+        "INTERNAL_API_SECRET must be set to a non-default secret in production; refusing to fall back to development default.",
+      );
+    }
+    return candidate;
   }
-  if (process.env.INTERNAL_API_SECRET) {
-    return process.env.INTERNAL_API_SECRET;
-  }
-  if (process.env.NODE_ENV === "production" || env.NODE_ENV === "production") {
-    throw new Error(
-      "INTERNAL_API_SECRET must be set in production; refusing to fall back to development default.",
-    );
-  }
-  return env.INTERNAL_API_SECRET || DEV_INTERNAL_API_SECRET;
+  return candidate && candidate.trim() ? candidate : DEV_INTERNAL_API_SECRET;
 }
 
 /**

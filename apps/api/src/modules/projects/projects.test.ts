@@ -939,6 +939,9 @@ describe("Projects Module", () => {
         };
         expect(body.success).toBe(false);
         expect(body.error.message).not.toContain("No graph records found in Neo4j");
+        expect(body.error.message).not.toContain("Invalid signature");
+        expect(body.error.message).not.toContain("Neo4j crashed");
+        expect(body.error.message).not.toContain("fetch failed");
       }
     });
   });

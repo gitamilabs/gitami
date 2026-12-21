@@ -139,7 +139,6 @@ export interface AIServiceConfig {
     worker_provider?: string;
   };
   local_llm?: {
-    url?: string;
     orchestrator_model?: string;
     worker_model?: string;
     orchestrator_provider?: string;
@@ -150,7 +149,6 @@ export interface AIServiceConfig {
     qdrant_collection?: string;
     pinecone_index?: string;
     supabase_table?: string;
-    chroma_persist_dir?: string;
   };
 }
 

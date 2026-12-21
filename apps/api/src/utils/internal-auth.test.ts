@@ -265,16 +265,26 @@ describe("Internal Service Authentication & HMAC Signing", () => {
   });
 
   describe("production secret guard", () => {
-    it("throws in production when INTERNAL_API_SECRET is not set instead of falling back to dev default", async () => {
+    it("throws in production when INTERNAL_API_SECRET is missing, whitespace, or dev default", async () => {
       const prevNodeEnv = process.env.NODE_ENV;
       const prevSecret = process.env.INTERNAL_API_SECRET;
       process.env.NODE_ENV = "production";
-      delete process.env.INTERNAL_API_SECRET;
 
       try {
-        await expect(
-          signInternalServiceToken({ timestamp: testTimestamp }),
-        ).rejects.toThrow(/INTERNAL_API_SECRET/);
+        for (const bad of [
+          undefined,
+          "   ",
+          "gitami_dev_internal_api_secret_default_32bytes",
+        ]) {
+          if (bad === undefined) {
+            delete process.env.INTERNAL_API_SECRET;
+          } else {
+            process.env.INTERNAL_API_SECRET = bad;
+          }
+          await expect(
+            signInternalServiceToken({ timestamp: testTimestamp }),
+          ).rejects.toThrow(/INTERNAL_API_SECRET/);
+        }
       } finally {
         process.env.NODE_ENV = prevNodeEnv;
         if (prevSecret === undefined) {
