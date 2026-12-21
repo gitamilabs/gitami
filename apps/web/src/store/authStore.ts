@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { User } from "../lib/types";
 import { ApiClientError, authApi, registerUnauthorizedHandler } from "../lib/api";
+import { useBuildStore } from "./buildStore";
 
 const COOKIE_MAX_AGE_SECONDS = 604800; // 7 days (matches apps/api JWT TTL)
 
@@ -121,6 +122,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
     }
     clearSessionStorage();
+    useBuildStore.getState().reset();
     set({ token: null, user: null, error: null });
     if (typeof window !== "undefined") {
       window.location.href = "/";
@@ -130,6 +132,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
 registerUnauthorizedHandler(() => {
   clearSessionStorage();
+  useBuildStore.getState().reset();
   useAuthStore.setState({
     token: null,
     user: null,

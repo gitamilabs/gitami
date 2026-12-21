@@ -516,18 +516,53 @@ export function deriveCommunities(nodes: readonly GraphNode[]): {
   communities: string[];
   communityMap: Map<string, number>;
 } {
+  const backendOrder = new Map<string, number>();
   const commSet = new Set<string>();
   const communityMap = new Map<string, number>();
 
   for (const n of nodes) {
-    commSet.add(getCommunityName(n));
+    const commName = getCommunityName(n);
+    commSet.add(commName);
+    if (typeof n.communityId === "number") {
+      const existing = backendOrder.get(commName);
+      if (existing === undefined || n.communityId < existing) {
+        backendOrder.set(commName, n.communityId);
+      }
+    }
   }
 
-  const communities = Array.from(commSet).sort();
+  const hasBackendCommunities = backendOrder.size > 0;
+  const communities = Array.from(commSet).sort((a, b) => {
+    if (hasBackendCommunities) {
+      const aId = backendOrder.get(a);
+      const bId = backendOrder.get(b);
+      if (aId !== undefined && bId !== undefined) {
+        if (aId !== bId) return aId - bId;
+      } else if (aId !== undefined) {
+        return -1;
+      } else if (bId !== undefined) {
+        return 1;
+      }
+    }
+    return a.localeCompare(b);
+  });
+
+  const indexByName = new Map<string, number>();
+  communities.forEach((name, idx) => {
+    const backendId = backendOrder.get(name);
+    indexByName.set(
+      name,
+      (backendId !== undefined ? Math.abs(backendId) : idx) % COMMUNITY_PALETTE.length
+    );
+  });
+
   for (const n of nodes) {
     const commName = getCommunityName(n);
-    const idx = communities.indexOf(commName);
-    communityMap.set(n.id, idx >= 0 ? idx % COMMUNITY_PALETTE.length : 0);
+    if (typeof n.communityId === "number") {
+      communityMap.set(n.id, Math.abs(n.communityId) % COMMUNITY_PALETTE.length);
+    } else {
+      communityMap.set(n.id, indexByName.get(commName) ?? 0);
+    }
   }
 
   return { communities, communityMap };
@@ -828,8 +863,8 @@ export function buildVisNodes(params: BuildVisNodesParams): VisGraphNode[] {
     const isHighlighted = highlightedChain ? highlightedChain.has(node.id) : true;
 
     let shape = "dot";
-    let bgColor = palette.bg;
-    let borderColor = palette.border;
+    let bgColor = node.communityColor || palette.bg;
+    let borderColor = node.communityBorder || palette.border;
     let borderWidth = 1.5;
     let size = 9;
     let labelPrefix = "";
@@ -855,14 +890,14 @@ export function buildVisNodes(params: BuildVisNodesParams): VisGraphNode[] {
         labelPrefix = "📁 ";
       }
     } else if (t === "File") {
-      bgColor = "#0284c7";
-      borderColor = "#38bdf8";
+      bgColor = node.communityColor || "#0284c7";
+      borderColor = node.communityBorder || "#38bdf8";
       borderWidth = 2;
       size = 14;
       labelPrefix = "📄 ";
     } else if (t === "Class" || t === "Schema" || t === "Router" || t === "Interface") {
-      bgColor = "#6366f1";
-      borderColor = "#a5b4fc";
+      bgColor = node.communityColor || "#6366f1";
+      borderColor = node.communityBorder || "#a5b4fc";
       borderWidth = 1.8;
       size = 12;
       labelPrefix = t === "Schema" ? "🗄️ " : t === "Router" ? "🔀 " : "🔷 ";
@@ -880,8 +915,8 @@ export function buildVisNodes(params: BuildVisNodesParams): VisGraphNode[] {
       size = 11;
       labelPrefix = "📦 ";
     } else {
-      bgColor = "#10b981";
-      borderColor = "#6ee7b7";
+      bgColor = node.communityColor || "#10b981";
+      borderColor = node.communityBorder || "#6ee7b7";
       borderWidth = 1.2;
       size = 7;
       labelPrefix = t === "Method" || t === "Function" ? "⚡ " : "";

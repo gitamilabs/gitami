@@ -327,7 +327,7 @@ export default function BuildsPage() {
 
   const handleDelete = async () => {
     if (!token || !selectedBuild) return;
-    const confirmText = `Delete build #${selectedBuild.id.slice(0, 8)}?`;
+    const confirmText = `Delete sync #${selectedBuild.id.slice(0, 8)}?`;
     if (!window.confirm(confirmText)) return;
     setIsDeleting(true);
     try {
@@ -347,7 +347,7 @@ export default function BuildsPage() {
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-xl font-semibold text-white tracking-tight">
-              Builds
+              Knowledge Sync
             </h1>
             {counts.active > 0 && (
               <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-500/10 text-blue-400 border border-blue-500/20">
@@ -366,7 +366,7 @@ export default function BuildsPage() {
             onClick={handleManualRefresh}
             disabled={isRefreshing}
             className="p-2 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] border border-white/[0.06] transition-colors cursor-pointer"
-            title="Refresh builds"
+            title="Refresh sync runs"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin text-white" : ""}`}
@@ -379,7 +379,7 @@ export default function BuildsPage() {
               className="flex items-center gap-1.5 px-3.5 py-1.5 bg-white hover:bg-zinc-200 text-black rounded-lg text-xs font-medium transition-all shadow-sm cursor-pointer"
             >
               <Play className="w-3 h-3 fill-black" />
-              <span>Trigger Build</span>
+              <span>Sync Knowledge</span>
             </button>
           )}
         </div>
@@ -410,7 +410,7 @@ export default function BuildsPage() {
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            Building
+            Indexing
             {counts.active > 0 && (
               <span className="ml-1.5 px-1 rounded-full text-[10px] bg-blue-500/20 text-blue-400 font-semibold">
                 {counts.active}
@@ -491,7 +491,7 @@ export default function BuildsPage() {
             <FolderGit2 className="w-5 h-5 text-zinc-400" />
           </div>
           <div>
-            <h3 className="text-sm font-medium text-white">No builds recorded yet</h3>
+            <h3 className="text-sm font-medium text-white">No sync runs recorded yet</h3>
             <p className="text-xs text-zinc-500 mt-1">
               Trigger your first indexing run to extract code symbols and generate your software knowledge graph.
             </p>
@@ -502,14 +502,14 @@ export default function BuildsPage() {
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-white hover:bg-zinc-200 text-black rounded-lg text-xs font-medium transition-colors cursor-pointer"
             >
               <Play className="w-3 h-3 fill-black" />
-              <span>Trigger Initial Build</span>
+              <span>Sync Knowledge</span>
             </button>
           )}
         </div>
       ) : filteredBuilds.length === 0 ? (
         <div className="py-16 text-center space-y-3">
           <p className="text-xs text-zinc-400">
-            No builds found matching your current filter.
+            No sync runs found matching your current filter.
           </p>
           <button
             onClick={() => {
@@ -629,7 +629,7 @@ export default function BuildsPage() {
                   <div>
                     <div className="flex items-center gap-2.5">
                       <h2 className="text-base font-semibold text-white font-mono">
-                        Build #{selectedBuild.id.slice(0, 8)}
+                        Sync #{selectedBuild.id.slice(0, 8)}
                       </h2>
                       <span
                         className={`text-xs px-2 py-0.5 rounded-full font-medium ${
@@ -700,7 +700,7 @@ export default function BuildsPage() {
                           onClick={handleDelete}
                           disabled={isDeleting || isRetrying}
                           className="p-2 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                          title="Delete build record"
+                          title="Delete sync record"
                         >
                           {isDeleting ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -889,13 +889,13 @@ export default function BuildsPage() {
         </div>
       )}
 
-      {/* Trigger Build Modal */}
+      {/* Knowledge Sync Modal */}
       {isTriggerModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
           <div className="w-full max-w-md rounded-xl border border-white/[0.08] bg-[#0f1016] shadow-2xl overflow-hidden">
             <div className="p-5 border-b border-white/[0.06] flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-semibold text-white">Trigger Index Build</h3>
+                <h3 className="text-sm font-semibold text-white">Sync Knowledge</h3>
                 <p className="text-xs text-zinc-400 mt-0.5">
                   Start durable AST analysis and software graph synchronization.
                 </p>
@@ -969,7 +969,7 @@ export default function BuildsPage() {
                 ) : (
                   <>
                     <Play className="w-3 h-3 fill-black" />
-                    <span>Start Build</span>
+                    <span>Sync Knowledge</span>
                   </>
                 )}
               </button>

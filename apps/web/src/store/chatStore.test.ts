@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
-import { useChatStore } from "./chatStore";
+import { sanitizeThreadsForStorage, useChatStore, type ChatThread } from "./chatStore";
 import type { SSEEvent } from "../lib/types";
 
 const originalFetch = globalThis.fetch;
@@ -288,5 +288,62 @@ describe("useChatStore rAF streaming & batching", () => {
       "I have analyzed the codebase and completed the query.",
     );
     expect(finalState.messages[2]?.content).toContain("Upstream model overloaded");
+  });
+});
+
+describe("sanitizeThreadsForStorage", () => {
+  it("strips raw_output and caps persisted threads and messages", () => {
+    const threads: ChatThread[] = Array.from({ length: 25 }, (_, ti) => ({
+      id: `t-${ti}`,
+      title: `Thread ${ti}`,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      repoId: "acme/repo",
+      branch: "main",
+      messages: Array.from({ length: 45 }, (__, mi) => ({
+        id: `m-${ti}-${mi}`,
+        role: mi % 2 === 0 ? "user" : "assistant",
+        content: `msg ${mi}`,
+        timestamp: "2026-01-01T00:00:00.000Z",
+        toolSteps: [
+          {
+            id: `step-${mi}`,
+            tool_name: "search",
+            title: "Search",
+            status: "completed",
+            latency_ms: 12,
+            args: {},
+            summary: "ok",
+            raw_output: { huge: "payload" },
+          },
+        ],
+        reasoningTimeline: [
+          {
+            id: `rt-${mi}`,
+            type: "tool",
+            toolStep: {
+              id: `step-${mi}`,
+              tool_name: "search",
+              title: "Search",
+              status: "completed",
+              latency_ms: 12,
+              args: {},
+              summary: "ok",
+              raw_output: { huge: "payload" },
+            },
+          },
+        ],
+      })),
+    }));
+
+    const sanitized = sanitizeThreadsForStorage(threads);
+    expect(sanitized).toHaveLength(20);
+    expect(sanitized[0]?.messages).toHaveLength(40);
+    expect(sanitized[0]?.messages[0]?.id).toBe("m-0-5");
+    expect(sanitized[0]?.messages[0]?.toolSteps?.[0]?.raw_output).toBeUndefined();
+    expect(
+      sanitized[0]?.messages[0]?.reasoningTimeline?.[0]?.toolStep?.raw_output
+    ).toBeUndefined();
+    expect(JSON.stringify(sanitized)).not.toContain("payload");
   });
 });

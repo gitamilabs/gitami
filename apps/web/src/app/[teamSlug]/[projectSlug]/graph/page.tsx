@@ -269,7 +269,7 @@ function GraphPageContent() {
               Project intelligence is being generated
             </h2>
             <p className="text-xs text-zinc-400 mt-1">
-              {graphData.build ? `Build #${graphData.build.id.slice(0, 8)} • ` : ""}
+              {graphData.build ? `Sync #${graphData.build.id.slice(0, 8)} • ` : ""}
               Parsing AST and creating relationships in Neo4j...
             </p>
           </div>
@@ -277,7 +277,7 @@ function GraphPageContent() {
             href={`${projectBase}/builds`}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-white hover:bg-zinc-200 text-black text-xs font-semibold transition-colors"
           >
-            <span>View Build Status</span>
+            <span>View Knowledge Sync</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
@@ -295,7 +295,7 @@ function GraphPageContent() {
           <div>
             <h2 className="text-base font-semibold text-white">Codebase not indexed yet</h2>
             <p className="text-xs text-zinc-400 mt-1">
-              Start an indexing build to parse symbols, caller hierarchies, and dependencies into Neo4j.
+              Start indexing to parse symbols, caller hierarchies, and dependencies into Neo4j.
             </p>
           </div>
           <button
@@ -306,12 +306,12 @@ function GraphPageContent() {
             {isStartingBuild ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Starting Build...</span>
+                <span>Starting Indexing...</span>
               </>
             ) : (
               <>
                 <Play className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Start Build</span>
+                <span>Sync Knowledge</span>
               </>
             )}
           </button>
@@ -338,7 +338,7 @@ function GraphPageContent() {
               href={`${projectBase}/builds`}
               className="px-3.5 py-1.5 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-xs font-semibold transition-colors"
             >
-              View Build
+              View Knowledge Sync
             </Link>
             <button
               onClick={handleStartBuild}

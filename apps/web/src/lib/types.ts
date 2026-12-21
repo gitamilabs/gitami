@@ -304,13 +304,41 @@ export interface PRIssueItem {
   fixPrUrl?: string;
 }
 
+export interface PRBlastRadius {
+  risk_level?: "LOW" | "MEDIUM" | "HIGH" | string;
+  risk_score?: number;
+  total_affected?: number;
+  changed_symbols?: string[];
+  affected_symbols?: Array<{
+    qualified_name: string;
+    file_path?: string;
+    depth?: number;
+    fan_in?: number;
+  }>;
+  [key: string]: unknown;
+}
+
+export interface PRRawReviewJson {
+  risk_score?: number;
+  verdict?: string;
+  summary?: string;
+  blast_radius?: PRBlastRadius;
+  changed_files?: string[];
+  changed_symbols?: string[];
+  checks_degraded?: string[];
+  claude_code_export?: string;
+  latency_ms?: number;
+  [key: string]: unknown;
+}
+
 export interface PRReviewData {
   id?: string;
   prId?: string;
-  verdict: "ACCEPT" | "SUGGEST" | "REJECT" | string;
+  verdict: "ACCEPT" | "SUGGEST" | "REJECT" | "APPROVE" | "COMMENT" | "REQUEST_CHANGES" | string;
   riskScore: number;
   summary: string;
   agentRationale?: string;
+  rawReviewJson?: PRRawReviewJson | null;
   status?: string;
   createdAt?: string;
 }

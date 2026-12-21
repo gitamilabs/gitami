@@ -153,6 +153,43 @@ describe("graphUtils", () => {
       expect(communityMap.get(`n-${COMMUNITY_PALETTE.length}`)).toBe(0);
       expect(communityMap.get(`n-${COMMUNITY_PALETTE.length + 1}`)).toBe(1);
     });
+
+    it("prefers backend Leiden communityId and communityColor when present", () => {
+      const nodes: GraphNode[] = [
+        makeNode("z1", "File", {
+          communityId: 0,
+          communityLabel: "Zeta",
+          communityColor: "#123456",
+        }),
+        makeNode("a1", "File", {
+          communityId: 3,
+          communityLabel: "Alpha",
+          communityColor: "#abcdef",
+        }),
+      ];
+      const { communities, communityMap } = deriveCommunities(nodes);
+      expect(communities).toEqual(["Zeta", "Alpha"]);
+      expect(communityMap.get("z1")).toBe(0);
+      expect(communityMap.get("a1")).toBe(3);
+
+      const nodeMap = buildNodeMap(nodes);
+      const { nodeDegrees } = computeNodeDetailsAndDegrees(nodes, [], nodeMap);
+      const visNodes = buildVisNodes({
+        nodes,
+        rootId: "z1",
+        filterType: "ALL",
+        canvasTheme: "slate",
+        expandedNodeIds: new Set(),
+        highlightedChain: null,
+        childrenMap: new Map(),
+        nodeDegrees,
+        communityMap,
+        initialPositionsMap: new Map(),
+        isAllowedAndVisible: () => true,
+      });
+      const zVis = visNodes.find((n) => n.id === "z1");
+      expect((zVis?.color as { background?: string } | undefined)?.background).toBe("#123456");
+    });
   });
 
   describe("scope & hierarchy filtering", () => {

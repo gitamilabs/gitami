@@ -1,10 +1,16 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, Suspense } from "react";
+import React, { useState, useEffect, useCallback, useMemo, Suspense } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { PRReviewCard } from "@/components/pr/PRReviewCard";
 import { PRIssueChecklist } from "@/components/pr/PRIssueChecklist";
+import {
+  filterPullRequests,
+  getRiskColor,
+  isPRReviewed,
+  type PRStatusFilter,
+} from "@/components/pr/prHelpers";
 import { PRData } from "@/lib/types";
 import { prApi } from "@/lib/api";
 import { PRSkeleton } from "@/components/ui/PageSkeletons";
@@ -14,7 +20,15 @@ import {
   GitPullRequest,
   RefreshCw,
   AlertCircle,
+  Search,
+  X,
 } from "lucide-react";
+
+const STATUS_FILTERS: Array<{ id: PRStatusFilter; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "reviewed", label: "Reviewed" },
+  { id: "pending", label: "Pending" },
+];
 
 function PRReviewContent() {
   const params = useParams();
@@ -30,6 +44,8 @@ function PRReviewContent() {
   const [selectedRepoFilter, setSelectedRepoFilter] = useState<string>(
     searchParams.get("repoFullName") || "all"
   );
+  const [statusFilter, setStatusFilter] = useState<PRStatusFilter>("all");
+  const [searchQuery, setSearchQuery] = useState<string>("");
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isEvaluatingPR, setIsEvaluatingPR] = useState<boolean>(false);
   const [isFixingPR, setIsFixingPR] = useState<boolean>(false);
@@ -51,13 +67,16 @@ function PRReviewContent() {
       const data = res.pullRequests || [];
       setPullRequestsList(data);
       if (data.length > 0) {
-        setSelectedPR((prev) => (prev ? (data.find((p) => p.id === prev.id) ?? data[0] ?? null) : (data[0] ?? null)));
+        setSelectedPR((prev) =>
+          prev ? data.find((p) => p.id === prev.id) ?? data[0] ?? null : data[0] ?? null
+        );
       } else {
         setSelectedPR(null);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.warn("Could not load pull requests:", err);
-      setLoadError(err?.message || "Failed to load pull requests");
+      const message = err instanceof Error ? err.message : "Failed to load pull requests";
+      setLoadError(message);
     } finally {
       setIsLoading(false);
     }
@@ -66,6 +85,35 @@ function PRReviewContent() {
   useEffect(() => {
     loadPRs();
   }, [loadPRs]);
+
+  const filteredPRs = useMemo(
+    () =>
+      filterPullRequests(pullRequestsList, {
+        query: searchQuery,
+        status: statusFilter,
+        repo: selectedRepoFilter,
+      }),
+    [pullRequestsList, searchQuery, statusFilter, selectedRepoFilter]
+  );
+
+  const statusCounts = useMemo(() => {
+    let reviewed = 0;
+    for (const pr of pullRequestsList) {
+      if (isPRReviewed(pr)) reviewed += 1;
+    }
+    return {
+      all: pullRequestsList.length,
+      reviewed,
+      pending: pullRequestsList.length - reviewed,
+    };
+  }, [pullRequestsList]);
+
+  useEffect(() => {
+    if (filteredPRs.length === 0) return;
+    if (!selectedPR || !filteredPRs.some((pr) => pr.id === selectedPR.id)) {
+      setSelectedPR(filteredPRs[0] ?? null);
+    }
+  }, [filteredPRs, selectedPR]);
 
   const handleEvaluate = async (prId: string) => {
     setIsEvaluatingPR(true);
@@ -89,8 +137,10 @@ function PRReviewContent() {
             "Review skipped for AI-generated fix PR."
         );
       }
-    } catch (err: any) {
-      setActionError(err.message || "Failed to trigger automated review");
+    } catch (err: unknown) {
+      setActionError(
+        err instanceof Error ? err.message : "Failed to trigger automated review"
+      );
     } finally {
       setIsEvaluatingPR(false);
     }
@@ -103,9 +153,9 @@ function PRReviewContent() {
       const res = await prApi.fixSelectedIssues(prId, issueIds, token || undefined);
       await loadPRs();
       return { fixPrUrl: res.fixPrUrl };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Failed to execute auto-fix:", err);
-      setActionError(err?.message || "Failed to execute auto-fix");
+      setActionError(err instanceof Error ? err.message : "Failed to execute auto-fix");
       throw err;
     } finally {
       setIsFixingPR(false);
@@ -121,8 +171,8 @@ function PRReviewContent() {
       await prApi.deletePullRequest(token, prId);
       setSelectedPR(null);
       await loadPRs();
-    } catch (err: any) {
-      setActionError(err.message || "Failed to delete PR");
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : "Failed to delete PR");
     } finally {
       setIsDeletingPR(false);
     }
@@ -132,6 +182,7 @@ function PRReviewContent() {
     if (!token) return;
     try {
       await prApi.updateIssue(token, issueId, { isFixed });
+      const activeId = selectedPR?.id;
       setSelectedPR((prev) => {
         if (!prev) return null;
         return {
@@ -140,89 +191,37 @@ function PRReviewContent() {
         };
       });
       setPullRequestsList((prev) =>
-        prev.map((pr) => {
-          if (pr.id === selectedPR?.id) {
-            return {
-              ...pr,
-              issues: pr.issues?.map((i) => (i.id === issueId ? { ...i, isFixed } : i)),
-            };
-          }
-          return pr;
-        })
+        prev.map((pr) =>
+          pr.id === activeId
+            ? {
+                ...pr,
+                issues: pr.issues?.map((i) => (i.id === issueId ? { ...i, isFixed } : i)),
+              }
+            : pr
+        )
       );
-    } catch (err: any) {
-      setActionError(err.message || "Failed to update issue status");
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : "Failed to update issue status");
     }
   };
 
-  return (
-    <div className="p-8 max-w-5xl w-full mx-auto space-y-8 animate-fade-in text-zinc-200">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-white/[0.06]">
-        <div>
-          <h1 className="text-xl font-semibold text-white tracking-tight font-mono">
-            PR Reviews & Risk Evaluation
-          </h1>
-          <p className="text-xs text-zinc-400 mt-1">
-            Automated intelligence review scoped to repositories in {activeProject?.name || projectSlug}.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          {projectRepos.length > 1 && (
-            <select
-              value={selectedRepoFilter}
-              onChange={(e) => {
-                setSelectedRepoFilter(e.target.value);
-                setSelectedPR(null);
-              }}
-              className="bg-white/[0.03] border border-white/[0.08] rounded px-2.5 py-1 text-xs text-zinc-300 font-mono focus:outline-none"
-            >
-              <option value="all">All Repositories</option>
-              {projectRepos.map((r) => (
-                <option key={r.id} value={r.fullName} className="bg-[#11131a] text-zinc-200">
-                  {r.name}
-                </option>
-              ))}
-            </select>
-          )}
-
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={loadPRs}
-            isLoading={isLoading}
-            leftIcon={<RefreshCw className="w-3 h-3 text-zinc-400" />}
-            className="rounded-md text-xs font-mono"
-          >
-            Refresh
-          </Button>
-        </div>
-      </div>
-
-      {notice && (
-        <div className="p-3 rounded-md bg-purple-950/30 border border-purple-700/40 text-purple-200 text-xs flex items-center gap-2 font-mono">
-          <AlertCircle className="w-4 h-4 shrink-0 text-purple-400" />
-          <span>{notice}</span>
-        </div>
-      )}
-
-      {actionError && (
-        <div className="p-3 rounded-md bg-rose-950/30 border border-rose-800/50 text-rose-300 text-xs flex items-center gap-2 font-mono">
-          <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-          <span>{actionError}</span>
-        </div>
-      )}
-
-      {isLoading ? (
+  if (isLoading && pullRequestsList.length === 0) {
+    return (
+      <div className="p-6 max-w-6xl w-full mx-auto">
         <PRSkeleton />
-      ) : loadError && pullRequestsList.length === 0 ? (
-        <div className="py-16 text-center space-y-4 max-w-md mx-auto">
+      </div>
+    );
+  }
+
+  if (loadError && pullRequestsList.length === 0) {
+    return (
+      <div className="flex-1 flex items-center justify-center p-8 bg-[#0c0d12]">
+        <div className="py-12 text-center space-y-4 max-w-md mx-auto">
           <div className="w-12 h-12 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center mx-auto text-rose-400">
-            <AlertCircle className="w-6 h-6 text-rose-400" />
+            <AlertCircle className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-white">Failed to load pull requests</h3>
+            <h2 className="text-sm font-semibold text-white">Failed to load pull requests</h2>
             <p className="text-xs text-rose-300 font-mono mt-1">{loadError}</p>
           </div>
           <Button
@@ -235,69 +234,281 @@ function PRReviewContent() {
             Retry
           </Button>
         </div>
-      ) : pullRequestsList.length === 0 ? (
-        <div className="py-16 text-center space-y-4 max-w-md mx-auto">
-          <div className="w-12 h-12 rounded-xl bg-[#11131a] border border-white/[0.06] flex items-center justify-center mx-auto text-zinc-400">
-            <GitPullRequest className="w-6 h-6 text-zinc-400" />
-          </div>
+      </div>
+    );
+  }
+
+  if (pullRequestsList.length === 0) {
+    return (
+      <div className="flex-1 flex flex-col bg-[#0c0d12] text-zinc-200">
+        <div className="px-6 py-4 border-b border-white/[0.06] flex items-center justify-between gap-4">
           <div>
-            <h3 className="text-sm font-semibold text-white">No pull requests found</h3>
-            <p className="text-xs text-zinc-400 mt-1">
-              Open a pull request on GitHub or select another repository filter.
+            <h1 className="text-base font-semibold text-white tracking-tight">PR Reviews</h1>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Automated risk &amp; blast radius evaluation for {activeProject?.name || projectSlug}.
             </p>
           </div>
+          <div className="flex items-center gap-2">
+            {projectRepos.length > 1 && (
+              <select
+                value={selectedRepoFilter}
+                onChange={(e) => {
+                  setSelectedRepoFilter(e.target.value);
+                  setSelectedPR(null);
+                }}
+                className="bg-[#090a0f] border border-white/[0.08] rounded-md px-2.5 py-1.5 text-xs text-zinc-300 font-mono focus:outline-none focus:border-white/20"
+              >
+                <option value="all">All Repositories</option>
+                {projectRepos.map((r) => (
+                  <option key={r.id} value={r.fullName} className="bg-[#0c0d12] text-zinc-200">
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={loadPRs}
+              isLoading={isLoading}
+              leftIcon={<RefreshCw className="w-3 h-3 text-zinc-400" />}
+              className="rounded-md text-xs font-mono"
+            >
+              Refresh
+            </Button>
+          </div>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* PR List Column */}
-          <div className="lg:col-span-5 space-y-3">
-            <div className="text-xs font-mono uppercase tracking-wider text-zinc-400 font-semibold px-1">
-              Pull Requests ({pullRequestsList.length})
+
+        <div className="flex-1 flex items-center justify-center p-8">
+          <div className="text-center space-y-3 max-w-sm mx-auto">
+            <div className="w-12 h-12 rounded-xl bg-[#090a0f] border border-white/[0.06] flex items-center justify-center mx-auto text-zinc-400">
+              <GitPullRequest className="w-5 h-5" />
             </div>
-
-            <div className="border-t border-b border-white/[0.06] divide-y divide-white/[0.06] max-h-[600px] overflow-y-auto">
-              {pullRequestsList.map((pr) => {
-                const isSelected = selectedPR?.id === pr.id;
-                const isReviewed = pr.status === "reviewed" || !!pr.review;
-                return (
-                  <button
-                    key={pr.id}
-                    onClick={() => setSelectedPR(pr)}
-                    className={`w-full py-3.5 px-3 text-left transition-colors flex flex-col gap-1.5 ${
-                      isSelected
-                        ? "bg-white/[0.08] rounded-md text-white font-medium"
-                        : "hover:bg-white/[0.03] text-zinc-300"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-mono font-semibold text-white truncate">
-                        #{pr.prNumber} {pr.title}
-                      </span>
-                      <span
-                        className={`text-[10px] font-mono px-1.5 py-0.2 rounded font-semibold shrink-0 ${
-                          isReviewed
-                            ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
-                            : "bg-amber-500/10 text-amber-400 border border-amber-500/30"
-                        }`}
-                      >
-                        {isReviewed ? "Reviewed" : "Pending"}
-                      </span>
-                    </div>
-
-                    <div className="text-[11px] font-mono text-zinc-500 truncate">
-                      {pr.repoFullName} • {pr.headBranch} → {pr.baseBranch}
-                    </div>
-                  </button>
-                );
-              })}
+            <div>
+              <h2 className="text-sm font-semibold text-white">No pull requests found</h2>
+              <p className="text-xs text-zinc-400 mt-1">
+                Open a pull request on GitHub or select another repository filter.
+              </p>
             </div>
           </div>
+        </div>
+      </div>
+    );
+  }
 
-          {/* PR Detail / Review Column */}
-          {selectedPR && (
-            <div className="lg:col-span-7 space-y-6">
+  return (
+    <div className="flex-1 flex flex-col lg:flex-row min-h-0 h-full bg-[#0c0d12] text-zinc-200 overflow-hidden">
+      {/* Left Master Sidebar */}
+      <aside className="w-full lg:w-80 xl:w-[340px] shrink-0 bg-[#090a0f] border-b lg:border-b-0 lg:border-r border-white/[0.06] flex flex-col max-h-[42vh] lg:max-h-none lg:h-full">
+        {/* Sidebar Header */}
+        <div className="p-3.5 border-b border-white/[0.06] space-y-3 shrink-0">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <h1 className="text-sm font-semibold text-white tracking-tight truncate">
+                PR Reviews
+              </h1>
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/[0.05] text-zinc-400 border border-white/[0.08]">
+                {filteredPRs.length}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={loadPRs}
+              disabled={isLoading}
+              className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.05] border border-white/[0.06] transition-colors cursor-pointer disabled:opacity-50"
+              title="Refresh pull requests"
+              aria-label="Refresh pull requests"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
+            </button>
+          </div>
+
+          {/* Search */}
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search #number, title, branch..."
+              className="w-full pl-8 pr-7 py-1.5 bg-[#0c0d12] border border-white/[0.08] rounded-md text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-white/20 transition-colors"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 cursor-pointer"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {/* Repo filter (if multiple repos) */}
+          {projectRepos.length > 1 && (
+            <select
+              value={selectedRepoFilter}
+              onChange={(e) => {
+                setSelectedRepoFilter(e.target.value);
+                setSelectedPR(null);
+              }}
+              className="w-full bg-[#0c0d12] border border-white/[0.08] rounded-md px-2.5 py-1.5 text-xs text-zinc-300 font-mono focus:outline-none focus:border-white/20 cursor-pointer"
+            >
+              <option value="all">All Repositories</option>
+              {projectRepos.map((r) => (
+                <option key={r.id} value={r.fullName} className="bg-[#0c0d12] text-zinc-200">
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {/* Status Filter Pills */}
+          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#0c0d12] border border-white/[0.06]">
+            {STATUS_FILTERS.map((f) => {
+              const isActive = statusFilter === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setStatusFilter(f.id)}
+                  className={`flex-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                    isActive
+                      ? "bg-white/[0.08] text-white"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {f.label}
+                  <span className="ml-1 text-[10px] font-mono text-zinc-500">
+                    {statusCounts[f.id]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* PR List */}
+        <div className="flex-1 overflow-y-auto divide-y divide-white/[0.05]">
+          {filteredPRs.length === 0 ? (
+            <div className="p-6 text-center space-y-2">
+              <p className="text-xs text-zinc-400">No PRs match your filters.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery("");
+                  setStatusFilter("all");
+                }}
+                className="text-xs text-blue-400 hover:text-blue-300 underline underline-offset-4 cursor-pointer"
+              >
+                Clear filters
+              </button>
+            </div>
+          ) : (
+            filteredPRs.map((pr) => {
+              const isSelected = selectedPR?.id === pr.id;
+              const reviewed = isPRReviewed(pr);
+              const riskScore = pr.review?.riskScore ?? null;
+              const repoShort = pr.repoFullName.split("/").pop() || pr.repoFullName;
+
+              return (
+                <button
+                  key={pr.id}
+                  type="button"
+                  onClick={() => setSelectedPR(pr)}
+                  className={`w-full px-3.5 py-3 text-left transition-colors cursor-pointer relative ${
+                    isSelected
+                      ? "bg-white/[0.06] text-white"
+                      : "hover:bg-white/[0.03] text-zinc-300"
+                  }`}
+                >
+                  {isSelected && (
+                    <span className="absolute left-0 top-2 bottom-2 w-0.5 rounded-r bg-blue-400" />
+                  )}
+
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                          reviewed ? "bg-emerald-400" : "bg-amber-400"
+                        }`}
+                      />
+                      <span className="text-[11px] font-mono text-zinc-400 shrink-0">
+                        #{pr.prNumber}
+                      </span>
+                      <span className="text-xs font-medium text-zinc-100 truncate">
+                        {pr.title}
+                      </span>
+                    </div>
+
+                    {reviewed && typeof riskScore === "number" ? (
+                      <span
+                        className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border shrink-0 ${getRiskColor(
+                          riskScore
+                        )}`}
+                      >
+                        {Math.round(riskScore)}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 shrink-0">
+                        Pending
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="mt-1.5 pl-3 text-[11px] font-mono text-zinc-500 truncate">
+                    {repoShort} • {pr.headBranch} → {pr.baseBranch}
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </aside>
+
+      {/* Right Detail Review Workspace */}
+      <div className="flex-1 overflow-y-auto bg-[#0c0d12]">
+        <div className="p-5 sm:p-6 lg:p-8 max-w-4xl w-full mx-auto space-y-5">
+          {notice && (
+            <div className="p-3 rounded-lg bg-blue-500/10 border border-blue-500/25 text-blue-200 text-xs flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-blue-400" />
+                <span>{notice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                className="text-blue-400 hover:text-blue-200 cursor-pointer"
+                aria-label="Dismiss notice"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {actionError && (
+            <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+                <span>{actionError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActionError(null)}
+                className="text-rose-400 hover:text-rose-200 cursor-pointer"
+                aria-label="Dismiss error"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {selectedPR ? (
+            <>
               <PRReviewCard
                 review={selectedPR.review || null}
+                issues={selectedPR.issues || []}
                 prNumber={selectedPR.prNumber}
                 title={selectedPR.title}
                 author={selectedPR.authorLogin}
@@ -310,25 +521,36 @@ function PRReviewContent() {
                 isDeleting={isDeletingPR}
               />
 
-              {selectedPR.review && selectedPR.issues && selectedPR.issues.length > 0 && (
+              {selectedPR.review && (
                 <PRIssueChecklist
-                  issues={selectedPR.issues}
+                  issues={selectedPR.issues || []}
                   onFixSelected={(ids) => handleFixSelected(selectedPR.id, ids)}
                   isFixing={isFixingPR}
                   onToggleFixed={handleToggleFixed}
                 />
               )}
+            </>
+          ) : (
+            <div className="py-20 text-center space-y-2">
+              <GitPullRequest className="w-6 h-6 text-zinc-500 mx-auto" />
+              <p className="text-xs text-zinc-400">Select a pull request to inspect its review.</p>
             </div>
           )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
 
 export default function PRsPage() {
   return (
-    <Suspense fallback={<PRSkeleton />}>
+    <Suspense
+      fallback={
+        <div className="p-6 max-w-6xl w-full mx-auto">
+          <PRSkeleton />
+        </div>
+      }
+    >
       <PRReviewContent />
     </Suspense>
   );

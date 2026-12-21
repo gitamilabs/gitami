@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import { Filter } from "lucide-react";
 import type { GraphNode } from "../../lib/types";
 import {
@@ -57,6 +57,19 @@ export const CommunityLegend: React.FC<CommunityLegendProps> = ({
   onFocusNode,
   onSelectCommunity,
 }) => {
+  const { communityCounts, communityColors } = useMemo(() => {
+    const counts = new Map<string, number>();
+    const colors = new Map<string, string>();
+    for (const n of nodes) {
+      const name = getCommunityName(n);
+      counts.set(name, (counts.get(name) || 0) + 1);
+      if (n.communityColor && !colors.has(name)) {
+        colors.set(name, n.communityColor);
+      }
+    }
+    return { communityCounts: counts, communityColors: colors };
+  }, [nodes]);
+
   return (
     <div className="h-full flex flex-col divide-y divide-white/[0.06] text-xs font-mono animate-fade-in overflow-y-auto">
       {/* Active Filter Banner if filtered */}
@@ -255,7 +268,8 @@ export const CommunityLegend: React.FC<CommunityLegendProps> = ({
         <div className="space-y-1.5">
           {communities.map((comm, idx) => {
             const pal = COMMUNITY_PALETTE[idx % COMMUNITY_PALETTE.length];
-            const count = nodes.filter((n) => getCommunityName(n) === comm).length;
+            const dotColor = communityColors.get(comm) || pal?.bg;
+            const count = communityCounts.get(comm) || 0;
             const isSelected = selectedCommunity === comm;
             return (
               <button
@@ -271,7 +285,7 @@ export const CommunityLegend: React.FC<CommunityLegendProps> = ({
                 <div className="flex items-center gap-2 min-w-0 pr-2">
                   <span
                     className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: pal?.bg }}
+                    style={{ backgroundColor: dotColor }}
                   />
                   <span className="truncate">{comm}</span>
                 </div>

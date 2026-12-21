@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Bug,
   ShieldAlert,
@@ -11,77 +11,27 @@ import {
   ExternalLink,
   Code2,
   Layers,
-  Wrench,
   FlaskConical,
   Bot,
   BookOpen,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Check,
+  Loader2,
+  X,
 } from "lucide-react";
-import { PRIssueItem } from "@/lib/types";
+import type { PRIssueItem } from "@/lib/types";
+import {
+  countIssuesBySeverity,
+  filterPRIssues,
+  getCategoryBadgeMeta,
+  getSeverityBadge,
+  groupIssuesByFile,
+  type IssueFilterTab,
+} from "./prHelpers";
 
-export function getCategoryBadgeMeta(cat: string): { label: string; color: string } {
-  switch (cat.toLowerCase()) {
-    case "security":
-      return {
-        label: "Security Vulnerability",
-        color: "bg-rose-500/10 text-rose-400 border-rose-500/20",
-      };
-    case "bug":
-      return {
-        label: "Bug / Defect",
-        color: "bg-amber-500/10 text-amber-400 border-amber-500/20",
-      };
-    case "logical_error":
-      return {
-        label: "Logical Error",
-        color: "bg-purple-500/10 text-purple-400 border-purple-500/20",
-      };
-    case "logic":
-      return {
-        label: "Logic Issue",
-        color: "bg-purple-500/10 text-purple-400 border-purple-500/20",
-      };
-    case "blast_radius":
-      return {
-        label: "Blast Radius Risk",
-        color: "bg-red-500/10 text-red-400 border-red-500/20",
-      };
-    case "test_gap":
-      return {
-        label: "Test Gap",
-        color: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
-      };
-    case "ai_code":
-      return {
-        label: "AI-Generated Code",
-        color: "bg-indigo-500/10 text-indigo-400 border-indigo-500/20",
-      };
-    case "convention":
-      return {
-        label: "Convention",
-        color: "bg-zinc-500/10 text-zinc-300 border-zinc-500/20",
-      };
-    default:
-      return {
-        label: cat.toUpperCase(),
-        color: "bg-blue-500/10 text-blue-400 border-blue-500/20",
-      };
-  }
-}
-
-export function getSeverityBadge(sev: string): string {
-  switch (sev.toLowerCase()) {
-    case "blocking":
-    case "error":
-    case "critical":
-      return "bg-rose-500/20 text-rose-300 font-bold border-rose-500/40";
-    case "warning":
-      return "bg-amber-500/20 text-amber-300 font-semibold border-amber-500/40";
-    case "suggestion":
-    case "info":
-    default:
-      return "bg-blue-500/20 text-blue-300 font-medium border-blue-500/40";
-  }
-}
+export { getCategoryBadgeMeta, getSeverityBadge } from "./prHelpers";
 
 interface PRIssueChecklistProps {
   issues: PRIssueItem[];
@@ -90,6 +40,14 @@ interface PRIssueChecklistProps {
   onToggleFixed?: (issueId: string, isFixed: boolean) => Promise<void>;
 }
 
+const FILTER_TABS: Array<{ id: IssueFilterTab; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "blocking", label: "Blocking" },
+  { id: "warning", label: "Warning" },
+  { id: "suggestion", label: "Suggestion" },
+  { id: "resolved", label: "Resolved" },
+];
+
 export const PRIssueChecklist: React.FC<PRIssueChecklistProps> = ({
   issues,
   onFixSelected,
@@ -97,8 +55,29 @@ export const PRIssueChecklist: React.FC<PRIssueChecklistProps> = ({
   onToggleFixed,
 }) => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [activeFilter, setActiveFilter] = useState<IssueFilterTab>("all");
+  const [expandedFixes, setExpandedFixes] = useState<Record<string, boolean>>({});
+  const [copiedFixId, setCopiedFixId] = useState<string | null>(null);
   const [fixResultUrl, setFixResultUrl] = useState<string | null>(null);
   const [fixError, setFixError] = useState<string | null>(null);
+
+  const counts = useMemo(() => countIssuesBySeverity(issues), [issues]);
+  const filteredIssues = useMemo(
+    () => filterPRIssues(issues, activeFilter),
+    [issues, activeFilter]
+  );
+  const groupedIssues = useMemo(
+    () => groupIssuesByFile(filteredIssues),
+    [filteredIssues]
+  );
+
+  const selectableVisibleIds = useMemo(
+    () => filteredIssues.filter((i) => !i.isFixed).map((i) => i.id),
+    [filteredIssues]
+  );
+  const allVisibleSelected =
+    selectableVisibleIds.length > 0 &&
+    selectableVisibleIds.every((id) => selectedIds.includes(id));
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) =>
@@ -106,13 +85,27 @@ export const PRIssueChecklist: React.FC<PRIssueChecklistProps> = ({
     );
   };
 
-  const openIssues = issues.filter((i) => !i.isFixed);
-
-  const handleSelectAll = () => {
-    if (selectedIds.length === openIssues.length) {
-      setSelectedIds([]);
+  const handleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !selectableVisibleIds.includes(id)));
     } else {
-      setSelectedIds(openIssues.map((i) => i.id));
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...selectableVisibleIds])));
+    }
+  };
+
+  const toggleExpandFix = (id: string) => {
+    setExpandedFixes((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleCopyFix = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedFixId(id);
+      setTimeout(() => {
+        setCopiedFixId((cur) => (cur === id ? null : cur));
+      }, 2000);
+    } catch {
+      // ignore clipboard errors
     }
   };
 
@@ -126,8 +119,9 @@ export const PRIssueChecklist: React.FC<PRIssueChecklistProps> = ({
         setFixResultUrl(res.fixPrUrl);
       }
       setSelectedIds([]);
-    } catch (err: any) {
-      setFixError(err.message || "Failed to generate AI Fix PR");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to generate AI Fix PR";
+      setFixError(msg);
     }
   };
 
@@ -135,103 +129,114 @@ export const PRIssueChecklist: React.FC<PRIssueChecklistProps> = ({
     const meta = getCategoryBadgeMeta(cat);
     switch (cat.toLowerCase()) {
       case "security":
-        return { icon: <ShieldAlert className="w-3.5 h-3.5" />, ...meta };
+        return { icon: <ShieldAlert className="w-3 h-3" />, ...meta };
       case "bug":
-        return { icon: <Bug className="w-3.5 h-3.5" />, ...meta };
+        return { icon: <Bug className="w-3 h-3" />, ...meta };
       case "logical_error":
       case "logic":
-        return { icon: <Code2 className="w-3.5 h-3.5" />, ...meta };
+        return { icon: <Code2 className="w-3 h-3" />, ...meta };
       case "blast_radius":
-        return { icon: <Layers className="w-3.5 h-3.5" />, ...meta };
+        return { icon: <Layers className="w-3 h-3" />, ...meta };
       case "test_gap":
-        return { icon: <FlaskConical className="w-3.5 h-3.5" />, ...meta };
+        return { icon: <FlaskConical className="w-3 h-3" />, ...meta };
       case "ai_code":
-        return { icon: <Bot className="w-3.5 h-3.5" />, ...meta };
+        return { icon: <Bot className="w-3 h-3" />, ...meta };
       case "convention":
-        return { icon: <BookOpen className="w-3.5 h-3.5" />, ...meta };
+        return { icon: <BookOpen className="w-3 h-3" />, ...meta };
       default:
-        return { icon: <FileCode className="w-3.5 h-3.5" />, ...meta };
+        return { icon: <FileCode className="w-3 h-3" />, ...meta };
     }
   };
 
   if (issues.length === 0) {
     return (
-      <div className="bg-[#11131a] border border-white/[0.06] rounded-xl p-8 text-center my-6">
-        <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto mb-3" />
-        <h4 className="text-lg font-bold text-white">No Issues Detected</h4>
-        <p className="text-xs text-zinc-400 mt-1">
-          The ReAct agent analyzed this PR and found no logical errors, bugs, or convention violations.
+      <section className="bg-[#0c0d12] border border-white/[0.06] rounded-xl px-6 py-12 text-center space-y-2.5">
+        <div className="w-11 h-11 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mx-auto">
+          <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+        </div>
+        <h3 className="text-sm font-semibold text-white">All clear — 0 issues found</h3>
+        <p className="text-xs text-zinc-400 max-w-sm mx-auto leading-relaxed">
+          No security risks, bugs, test gaps, or convention violations were detected in this review.
         </p>
-      </div>
+      </section>
     );
   }
 
   return (
-    <div className="bg-[#11131a] border border-white/[0.06] rounded-xl p-6 my-6 shadow-sm">
-      {/* Action Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/[0.06] pb-5 mb-5">
-        <div>
-          <div className="flex items-center gap-2">
-            <Wrench className="w-5 h-5 text-indigo-400" />
-            <h3 className="text-lg font-bold text-white tracking-tight">
-              PR Issues & Vulnerabilities Checklist
-            </h3>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-white/[0.05] text-zinc-300 border border-white/[0.08]">
-              {openIssues.length} Open
+    <section className="bg-[#0c0d12] border border-white/[0.06] rounded-xl overflow-visible relative">
+      {/* Header & Filter Bar */}
+      <div className="p-4 sm:p-5 border-b border-white/[0.06] space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <h3 className="text-sm font-semibold text-white tracking-tight">Findings</h3>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-white/[0.05] text-zinc-300 border border-white/[0.08]">
+              {counts.open} open
             </span>
+            {counts.resolved > 0 && (
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                {counts.resolved} resolved
+              </span>
+            )}
           </div>
-          <p className="text-xs text-zinc-400 mt-1">
-            Select issues below and click <span className="text-indigo-300 font-semibold">Fix using AI</span> to launch autonomous agents that push a fix PR to GitHub.
-          </p>
-        </div>
 
-        <div className="flex items-center gap-3">
-          {openIssues.length > 0 && (
+          {selectableVisibleIds.length > 0 && (
             <button
-              onClick={handleSelectAll}
-              className="text-xs font-mono text-zinc-400 hover:text-zinc-200 px-3 py-1.5 rounded-lg border border-white/[0.08] hover:border-white/[0.15] bg-white/[0.03] transition-all cursor-pointer"
+              type="button"
+              onClick={handleSelectAllVisible}
+              className="text-xs font-mono text-zinc-400 hover:text-zinc-100 px-2.5 py-1 rounded-md border border-white/[0.08] hover:border-white/[0.16] bg-white/[0.02] transition-colors cursor-pointer self-start sm:self-center"
             >
-              {selectedIds.length === openIssues.length ? "Deselect All" : "Select All"}
+              {allVisibleSelected ? "Deselect all" : `Select all (${selectableVisibleIds.length})`}
             </button>
           )}
+        </div>
 
-          <button
-            onClick={handleFixSubmit}
-            disabled={selectedIds.length === 0 || isFixing}
-            className="px-5 py-2.5 bg-white hover:bg-zinc-200 disabled:opacity-40 disabled:cursor-not-allowed text-black rounded-lg font-semibold text-xs flex items-center gap-2.5 transition-all cursor-pointer"
-          >
-            {isFixing ? (
-              <>
-                <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                <span>Launching AI Fix Agent...</span>
-              </>
-            ) : (
-              <>
-                <Sparkles className="w-4 h-4 text-black" />
-                <span>
-                  Fix {selectedIds.length > 0 ? `(${selectedIds.length})` : ""} Selected Issues using AI
+        {/* Filter Tabs */}
+        <div className="flex items-center gap-1 flex-wrap">
+          {FILTER_TABS.map((tab) => {
+            const count = counts[tab.id];
+            const isActive = activeFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveFilter(tab.id)}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer border ${
+                  isActive
+                    ? "bg-white/[0.08] text-white border-white/[0.14]"
+                    : "bg-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.03] border-transparent"
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`text-[10px] font-mono px-1 rounded ${
+                    isActive ? "text-zinc-200 bg-white/[0.08]" : "text-zinc-500"
+                  }`}
+                >
+                  {count}
                 </span>
-              </>
-            )}
-          </button>
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Success Notification Alert */}
+      {/* Inline Success Banner */}
       {fixResultUrl && (
-        <div className="mb-5 p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center justify-between gap-3 animate-fade-in">
+        <div className="mx-4 sm:mx-5 mt-4 p-3.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <div>
-              <p className="font-bold text-emerald-200">AI Fix Pull Request Successfully Raised!</p>
-              <p className="text-emerald-400/80">The AI Agent created a fix branch and opened a PR on GitHub.</p>
+              <p className="font-semibold text-emerald-100">AI Fix PR created</p>
+              <p className="text-[11px] text-emerald-300/80">
+                Selected findings were pushed to a new branch on GitHub.
+              </p>
             </div>
           </div>
           <a
             href={fixResultUrl}
             target="_blank"
             rel="noreferrer"
-            className="px-3.5 py-1.5 bg-emerald-500 text-slate-950 hover:bg-emerald-400 font-bold rounded-lg flex items-center gap-1.5 shrink-0 shadow-lg"
+            className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-semibold rounded-md inline-flex items-center gap-1.5 shrink-0 self-start sm:self-center"
           >
             <span>View Fix PR</span>
             <ExternalLink className="w-3.5 h-3.5" />
@@ -239,142 +244,246 @@ export const PRIssueChecklist: React.FC<PRIssueChecklistProps> = ({
         </div>
       )}
 
-      {/* Error Notification Alert */}
+      {/* Inline Error Banner */}
       {fixError && (
-        <div className="mb-5 p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
-          <span>Error launching AI Fix Agent: {fixError}</span>
+        <div className="mx-4 sm:mx-5 mt-4 p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <span>{fixError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFixError(null)}
+            className="text-rose-400 hover:text-rose-200 p-0.5 cursor-pointer shrink-0"
+            aria-label="Dismiss error"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
-      {/* Issues List */}
-      <div className="space-y-3.5">
-        {issues.map((item) => {
-          const isSelected = selectedIds.includes(item.id);
-          const cat = getCategoryBadge(item.category);
-
-          return (
-            <div
-              key={item.id}
-              onClick={() => {
-                if (!item.isFixed) toggleSelect(item.id);
-              }}
-              className={`group p-4 rounded-xl border transition-all duration-200 cursor-pointer ${
-                item.isFixed
-                  ? "bg-[#0c0d12]/50 border-white/[0.04] opacity-60 cursor-default"
-                  : isSelected
-                  ? "bg-indigo-950/40 border-indigo-500/80 shadow-lg shadow-indigo-500/10 ring-1 ring-indigo-500/50"
-                  : "bg-[#0c0d12] border-white/[0.06] hover:border-white/[0.12] hover:bg-white/[0.02]"
-              }`}
+      {/* Grouped Issue Cards */}
+      <div className="p-4 sm:p-5 space-y-5">
+        {groupedIssues.length === 0 ? (
+          <div className="py-10 text-center space-y-2">
+            <p className="text-xs text-zinc-400">
+              No findings match the <span className="font-mono text-zinc-200">{activeFilter}</span> filter.
+            </p>
+            <button
+              type="button"
+              onClick={() => setActiveFilter("all")}
+              className="text-xs text-blue-400 hover:text-blue-300 underline underline-offset-4 cursor-pointer"
             >
-              <div className="flex items-start gap-3.5">
-                {/* Custom Checkbox */}
-                {!item.isFixed && (
-                  <div
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleSelect(item.id);
-                    }}
-                    className={`mt-1 w-4 h-4 rounded flex items-center justify-center border transition-all cursor-pointer ${
-                      isSelected
-                        ? "bg-indigo-600 border-indigo-500 text-white shadow-sm"
-                        : "bg-[#11131a] border-white/[0.12] hover:border-white/[0.2] text-transparent"
-                    }`}
-                  >
-                    ✓
-                  </div>
-                )}
-
-                {item.isFixed && (
-                  <div className="mt-1 text-emerald-400 shrink-0">
-                    <CheckCircle2 className="w-4 h-4" />
-                  </div>
-                )}
-
-                <div className="flex-1 min-w-0">
-                  {/* Category & Severity Badges */}
-                  <div className="flex items-center gap-2 flex-wrap mb-1.5">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-md text-[11px] font-semibold border flex items-center gap-1 ${cat.color}`}
-                    >
-                      {cat.icon}
-                      {cat.label}
-                    </span>
-
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] uppercase tracking-wider border ${getSeverityBadge(
-                        item.severity
-                      )}`}
-                    >
-                      {item.severity}
-                    </span>
-
-                    <span className="text-[11px] font-mono text-zinc-400 flex items-center gap-1">
-                      <FileCode className="w-3.5 h-3.5 text-zinc-500" />
-                      {item.filePath}:{item.line}
-                    </span>
-
-                    {onToggleFixed ? (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleFixed(item.id, !item.isFixed);
-                        }}
-                        className={`ml-auto text-[10px] font-mono px-2 py-0.5 rounded border transition-colors cursor-pointer ${
-                          item.isFixed
-                            ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20"
-                            : "bg-white/[0.04] text-zinc-400 border-white/[0.08] hover:text-white hover:bg-white/[0.08]"
-                        }`}
-                        title={item.isFixed ? "Mark as Open" : "Mark as Resolved"}
-                      >
-                        {item.isFixed ? "Resolved ✓" : "Mark Resolved"}
-                      </button>
-                    ) : item.isFixed ? (
-                      <span className="ml-auto text-[11px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded">
-                        Fixed via AI PR
-                      </span>
-                    ) : null}
-                  </div>
-
-                  {/* Title & Description */}
-                  <h4 className="text-sm font-bold text-zinc-100 group-hover:text-white transition-colors">
-                    {item.title}
-                  </h4>
-                  <p className="text-xs text-zinc-300 mt-1 leading-relaxed">
-                    {item.description}
-                  </p>
-
-                  {/* Suggested Fix snippet */}
-                  {item.suggestedFix && (
-                    <div className="mt-2.5 p-3 rounded-lg bg-white/[0.03] border border-white/[0.06]">
-                      <span className="text-[10px] font-mono font-bold text-zinc-400 uppercase tracking-wider block mb-1">
-                        Suggested Fix / Patch Strategy:
-                      </span>
-                      <p className="text-xs font-mono text-indigo-300 whitespace-pre-wrap leading-relaxed">
-                        {item.suggestedFix}
-                      </p>
-                    </div>
-                  )}
-
-                  {item.fixPrUrl && (
-                    <div className="mt-2">
-                      <a
-                        href={item.fixPrUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs font-mono text-emerald-400 hover:text-emerald-300 underline flex items-center gap-1"
-                      >
-                        View AI Fix PR on GitHub ↗
-                      </a>
-                    </div>
-                  )}
+              Show all findings
+            </button>
+          </div>
+        ) : (
+          groupedIssues.map((group) => (
+            <div key={group.filePath} className="space-y-2">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <div className="flex items-center gap-1.5 min-w-0 text-xs font-mono text-zinc-300">
+                  <FileCode className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                  <span className="truncate font-medium">{group.filePath}</span>
                 </div>
+                <span className="text-[10px] font-mono text-zinc-500 shrink-0">
+                  {group.items.length} finding{group.items.length === 1 ? "" : "s"}
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                {group.items.map((item) => {
+                  const isSelected = selectedIds.includes(item.id);
+                  const cat = getCategoryBadge(item.category);
+                  const isFixExpanded = Boolean(expandedFixes[item.id]);
+
+                  return (
+                    <div
+                      key={item.id}
+                      onClick={() => {
+                        if (!item.isFixed) toggleSelect(item.id);
+                      }}
+                      className={`rounded-lg border p-3.5 transition-colors ${
+                        item.isFixed
+                          ? "bg-[#090a0f]/60 border-white/[0.04] opacity-65"
+                          : isSelected
+                          ? "bg-blue-950/25 border-blue-500/50 cursor-pointer"
+                          : "bg-[#090a0f] border-white/[0.06] hover:border-white/[0.12] cursor-pointer"
+                      }`}
+                    >
+                      <div className="flex items-start gap-3">
+                        {item.isFixed ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-400 mt-0.5 shrink-0" />
+                        ) : (
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleSelect(item.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            className="mt-0.5 w-4 h-4 rounded border-white/20 bg-[#0c0d12] text-blue-500 focus:ring-blue-500/40 cursor-pointer shrink-0 accent-blue-500"
+                            aria-label={`Select finding ${item.title}`}
+                          />
+                        )}
+
+                        <div className="flex-1 min-w-0 space-y-2">
+                          {/* Top badges row */}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-mono border ${getSeverityBadge(
+                                item.severity
+                              )}`}
+                            >
+                              {item.severity}
+                            </span>
+
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-medium border inline-flex items-center gap-1 ${cat.color}`}
+                            >
+                              {cat.icon}
+                              {cat.label}
+                            </span>
+
+                            <span className="text-[11px] font-mono text-zinc-500 truncate max-w-full">
+                              {item.filePath}:{item.line}
+                            </span>
+
+                            {onToggleFixed ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onToggleFixed(item.id, !item.isFixed);
+                                }}
+                                className={`ml-auto text-[10px] font-mono px-2 py-0.5 rounded border transition-colors cursor-pointer shrink-0 ${
+                                  item.isFixed
+                                    ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20"
+                                    : "bg-white/[0.03] text-zinc-400 border-white/[0.08] hover:text-white hover:bg-white/[0.08]"
+                                }`}
+                              >
+                                {item.isFixed ? "Resolved" : "Mark resolved"}
+                              </button>
+                            ) : item.isFixed ? (
+                              <span className="ml-auto text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded shrink-0">
+                                Fixed
+                              </span>
+                            ) : null}
+                          </div>
+
+                          {/* Title & Description */}
+                          <div className="space-y-1">
+                            <h4 className="text-sm font-medium text-zinc-100 leading-snug">
+                              {item.title}
+                            </h4>
+                            <p className="text-xs text-zinc-400 leading-relaxed">
+                              {item.description}
+                            </p>
+                          </div>
+
+                          {/* Expandable Suggested Fix */}
+                          {item.suggestedFix && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="rounded-md border border-white/[0.06] bg-[#0c0d12] overflow-hidden"
+                            >
+                              <div className="flex items-center justify-between px-3 py-1.5 hover:bg-white/[0.02] transition-colors">
+                                <button
+                                  type="button"
+                                  onClick={() => toggleExpandFix(item.id)}
+                                  className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-300 hover:text-white cursor-pointer flex-1 text-left"
+                                >
+                                  {isFixExpanded ? (
+                                    <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
+                                  ) : (
+                                    <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
+                                  )}
+                                  <span>Suggested fix</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyFix(item.id, item.suggestedFix || "")}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors cursor-pointer"
+                                  title="Copy suggested fix"
+                                >
+                                  {copiedFixId === item.id ? (
+                                    <>
+                                      <Check className="w-3 h-3 text-emerald-400" />
+                                      <span className="text-emerald-300">Copied</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="w-3 h-3" />
+                                      <span>Copy</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+
+                              {isFixExpanded && (
+                                <pre className="px-3 py-2.5 border-t border-white/[0.06] text-[11px] font-mono text-emerald-200/90 whitespace-pre-wrap leading-relaxed overflow-x-auto bg-black/30">
+                                  {item.suggestedFix}
+                                </pre>
+                              )}
+                            </div>
+                          )}
+
+                          {item.fixPrUrl && (
+                            <a
+                              href={item.fixPrUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex items-center gap-1 text-[11px] font-mono text-emerald-400 hover:text-emerald-300 hover:underline"
+                            >
+                              <span>View AI Fix PR on GitHub</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
-          );
-        })}
+          ))
+        )}
       </div>
-    </div>
+
+      {/* Sticky Action Bar when >= 1 issue selected */}
+      {selectedIds.length > 0 && (
+        <div className="sticky bottom-3 mx-4 sm:mx-5 mb-4 z-20 rounded-xl border border-white/[0.12] bg-[#090a0f]/95 backdrop-blur-md shadow-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs">
+            <span className="px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30 font-mono font-semibold">
+              {selectedIds.length} selected
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedIds([])}
+              className="text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
+            >
+              Clear
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleFixSubmit}
+            disabled={isFixing}
+            className="px-4 py-1.5 bg-white hover:bg-zinc-200 disabled:opacity-50 text-black rounded-lg font-semibold text-xs inline-flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            {isFixing ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Launching AI Fix Agent...</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Fix Selected using AI</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
+    </section>
   );
 };
