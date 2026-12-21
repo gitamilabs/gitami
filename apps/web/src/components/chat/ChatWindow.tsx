@@ -28,7 +28,9 @@ const ActiveStreamingBubble: React.FC<{
   teamSlug: string;
   projectSlug: string;
   repoId: string;
-}> = React.memo(({ teamSlug, projectSlug, repoId }) => {
+  messagesEndRef: React.RefObject<HTMLDivElement | null>;
+  scrollContainerRef: React.RefObject<HTMLDivElement | null>;
+}> = React.memo(({ teamSlug, projectSlug, repoId, messagesEndRef, scrollContainerRef }) => {
   const {
     isStreaming,
     streamingMessageId,
@@ -50,6 +52,17 @@ const ActiveStreamingBubble: React.FC<{
       currentLatency: s.currentLatency,
     }))
   );
+
+  useEffect(() => {
+    if (!isStreaming) return;
+    const container = scrollContainerRef.current;
+    if (container) {
+      const distanceFromBottom =
+        container.scrollHeight - container.scrollTop - container.clientHeight;
+      if (distanceFromBottom > 180) return;
+    }
+    messagesEndRef.current?.scrollIntoView({ behavior: "auto" });
+  }, [isStreaming, activeAnswerDelta, activeReasoningTimeline, messagesEndRef, scrollContainerRef]);
 
   const streamingMessage = useMemo<DisplayMessage | null>(() => {
     if (!isStreaming) return null;
@@ -141,6 +154,7 @@ export const ChatWindow: React.FC = () => {
   const [input, setInput] = useState("");
   const [isThreadsOpen, setIsThreadsOpen] = useState(false);
 
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const threadsDropdownRef = useRef<HTMLDivElement>(null);
@@ -329,7 +343,10 @@ export const ChatWindow: React.FC = () => {
       </div>
 
       {/* Messages Canvas */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-6 pb-28 scroll-smooth">
+      <div
+        ref={scrollContainerRef}
+        className="flex-1 overflow-y-auto px-4 sm:px-6 pt-6 pb-28 scroll-smooth"
+      >
         <div className="max-w-2xl mx-auto w-full space-y-6">
           {messages.length <= 1 ? (
             <div className="flex flex-col items-center justify-center text-center max-w-lg mx-auto py-12 space-y-6 animate-fade-in">
@@ -386,6 +403,8 @@ export const ChatWindow: React.FC = () => {
                 teamSlug={teamSlug}
                 projectSlug={projectSlug}
                 repoId={selectedRepo}
+                messagesEndRef={messagesEndRef}
+                scrollContainerRef={scrollContainerRef}
               />
             </>
           )}

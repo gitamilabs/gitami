@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { useParams } from "next/navigation";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { TopBar } from "@/components/layout/TopBar";
 import { useAuthStore } from "@/store/authStore";
 import { useProjectStore } from "@/store/projectStore";
+import { useBuildStore } from "@/store/buildStore";
 
 export default function ProjectWorkspaceLayout({
   children,
@@ -18,6 +19,15 @@ export default function ProjectWorkspaceLayout({
 
   const token = useAuthStore((s) => s.token);
   const fetchProjectDetails = useProjectStore((s) => s.fetchProjectDetails);
+  const prevProjectSlugRef = useRef<string | null>(null);
+
+  // Reset build caches when switching projects
+  useEffect(() => {
+    if (prevProjectSlugRef.current && prevProjectSlugRef.current !== projectSlug) {
+      useBuildStore.getState().reset();
+    }
+    prevProjectSlugRef.current = projectSlug || null;
+  }, [projectSlug]);
 
   // Load project details on mount and slug change
   useEffect(() => {

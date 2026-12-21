@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import {
   FolderMinus,
   FolderPlus,
@@ -46,19 +46,54 @@ export const GraphToolbar: React.FC<GraphToolbarProps> = ({
   onExpandAll,
   controlsProps,
 }) => {
+  const searchContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isSearching) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (
+        searchContainerRef.current &&
+        !searchContainerRef.current.contains(e.target as Node)
+      ) {
+        onSetIsSearching(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [isSearching, onSetIsSearching]);
+
   return (
     <div className="h-12 border-b border-white/[0.06] bg-[#0c0d12]/90 backdrop-blur-md px-4 flex items-center justify-between shrink-0 z-20 gap-3">
       {/* Left: Search & Scope Filter */}
       <div className="flex items-center gap-2.5 flex-1 min-w-0">
         {/* Node Search Bar */}
-        <div className="relative w-52 sm:w-60">
+        <div ref={searchContainerRef} className="relative w-52 sm:w-60">
           <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-2.5 pointer-events-none" />
           <input
             type="text"
             placeholder="Search symbols, files, folders..."
             value={searchQuery}
-            onChange={(e) => onSearchQueryChange(e.target.value)}
+            onChange={(e) => {
+              onSearchQueryChange(e.target.value);
+              if (!isSearching) onSetIsSearching(true);
+            }}
             onFocus={() => onSetIsSearching(true)}
+            onBlur={(e) => {
+              if (
+                searchContainerRef.current &&
+                e.relatedTarget &&
+                searchContainerRef.current.contains(e.relatedTarget as Node)
+              ) {
+                return;
+              }
+              onSetIsSearching(false);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                onSetIsSearching(false);
+                e.currentTarget.blur();
+              }
+            }}
             className="w-full pl-8 pr-7 py-1 bg-white/[0.03] border border-white/[0.08] rounded-md text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-white/20 font-mono transition-colors"
           />
           {searchQuery && (
@@ -76,6 +111,7 @@ export const GraphToolbar: React.FC<GraphToolbarProps> = ({
               {searchResults.map((n) => (
                 <button
                   key={n.id}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
                     onSelectSearchResult(n.id);
                     onSetIsSearching(false);

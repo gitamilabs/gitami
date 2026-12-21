@@ -180,7 +180,7 @@ export default function ProjectOverviewPage() {
       {latestBuild && (
         <section className="space-y-2">
           <div className="text-[10px] uppercase font-mono tracking-wider text-zinc-500 font-semibold">
-            Build Intelligence
+            Knowledge Sync
           </div>
           <BuildStatusSummary
             build={latestBuild}
@@ -233,10 +233,10 @@ export default function ProjectOverviewPage() {
                     }
                   }}
                   className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-300 hover:text-white text-xs font-mono transition-colors cursor-pointer"
-                  title="Run Build / Index"
+                  title="Run Indexing / Sync Knowledge"
                 >
                   <Play className="w-3 h-3 text-emerald-400" />
-                  <span>Build</span>
+                  <span>Sync Knowledge</span>
                 </button>
               </div>
             </div>
@@ -284,11 +284,11 @@ export default function ProjectOverviewPage() {
           </div>
         </section>
 
-        {/* Build History Overview */}
+        {/* Knowledge Sync History Overview */}
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-xs uppercase font-mono tracking-wider text-zinc-400 font-semibold">
-              Build Deployments
+              Knowledge Sync
             </h2>
             <Link
               href={`${projectBase}/builds`}
@@ -312,7 +312,7 @@ export default function ProjectOverviewPage() {
                 href={`${projectBase}/builds`}
                 className="inline-flex items-center gap-1.5 text-xs text-zinc-300 hover:text-white font-medium group"
               >
-                <span>View All Builds</span>
+                <span>View Knowledge Sync</span>
                 <ChevronRight className="w-3.5 h-3.5 text-zinc-500 group-hover:text-white transition-colors" />
               </Link>
             </div>

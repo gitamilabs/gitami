@@ -84,6 +84,12 @@ export const VisGraph: React.FC<VisGraphProps> = ({
   const [isDrawerOpen, setIsDrawerOpen] = useState(true);
   const [highlightedChain, setHighlightedChain] = useState<Set<string> | null>(null);
 
+  useEffect(() => {
+    setSelectedNode(null);
+    setHighlightedChain(null);
+    onSelectNodeRef.current?.(null);
+  }, [data]);
+
   const activeFilterCount = useMemo(() => {
     let count = 0;
     if (selectedNodeCategories.size < ALL_NODE_CATEGORIES.length) {

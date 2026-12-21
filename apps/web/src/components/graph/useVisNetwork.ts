@@ -200,56 +200,6 @@ export function useVisNetwork({
     return descendants;
   }, []);
 
-  // Smooth, device-independent zoom listener for mouse wheel & trackpad
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    const onWheel = (e: WheelEvent) => {
-      const network = networkRef.current;
-      if (!network) return;
-
-      e.preventDefault();
-      e.stopPropagation();
-
-      const currentScale = network.getScale();
-      let delta = e.deltaY;
-      if (e.deltaMode === 1) delta *= 30;
-      else if (e.deltaMode === 2) delta *= 400;
-
-      const speed = Math.abs(delta) > 50 ? 0.0035 : 0.008;
-      const zoomFactor = Math.exp(-delta * speed);
-      const targetScale = Math.min(Math.max(currentScale * zoomFactor, MIN_SCALE), MAX_SCALE);
-
-      if (Math.abs(targetScale - currentScale) < 0.00001) return;
-
-      const rect = container.getBoundingClientRect();
-      const pointerDOM = {
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top,
-      };
-
-      const pointerCanvas = network.DOMtoCanvas(pointerDOM);
-      const offsetDOM = {
-        x: pointerDOM.x - rect.width / 2,
-        y: pointerDOM.y - rect.height / 2,
-      };
-
-      network.moveTo({
-        position: pointerCanvas,
-        offset: offsetDOM,
-        scale: targetScale,
-      });
-
-      updateZoomBadge(targetScale);
-    };
-
-    container.addEventListener("wheel", onWheel, { capture: true, passive: false });
-    return () => {
-      container.removeEventListener("wheel", onWheel, { capture: true });
-    };
-  }, [containerRef, updateZoomBadge]);
-
   // Cleanup on unmount
   useEffect(() => {
     return () => {

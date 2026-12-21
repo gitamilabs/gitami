@@ -108,10 +108,36 @@ const INITIAL_STREAMING_STATE = {
   abortController: null as AbortController | null,
 };
 
+const MAX_PERSISTED_THREADS = 20;
+const MAX_PERSISTED_MESSAGES = 40;
+
+function stripToolStepRawOutput(step: ToolStep): ToolStep {
+  return {
+    ...step,
+    raw_output: undefined,
+  };
+}
+
+export function sanitizeThreadsForStorage(threads: ChatThread[]): ChatThread[] {
+  return threads.slice(0, MAX_PERSISTED_THREADS).map((thread) => ({
+    ...thread,
+    messages: (thread.messages || []).slice(-MAX_PERSISTED_MESSAGES).map((msg) => ({
+      ...msg,
+      toolSteps: msg.toolSteps?.map(stripToolStepRawOutput),
+      reasoningTimeline: msg.reasoningTimeline?.map((item) =>
+        item.toolStep
+          ? { ...item, toolStep: stripToolStepRawOutput(item.toolStep) }
+          : item
+      ),
+    })),
+  }));
+}
+
 function persistThreads(projectId: string, threads: ChatThread[]) {
   if (typeof window === "undefined" || !projectId) return;
   try {
-    localStorage.setItem(`gitami_chat_threads_${projectId}`, JSON.stringify(threads));
+    const sanitized = sanitizeThreadsForStorage(threads);
+    localStorage.setItem(`gitami_chat_threads_${projectId}`, JSON.stringify(sanitized));
   } catch (err) {
     console.warn("Failed to persist chat threads to localStorage:", err);
   }

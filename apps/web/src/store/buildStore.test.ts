@@ -146,4 +146,31 @@ describe("useBuildStore", () => {
 
     expect(useBuildStore.getState().error).toBe("Access denied to builds");
   });
+
+  it("reset clears state and cached project build timestamps", async () => {
+    let callCount = 0;
+    globalThis.fetch = mock(async () => {
+      callCount += 1;
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: { builds: [makeBuild({ id: `bld_${callCount}` })] },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as unknown as typeof fetch;
+
+    await useBuildStore.getState().fetchProjectBuilds("tok_1", "proj_1");
+    expect(callCount).toBe(1);
+    expect(useBuildStore.getState().builds).toHaveLength(1);
+
+    useBuildStore.getState().reset();
+    expect(useBuildStore.getState().builds).toEqual([]);
+    expect(useBuildStore.getState().activeBuild).toBeNull();
+    expect(useBuildStore.getState().loadedProjectKey).toBeNull();
+
+    // Next fetch must hit the network because caches were cleared
+    await useBuildStore.getState().fetchProjectBuilds("tok_1", "proj_1");
+    expect(callCount).toBe(2);
+  });
 });

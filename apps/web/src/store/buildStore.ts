@@ -32,6 +32,7 @@ interface BuildState {
   ) => Promise<Build>;
   cancelBuild: (token: string, buildId: string) => Promise<Build | null>;
   deleteBuild: (token: string, buildId: string) => Promise<boolean>;
+  reset: () => void;
 }
 
 const projectBuildsPromisesMap = new Map<string, Promise<Build[]>>();
@@ -211,5 +212,19 @@ export const useBuildStore = create<BuildState>((set, get) => ({
       set({ error: getErrorMessage(err, "Failed to delete build") });
       return false;
     }
+  },
+
+  reset: () => {
+    projectBuildsPromisesMap.clear();
+    buildDetailsPromisesMap.clear();
+    projectBuildsFetchedAt.clear();
+    buildDetailsFetchedAt.clear();
+    set({
+      builds: [],
+      activeBuild: null,
+      loadedProjectKey: null,
+      isLoading: false,
+      error: null,
+    });
   },
 }));
