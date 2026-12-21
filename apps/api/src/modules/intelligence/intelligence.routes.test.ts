@@ -23,7 +23,11 @@ const projectsServicePath = import.meta.resolve(
 );
 
 let mockDbRepos: Record<string, MockRepoRecord> = {};
+let mockDbRepoRows: Array<
+  MockRepoRecord & { fullName: string; organizationId: string }
+> | null = null;
 let mockUserProjects: Record<string, Set<string>> = {};
+let mockProjectOrgs: Record<string, string> = {};
 let mockUserMemberships: Record<string, Array<{ organizationId: string; role: string }>> = {};
 
 const authServiceMock = () => ({
@@ -47,9 +51,22 @@ mock.module(authServicePath, authServiceMock);
 mock.module("@/modules/auth/auth.service", authServiceMock);
 
 function extractStrings(node: unknown, out: string[] = []): string[] {
-  if (!node || typeof node !== "object") return out;
+  if (!node) return out;
+  if (typeof node === "string") {
+    out.push(node);
+    return out;
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) extractStrings(item, out);
+    return out;
+  }
+  if (typeof node !== "object") return out;
   const rec = node as { value?: unknown; queryChunks?: unknown[] };
-  if (typeof rec.value === "string") out.push(rec.value);
+  if (typeof rec.value === "string") {
+    out.push(rec.value);
+  } else if (Array.isArray(rec.value)) {
+    extractStrings(rec.value, out);
+  }
   if (Array.isArray(rec.queryChunks)) {
     for (const chunk of rec.queryChunks) {
       extractStrings(chunk, out);
@@ -62,11 +79,28 @@ mock.module(dbPath, () => ({
   db: {
     select: (fields?: Record<string, unknown>) => ({
       from: () => {
-        const makeWhereResult = (condition: MockDrizzleCondition) => {
+        const makeWhereResult = (
+          condition: MockDrizzleCondition,
+          joined = false,
+        ) => {
           const vals = extractStrings(condition);
           const isRoleQuery = fields && "role" in fields;
           const isOrgIdQuery = fields && "organizationId" in fields;
           const isRepoListQuery = fields && "fullName" in fields && "name" in fields;
+          const isUnmappedOnlyQuery =
+            fields &&
+            "projectId" in fields &&
+            !("userId" in fields) &&
+            !("rootDirectory" in fields);
+
+          const allRows = () =>
+            mockDbRepoRows ??
+            Object.entries(mockDbRepos).map(([fullName, r]) => ({
+              fullName,
+              ...r,
+              organizationId:
+                (r.projectId && mockProjectOrgs[r.projectId]) || "org-alpha",
+            }));
 
           const resolveRows = () => {
             if (isRoleQuery || isOrgIdQuery) {
@@ -74,31 +108,50 @@ mock.module(dbPath, () => ({
               return uid ? mockUserMemberships[uid]! : [];
             }
             if (isRepoListQuery) {
-              return Object.entries(mockDbRepos)
-                .filter(([, r]) => vals.includes(r.userId))
-                .map(([fullName, r]) => ({
-                  fullName,
-                  name: fullName.split("/").pop() ?? fullName,
+              return allRows()
+                .filter((r) => vals.includes(r.userId))
+                .map((r) => ({
                   ...r,
+                  name: r.fullName.split("/").pop() ?? r.fullName,
                 }));
+            }
+            if (joined) {
+              return allRows().filter(
+                (r) =>
+                  r.projectId !== null &&
+                  vals.includes(r.fullName) &&
+                  vals.includes(r.organizationId),
+              );
+            }
+            if (isUnmappedOnlyQuery) {
+              return allRows().filter(
+                (r) =>
+                  r.projectId === null &&
+                  vals.includes(r.fullName) &&
+                  vals.includes(r.userId),
+              );
             }
             const requestedRepoName = vals.find((v) => v in mockDbRepos);
             return requestedRepoName ? [mockDbRepos[requestedRepoName]] : [];
           };
 
           const promise = Promise.resolve().then(resolveRows);
-          return {
+          const result = {
             limit: () => promise,
+            orderBy: () => result,
             then: promise.then.bind(promise),
             catch: promise.catch.bind(promise),
           };
+          return result;
         };
 
         return {
           innerJoin: () => ({
-            where: (condition: MockDrizzleCondition) => makeWhereResult(condition),
+            where: (condition: MockDrizzleCondition) =>
+              makeWhereResult(condition, true),
           }),
-          where: (condition: MockDrizzleCondition) => makeWhereResult(condition),
+          where: (condition: MockDrizzleCondition) =>
+            makeWhereResult(condition, false),
         };
       },
     }),
@@ -112,16 +165,17 @@ mock.module(projectsServicePath, () => ({
   ) => {
     const userAllowed = user?.id ? mockUserProjects[user.id] : undefined;
     if (userAllowed && userAllowed.has(projectId)) {
+      const orgId = mockProjectOrgs[projectId] || "org-alpha";
       return {
         project: {
           id: projectId,
           name: `Project ${projectId}`,
           slug: `project-${projectId}`,
-          organizationId: "org-alpha",
+          organizationId: orgId,
         },
         organization: {
-          id: "org-alpha",
-          name: "Alpha Organization",
+          id: orgId,
+          name: `Organization ${orgId}`,
         },
       };
     }
@@ -159,7 +213,9 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
   beforeEach(() => {
     aiCircuitBreaker.reset();
     mockDbRepos = {};
+    mockDbRepoRows = null;
     mockUserProjects = {};
+    mockProjectOrgs = {};
     mockUserMemberships = {
       "user-alice": [{ organizationId: "org-alpha", role: "OWNER" }],
     };
@@ -603,6 +659,45 @@ describe("Secure Intelligence Gateway Routes & Tenancy", () => {
       expect(enriched.root_directory).toBe("subfolder");
       expect(enriched.team_id).toBe("org-alpha");
       expect(enriched.message).toBe("hi");
+    });
+
+    it("resolves duplicate repo fullName strictly within caller's org membership", async () => {
+      mockDbRepoRows = [
+        {
+          id: "repo-alice",
+          fullName: "shared/monorepo",
+          projectId: "project-alpha",
+          userId: "user-alice",
+          rootDirectory: "apps/alice",
+          organizationId: "org-alpha",
+        },
+        {
+          id: "repo-bob",
+          fullName: "shared/monorepo",
+          projectId: "project-beta",
+          userId: "user-bob",
+          rootDirectory: "apps/bob",
+          organizationId: "org-beta",
+        },
+      ];
+      mockProjectOrgs = {
+        "project-alpha": "org-alpha",
+        "project-beta": "org-beta",
+      };
+      mockUserMemberships["user-bob"] = [
+        { organizationId: "org-beta", role: "MEMBER" },
+      ];
+      mockUserProjects["user-bob"] = new Set(["project-beta"]);
+
+      const enriched = await verifyAndEnrichTenancy(
+        { repo_id: "shared/monorepo", message: "status" },
+        { id: "user-bob" },
+      );
+
+      expect(enriched.project_id).toBe("project-beta");
+      expect(enriched.team_id).toBe("org-beta");
+      expect(enriched.user_id).toBe("user-bob");
+      expect(enriched.root_directory).toBe("apps/bob");
     });
   });
 

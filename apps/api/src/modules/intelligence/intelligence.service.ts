@@ -1,4 +1,4 @@
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { StatusCodes } from "http-status-codes";
 import { db as defaultDb } from "@/db";
 import {
@@ -86,39 +86,87 @@ export class IntelligenceService {
       );
     }
 
-    const [repo] = await this.db
-      .select({
-        projectId: connectedRepositories.projectId,
-        userId: connectedRepositories.userId,
-        rootDirectory: connectedRepositories.rootDirectory,
-      })
-      .from(connectedRepositories)
-      .where(eq(connectedRepositories.fullName, repoId))
-      .limit(1);
+    const memberOrgs = await this.db
+      .select({ organizationId: organizationMembers.organizationId })
+      .from(organizationMembers)
+      .where(eq(organizationMembers.userId, user.id));
+    const orgIds = memberOrgs.map((m) => m.organizationId);
 
-    if (!repo) {
+    const candidateRepos =
+      orgIds.length > 0
+        ? await this.db
+            .select({
+              projectId: connectedRepositories.projectId,
+              userId: connectedRepositories.userId,
+              rootDirectory: connectedRepositories.rootDirectory,
+            })
+            .from(connectedRepositories)
+            .innerJoin(
+              projects,
+              sql`${connectedRepositories.projectId}::text = ${projects.id}::text`,
+            )
+            .where(
+              and(
+                eq(connectedRepositories.fullName, repoId),
+                eq(connectedRepositories.isActive, true),
+                inArray(projects.organizationId, orgIds),
+              ),
+            )
+            .orderBy(connectedRepositories.id)
+        : [];
+
+    if (candidateRepos.length === 0) {
+      const [ownedUnmapped] = await this.db
+        .select({
+          projectId: connectedRepositories.projectId,
+        })
+        .from(connectedRepositories)
+        .where(
+          and(
+            eq(connectedRepositories.fullName, repoId),
+            eq(connectedRepositories.userId, user.id),
+            isNull(connectedRepositories.projectId),
+          ),
+        )
+        .limit(1);
+
+      if (ownedUnmapped) {
+        throw new ForbiddenError(
+          `Forbidden: Repository "${repoId}" is not mapped to any project`,
+        );
+      }
+
       throw new ForbiddenError(
         `Forbidden: Repository "${repoId}" not found or access denied`,
       );
     }
 
-    if (!repo.projectId) {
-      throw new ForbiddenError(
-        `Forbidden: Repository "${repoId}" is not mapped to any project`,
-      );
-    }
+    const matchingRepos = body.project_id
+      ? candidateRepos.filter((r) => r.projectId === body.project_id)
+      : candidateRepos;
 
-    if (body.project_id && body.project_id !== repo.projectId) {
+    if (matchingRepos.length === 0) {
       throw new ForbiddenError(
         "Forbidden: project_id does not match repository's assigned project",
       );
     }
 
-    const projectDetails = await this.findProjectForUser(
-      user as User,
-      repo.projectId,
-    );
-    if (!projectDetails) {
+    let selectedRepo: (typeof matchingRepos)[number] | undefined;
+    let projectDetails: Awaited<ReturnType<typeof this.findProjectForUser>> = null;
+    for (const candidate of matchingRepos) {
+      if (!candidate.projectId) continue;
+      const details = await this.findProjectForUser(
+        user as User,
+        candidate.projectId,
+      );
+      if (details) {
+        selectedRepo = candidate;
+        projectDetails = details;
+        break;
+      }
+    }
+
+    if (!selectedRepo || !projectDetails) {
       throw new ForbiddenError(
         "Forbidden: User does not have access to this project",
       );
@@ -128,9 +176,9 @@ export class IntelligenceService {
       ...body,
       repo_id: repoId,
       project_id: projectDetails.project.id,
-      team_id: projectDetails.organization.id || repo.userId || user.id,
+      team_id: projectDetails.organization.id || selectedRepo.userId || user.id,
       user_id: user.id,
-      root_directory: repo.rootDirectory || "",
+      root_directory: selectedRepo.rootDirectory || "",
     };
   }
 
@@ -372,6 +420,9 @@ export class IntelligenceService {
       project_id: tenancy.project_id,
       team_id: tenancy.team_id,
     });
+    if (tenancy.root_directory && tenancy.root_directory.trim()) {
+      params.set("root_directory", tenancy.root_directory.trim());
+    }
     return this.proxyGet(
       `/api/graph-report/${encodeURIComponent(repoId)}?${params.toString()}`,
     );

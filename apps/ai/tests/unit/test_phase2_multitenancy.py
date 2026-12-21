@@ -108,6 +108,35 @@ async def test_get_entire_graph_project_scoping():
 
 
 @pytest.mark.asyncio
+async def test_get_entire_graph_strict_project_and_owner_scoping():
+    """Verify graph reader drops default fallbacks, scopes packages/edges, and avoids cross-owner suffix match."""
+    mock_client = AsyncMock()
+    mock_client.execute_query.side_effect = lambda query, params=None: (
+        [{"types": ["HAS_METHOD", "CALLS", "IMPORTS", "DEPENDS_ON", "EXTENDS", "IMPLEMENTS", "TESTS"]}]
+        if "db.relationshipTypes" in query
+        else []
+    )
+
+    await get_entire_graph(
+        mock_client,
+        repo_id="alice/api",
+        branch="main",
+        project_id="proj_alice",
+    )
+
+    for call in mock_client.execute_query.call_args_list:
+        query, params = call.args[0], call.args[1]
+        if "db.relationshipTypes" in query:
+            continue
+        assert "'default'" not in query, f"Unexpected 'default' project fallback in query:\n{query}"
+        assert params.get("project_id") == "proj_alice", f"Missing project_id param in query:\n{query}"
+        assert "project_id = $project_id" in query, f"Missing project_id predicate in query:\n{query}"
+
+    repo_query = mock_client.execute_query.call_args_list[0].args[0]
+    assert "ENDS WITH" not in repo_query, "owner/repo lookup must use exact case-insensitive match, not ENDS WITH"
+
+
+@pytest.mark.asyncio
 async def test_pipeline_stamps_project_and_team():
     """Verify RepositoryIndexer stamps project_id and team_id on both graph and vector entries."""
     mock_vector = MagicMock()

@@ -176,10 +176,8 @@ export class PRService {
       return this.enrichPRsWithReviewData(prs);
     }
 
-    const ingestedOwnedRepos = ownedRepos.filter(
-      (r) =>
-        this.isRepoIngestedImpl(r.fullName, ingestedNames) ||
-        this.isRepoIngestedImpl(r.name, ingestedNames),
+    const ingestedOwnedRepos = ownedRepos.filter((r) =>
+      this.isRepoIngestedImpl(r.fullName, ingestedNames),
     );
 
     if (ingestedOwnedRepos.length > 0) {
@@ -268,10 +266,8 @@ export class PRService {
       return this.enrichPRsWithReviewData(prs);
     }
 
-    const ingestedProjectRepos = connected.filter(
-      (r) =>
-        this.isRepoIngestedImpl(r.fullName, ingestedNames) ||
-        this.isRepoIngestedImpl(r.name, ingestedNames),
+    const ingestedProjectRepos = connected.filter((r) =>
+      this.isRepoIngestedImpl(r.fullName, ingestedNames),
     );
 
     for (const repo of ingestedProjectRepos) {

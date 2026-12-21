@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 from typing import List, Optional
@@ -47,10 +48,12 @@ class GitHubRetriever:
         if self.vector_client:
             for repo_id in scope.allowed_repo_ids:
                 try:
-                    res = self.vector_client.query(
+                    res = await asyncio.to_thread(
+                        self.vector_client.query,
                         query_texts=[query],
                         n_results=limit,
                         where={"repo": repo_id},
+                        project_id=scope.project_id,
                     )
                     if not res:
                         continue

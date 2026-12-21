@@ -836,12 +836,13 @@ export class GitHubAppService {
             const account = inst.account;
             const matchesGithubId =
               Boolean(userGithubId) &&
-              String(account?.id) === String(userGithubId);
+              account?.id != null &&
+              String(account.id) === String(userGithubId);
             const matchesUsername =
               Boolean(username) &&
               account?.login?.toLowerCase() === username?.toLowerCase();
 
-            if (matchesGithubId || matchesUsername || installations.length === 1) {
+            if (matchesGithubId || matchesUsername) {
               try {
                 syncedInstallationIds.add(instIdStr);
                 const repos = await this.syncInstallationRepositories(
@@ -1166,12 +1167,11 @@ export class GitHubAppService {
   ): boolean {
     if (!repoFullNameOrName || ingestedNames.size === 0) return false;
     const target = repoFullNameOrName.toLowerCase().trim();
-    const shortName = target.includes("/") ? target.split("/")[1]! : target;
+    if (!target) return false;
 
     for (const name of ingestedNames) {
       const n = name.toLowerCase().trim();
-      const s = n.includes("/") ? n.split("/")[1]! : n;
-      if (target === n || target === s || shortName === n || shortName === s) {
+      if (n && target === n) {
         return true;
       }
     }
@@ -1188,7 +1188,7 @@ export class GitHubAppService {
         return;
       }
 
-      let repos = userId
+      const repos = userId
         ? await this.db
             .select()
             .from(connectedRepositories)
@@ -1203,17 +1203,12 @@ export class GitHubAppService {
             .from(connectedRepositories)
             .where(eq(connectedRepositories.isActive, true));
 
-      if (repos.length === 0 && userId) {
-        repos = await this.db
-          .select()
-          .from(connectedRepositories)
-          .where(eq(connectedRepositories.isActive, true));
+      if (repos.length === 0) {
+        return;
       }
 
-      const ingestedRepos = repos.filter(
-        (r) =>
-          this.isRepoIngested(r.fullName, ingestedNames) ||
-          this.isRepoIngested(r.name, ingestedNames),
+      const ingestedRepos = repos.filter((r) =>
+        this.isRepoIngested(r.fullName, ingestedNames),
       );
 
       if (ingestedRepos.length === 0) {

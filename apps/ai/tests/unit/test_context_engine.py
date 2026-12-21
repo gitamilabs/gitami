@@ -271,6 +271,38 @@ async def test_semantic_retriever_filters_foreign_repositories():
     assert "repo_B" not in [r.source.repository_id for r in results]
 
 
+@pytest.mark.asyncio
+async def test_github_retriever_scopes_project_id_and_runs_off_event_loop():
+    import threading
+
+    from src.context.github_retriever import GitHubRetriever
+
+    event_loop_thread = threading.get_ident()
+    observed = {}
+
+    def fake_query(**kwargs):
+        observed["thread_id"] = threading.get_ident()
+        observed["kwargs"] = kwargs
+        return {
+            "ids": [["pr_1"]],
+            "documents": [["Fix auth bug"]],
+            "metadatas": [[{"content_type": "pr", "pr_id": "42", "repo": "alice/api"}]],
+        }
+
+    mock_vec = MagicMock()
+    mock_vec.query.side_effect = fake_query
+
+    retriever = GitHubRetriever(vector_client=mock_vec)
+    scope = AuthorizedScope(project_id="proj-alpha", allowed_repo_ids={"alice/api"})
+
+    items = await retriever.retrieve("auth bug", scope=scope, limit=3)
+
+    assert len(items) == 1
+    assert observed["kwargs"]["project_id"] == "proj-alpha"
+    assert observed["kwargs"]["where"] == {"repo": "alice/api"}
+    assert observed["thread_id"] != event_loop_thread, "vector_client.query must run in asyncio.to_thread"
+
+
 # ── 8. Source Retriever Commit Consistency ──────────────────────────────────
 
 
