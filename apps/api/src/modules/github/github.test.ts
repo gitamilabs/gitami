@@ -517,4 +517,99 @@ describe("GitHub Module", () => {
       expect(okBody.data.handled).toBe(true);
     });
   });
+
+  describe("Slice 6: Multi-Tenant Installation & Ingestion Scoping", () => {
+    it("syncUserInstallations does not claim a sole installation belonging to another account", async () => {
+      const { db } = createMockGitHubDb({
+        selectQueue: [[]], // user has zero existing installations
+      });
+
+      const requestedUrls: string[] = [];
+      const fetchMock: FetchFn = async (url) => {
+        requestedUrls.push(String(url));
+        if (String(url).includes("/app/installations?per_page=100")) {
+          return new Response(
+            JSON.stringify([
+              {
+                id: 99999,
+                account: { id: 2002, login: "bob" },
+                target_type: "User",
+              },
+            ]),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 404 });
+      };
+
+      const service = new GitHubAppService({ db, fetch: fetchMock });
+      // Override getAppJwt to avoid needing real RSA keys in unit test
+      (service as unknown as { getAppJwt: () => Promise<string> }).getAppJwt =
+        async () => "fake-jwt";
+
+      const synced = await service.syncUserInstallations(
+        "user-alice",
+        "1001",
+        "alice",
+      );
+
+      expect(synced).toEqual([]);
+      expect(
+        requestedUrls.some((u) => u.includes("/app/installations/99999")),
+      ).toBe(false);
+    });
+
+    it("isRepoIngested matches strictly on normalized fullName and rejects bare/cross-owner collisions", () => {
+      const service = new GitHubAppService();
+      const ingested = new Set(["alice/api", "org/Core-Service"]);
+
+      expect(service.isRepoIngested("alice/api", ingested)).toBe(true);
+      expect(service.isRepoIngested("  ALICE/API  ", ingested)).toBe(true);
+      expect(service.isRepoIngested("org/core-service", ingested)).toBe(true);
+
+      // Must NEVER match another owner's repo with the same short name
+      expect(service.isRepoIngested("bob/api", ingested)).toBe(false);
+      // Must NEVER match a bare short name
+      expect(service.isRepoIngested("api", ingested)).toBe(false);
+      expect(service.isRepoIngested("core-service", ingested)).toBe(false);
+      // Must NEVER match an ingested bare name against a full owner/repo
+      expect(service.isRepoIngested("bob/api", new Set(["api"]))).toBe(false);
+    });
+
+    it("syncAllConnectedPullRequests returns early when user owns zero connected repos instead of falling back globally", async () => {
+      let selectCalls = 0;
+      const db = {
+        select: () => {
+          selectCalls += 1;
+          const result =
+            selectCalls === 1
+              ? [] // user's own active repos -> EMPTY
+              : [makeRepository({ fullName: "bob/secret-repo", userId: "user-bob" })];
+          const chain = {
+            from: () => chain,
+            where: () => Promise.resolve(result),
+          };
+          return chain;
+        },
+      } as unknown as GitHubDatabase;
+
+      const syncedRepos: string[] = [];
+      const fetchAIService: FetchAIServiceFn = async () =>
+        new Response(
+          JSON.stringify({ repos: ["bob/secret-repo"] }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+
+      const service = new GitHubAppService({ db, fetchAIService });
+      service.syncPullRequestsForRepo = async (repoFullName) => {
+        syncedRepos.push(repoFullName);
+        return [];
+      };
+
+      await service.syncAllConnectedPullRequests("user-alice");
+
+      expect(selectCalls).toBe(1);
+      expect(syncedRepos).toEqual([]);
+    });
+  });
 });

@@ -257,13 +257,16 @@ async def _resolve_canonical_repo(
     assembly: _GraphAssembly,
 ) -> Tuple[str, str, Dict[str, Any]]:
     """Resolve the canonical Repository node and register its aliases."""
+    match_clause = (
+        "toLower(r.repo_id) = toLower($repo_id)"
+        if "/" in repo_id
+        else "(toLower(r.repo_id) = toLower($repo_id) OR toLower(r.repo_id) ENDS WITH '/' + toLower($repo_id))"
+    )
     repo_records = await client.execute_query(
-        """
+        f"""
         MATCH (r:Repository)
-        WHERE (toLower(r.repo_id) = toLower($repo_id)
-           OR toLower(r.repo_id) ENDS WITH '/' + toLower($repo_id)
-           OR toLower($repo_id) ENDS WITH '/' + toLower(r.repo_id))
-           AND ($project_id IS NULL OR r.project_id = $project_id OR r.project_id = 'default')
+        WHERE {match_clause}
+          AND ($project_id IS NULL OR r.project_id = $project_id)
         RETURN r.repo_id AS canonical_id, r.uid AS id, properties(r) AS props
         LIMIT 1
         """,
@@ -305,7 +308,7 @@ async def _fetch_directory_nodes(
     dir_query = """
     MATCH (d:Directory)
     WHERE toLower(d.repo_id) = toLower($canonical_repo_id)
-      AND ($project_id IS NULL OR d.project_id = $project_id OR d.project_id = 'default')
+      AND ($project_id IS NULL OR d.project_id = $project_id)
       AND ($clean_root IS NULL OR d.path = $clean_root OR d.path STARTS WITH ($clean_root + '/') OR $clean_root STARTS WITH (d.path + '/'))
     RETURN d.uid AS uid, d.path AS path, COALESCE(d.name, split(d.path, '/')[-1]) AS label,
            COALESCE(d.depth, size(split(d.path, '/'))) AS depth, properties(d) AS props
@@ -354,7 +357,7 @@ async def _fetch_file_nodes(
     MATCH (f:File)
     WHERE toLower(f.repo_id) = toLower($canonical_repo_id)
       AND (f.branch IS NULL OR f.branch = $branch OR ($branch = '' AND f.branch = 'main'))
-      AND ($project_id IS NULL OR f.project_id = $project_id OR f.project_id = 'default')
+      AND ($project_id IS NULL OR f.project_id = $project_id)
       AND ($clean_root IS NULL OR f.file_path = $clean_root OR f.file_path STARTS WITH ($clean_root + '/'))
     RETURN f.file_path AS id,
            split(f.file_path, '/')[-1] AS label,
@@ -416,7 +419,7 @@ async def _fetch_symbol_nodes(
     WHERE {sym_pred}
       AND toLower(s.repo_id) = toLower($canonical_repo_id)
       AND (s.branch IS NULL OR s.branch = $branch OR ($branch = '' AND s.branch = 'main'))
-      AND ($project_id IS NULL OR s.project_id = $project_id OR s.project_id = 'default')
+      AND ($project_id IS NULL OR s.project_id = $project_id)
       AND NOT (s.name STARTS WITH "{{" OR s.name STARTS WITH "[" OR s.name CONTAINS ",")
       AND ($clean_root IS NULL OR s.file_path IS NULL OR s.file_path = $clean_root OR s.file_path STARTS WITH ($clean_root + '/'))
     RETURN COALESCE(s.qualified_name, s.uid, s.name) AS id,
@@ -488,15 +491,19 @@ async def _fetch_package_nodes(
     client: Neo4jClient,
     canonical_repo_id: str,
     assembly: _GraphAssembly,
+    project_id: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """Fetch external Package nodes imported by the repository."""
     pkg_query = """
     MATCH (p:Package)
     WHERE toLower(p.repo_id) = toLower($canonical_repo_id)
+      AND ($project_id IS NULL OR p.project_id = $project_id)
     RETURN COALESCE(p.uid, p.name) AS id, p.name AS label, properties(p) AS props
     LIMIT 100
     """
-    pkg_records = await client.execute_query(pkg_query, {"canonical_repo_id": canonical_repo_id})
+    pkg_records = await client.execute_query(
+        pkg_query, {"canonical_repo_id": canonical_repo_id, "project_id": project_id}
+    )
     nodes: List[Dict[str, Any]] = []
     for r in pkg_records:
         pid = r["id"]
@@ -540,6 +547,7 @@ async def _fetch_graph_edges(
     max_nodes: int,
     assembly: _GraphAssembly,
     branch: Optional[str] = None,
+    project_id: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """Fetch all structural and semantic edges between resolved graph nodes."""
     edges: List[Dict[str, Any]] = []
@@ -558,6 +566,8 @@ async def _fetch_graph_edges(
     WHERE (src:Repository OR src:Directory)
       AND (dst:Directory OR dst:File)
       AND toLower(src.repo_id) = toLower($canonical_repo_id)
+      AND ($project_id IS NULL OR src.project_id = $project_id)
+      AND ($project_id IS NULL OR dst.project_id = $project_id)
     RETURN COALESCE(src.path, src.uid) AS source,
            COALESCE(dst.path, dst.file_path, dst.uid) AS target,
            "CONTAINS" AS relation,
@@ -565,7 +575,8 @@ async def _fetch_graph_edges(
     LIMIT $limit
     """
     for r in await client.execute_query(
-        contains_query, {"canonical_repo_id": canonical_repo_id, "limit": max_nodes * 2}
+        contains_query,
+        {"canonical_repo_id": canonical_repo_id, "project_id": project_id, "limit": max_nodes * 2},
     ):
         add_edge(r["source"], r["target"], r["relation"], r.get("props"))
 
@@ -573,13 +584,16 @@ async def _fetch_graph_edges(
     MATCH (f:File)-[:DEFINES]->(s)
     WHERE toLower(f.repo_id) = toLower($canonical_repo_id)
       AND toLower(s.repo_id) = toLower($canonical_repo_id)
+      AND ($project_id IS NULL OR f.project_id = $project_id)
+      AND ($project_id IS NULL OR s.project_id = $project_id)
       AND ($branch IS NULL OR $branch = '' OR f.branch = $branch OR f.branch IS NULL)
       AND ($branch IS NULL OR $branch = '' OR s.branch = $branch OR s.branch IS NULL)
     RETURN f.file_path AS source, COALESCE(s.qualified_name, s.uid, s.name) AS target, "DEFINES" AS relation
     LIMIT $limit
     """
     for r in await client.execute_query(
-        defines_query, {"canonical_repo_id": canonical_repo_id, "branch": branch, "limit": max_nodes * 2}
+        defines_query,
+        {"canonical_repo_id": canonical_repo_id, "branch": branch, "project_id": project_id, "limit": max_nodes * 2},
     ):
         add_edge(r["source"], r["target"], r["relation"])
 
@@ -592,6 +606,8 @@ async def _fetch_graph_edges(
             MATCH (c:Class)-[r:HAS_METHOD]->(m:Method)
             WHERE toLower(c.repo_id) = toLower($canonical_repo_id)
               AND toLower(m.repo_id) = toLower($canonical_repo_id)
+              AND ($project_id IS NULL OR c.project_id = $project_id)
+              AND ($project_id IS NULL OR m.project_id = $project_id)
               AND ($branch IS NULL OR $branch = '' OR c.branch = $branch OR c.branch IS NULL)
               AND ($branch IS NULL OR $branch = '' OR m.branch = $branch OR m.branch IS NULL)
             RETURN COALESCE(c.qualified_name, c.uid, c.name) AS source,
@@ -608,6 +624,8 @@ async def _fetch_graph_edges(
             MATCH (s1)-[r:CALLS]->(s2)
             WHERE toLower(s1.repo_id) = toLower($canonical_repo_id)
               AND toLower(s2.repo_id) = toLower($canonical_repo_id)
+              AND ($project_id IS NULL OR s1.project_id = $project_id)
+              AND ($project_id IS NULL OR s2.project_id = $project_id)
               AND ($branch IS NULL OR $branch = '' OR s1.branch = $branch OR s1.branch IS NULL)
               AND ($branch IS NULL OR $branch = '' OR s2.branch = $branch OR s2.branch IS NULL)
             RETURN COALESCE(s1.qualified_name, s1.file_path, s1.uid, s1.name) AS source,
@@ -624,6 +642,8 @@ async def _fetch_graph_edges(
             MATCH (f1:File)-[r:IMPORTS|DEPENDS_ON_FILE]->(f2:File)
             WHERE toLower(f1.repo_id) = toLower($canonical_repo_id)
               AND toLower(f2.repo_id) = toLower($canonical_repo_id)
+              AND ($project_id IS NULL OR f1.project_id = $project_id)
+              AND ($project_id IS NULL OR f2.project_id = $project_id)
               AND ($branch IS NULL OR $branch = '' OR f1.branch = $branch OR f1.branch IS NULL)
               AND ($branch IS NULL OR $branch = '' OR f2.branch = $branch OR f2.branch IS NULL)
               AND f1.file_path <> f2.file_path
@@ -638,6 +658,8 @@ async def _fetch_graph_edges(
             MATCH (f:File)-[r:DEPENDS_ON]->(p:Package)
             WHERE toLower(f.repo_id) = toLower($canonical_repo_id)
               AND toLower(p.repo_id) = toLower($canonical_repo_id)
+              AND ($project_id IS NULL OR f.project_id = $project_id)
+              AND ($project_id IS NULL OR p.project_id = $project_id)
               AND ($branch IS NULL OR $branch = '' OR f.branch = $branch OR f.branch IS NULL)
             RETURN f.file_path AS source, COALESCE(p.uid, p.name) AS target, "DEPENDS_ON" AS relation, properties(r) AS props
             LIMIT $limit
@@ -650,6 +672,8 @@ async def _fetch_graph_edges(
             MATCH (c1:Class)-[r:EXTENDS]->(c2:Class)
             WHERE toLower(c1.repo_id) = toLower($canonical_repo_id)
               AND toLower(c2.repo_id) = toLower($canonical_repo_id)
+              AND ($project_id IS NULL OR c1.project_id = $project_id)
+              AND ($project_id IS NULL OR c2.project_id = $project_id)
               AND ($branch IS NULL OR $branch = '' OR c1.branch = $branch OR c1.branch IS NULL)
               AND ($branch IS NULL OR $branch = '' OR c2.branch = $branch OR c2.branch IS NULL)
             RETURN COALESCE(c1.qualified_name, c1.uid, c1.name) AS source,
@@ -666,6 +690,8 @@ async def _fetch_graph_edges(
             MATCH (c:Class)-[r:IMPLEMENTS]->(i:Interface)
             WHERE toLower(c.repo_id) = toLower($canonical_repo_id)
               AND toLower(i.repo_id) = toLower($canonical_repo_id)
+              AND ($project_id IS NULL OR c.project_id = $project_id)
+              AND ($project_id IS NULL OR i.project_id = $project_id)
               AND ($branch IS NULL OR $branch = '' OR c.branch = $branch OR c.branch IS NULL)
               AND ($branch IS NULL OR $branch = '' OR i.branch = $branch OR i.branch IS NULL)
             RETURN COALESCE(c.qualified_name, c.uid, c.name) AS source,
@@ -682,6 +708,8 @@ async def _fetch_graph_edges(
             MATCH (t:Test)-[r:TESTS]->(tgt)
             WHERE toLower(t.repo_id) = toLower($canonical_repo_id)
               AND toLower(tgt.repo_id) = toLower($canonical_repo_id)
+              AND ($project_id IS NULL OR t.project_id = $project_id)
+              AND ($project_id IS NULL OR tgt.project_id = $project_id)
               AND ($branch IS NULL OR $branch = '' OR t.branch = $branch OR t.branch IS NULL)
               AND ($branch IS NULL OR $branch = '' OR tgt.branch = $branch OR tgt.branch IS NULL)
             RETURN COALESCE(t.qualified_name, t.uid, t.name) AS source,
@@ -698,7 +726,7 @@ async def _fetch_graph_edges(
         if any(name in existing_rel_types for name in spec.rel_names):
             records = await client.execute_query(
                 spec.query,
-                {"canonical_repo_id": canonical_repo_id, "branch": branch, "limit": spec.limit},
+                {"canonical_repo_id": canonical_repo_id, "branch": branch, "project_id": project_id, "limit": spec.limit},
             )
             for r in records:
                 add_edge(r["source"], r["target"], r["relation"], r.get("props"))
@@ -828,9 +856,11 @@ async def get_entire_graph(
     nodes.extend(
         await _fetch_symbol_nodes(client, canonical_repo_id, branch, project_id, clean_root, max_nodes, assembly)
     )
-    nodes.extend(await _fetch_package_nodes(client, canonical_repo_id, assembly))
+    nodes.extend(await _fetch_package_nodes(client, canonical_repo_id, assembly, project_id=project_id))
 
-    edges = await _fetch_graph_edges(client, canonical_repo_id, max_nodes, assembly, branch=branch)
+    edges = await _fetch_graph_edges(
+        client, canonical_repo_id, max_nodes, assembly, branch=branch, project_id=project_id
+    )
     _synthesize_containment_edges(nodes, edges, assembly.node_ids, repo_uid, clean_root)
     return _finalize_graph_nodes_and_stats(nodes, edges, repo_uid)
 

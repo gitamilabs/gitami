@@ -132,3 +132,26 @@ def test_graph_report_route_returns_in_memory_markdown_without_tmp_leak():
 
     # Invariant: zero disk files created in /tmp
     assert not leak_dir.exists(), f"Expected no temporary files under {leak_dir}, but directory was created!"
+
+
+def test_graph_report_route_forwards_project_id_and_root_directory():
+    """Verify GET /api/graph-report/{repo_id} forwards project_id and root_directory to get_entire_graph."""
+    mock_graph_client = AsyncMock()
+    mock_get_entire_graph = AsyncMock(return_value={"nodes": SAMPLE_NODES, "edges": SAMPLE_EDGES})
+    with (
+        patch("src.web.routes.graph.get_shared_graph_client", AsyncMock(return_value=mock_graph_client)),
+        patch("src.web.routes.graph.get_entire_graph", mock_get_entire_graph),
+    ):
+        client = TestClient(app)
+        response = client.get(
+            "/api/graph-report/org/repo?branch=dev&project_id=proj-123&root_directory=apps/web"
+        )
+
+    assert response.status_code == 200
+    mock_get_entire_graph.assert_awaited_once_with(
+        mock_graph_client,
+        repo_id="org/repo",
+        branch="dev",
+        project_id="proj-123",
+        root_directory="apps/web",
+    )

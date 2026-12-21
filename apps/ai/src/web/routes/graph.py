@@ -51,13 +51,24 @@ async def get_graph_data(
 
 
 @router.get("/api/graph-report/{repo_id:path}")
-async def get_graph_report(repo_id: str, branch: str = "main"):
+async def get_graph_report(
+    repo_id: str,
+    branch: str = "main",
+    project_id: Optional[str] = None,
+    root_directory: Optional[str] = None,
+):
     """
     Generates and returns the Graphify architectural report (GRAPH_REPORT.md).
     Runs community clustering, god node detection, and import cycle analysis.
     """
     graph_client = await get_shared_graph_client()
-    graph_data = await get_entire_graph(graph_client, repo_id=repo_id, branch=branch)
+    graph_data = await get_entire_graph(
+        graph_client,
+        repo_id=repo_id,
+        branch=branch,
+        project_id=project_id,
+        root_directory=root_directory,
+    )
     G = build_networkx_graph(graph_data)
 
     communities = cluster_graph(G)
