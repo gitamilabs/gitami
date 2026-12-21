@@ -251,7 +251,7 @@ export default function BuildsPage() {
     if (!token || !activeProject) return;
     setIsRefreshing(true);
     try {
-      await fetchProjectBuilds(token, activeProject.id);
+      await fetchProjectBuilds(token, activeProject.id, true);
     } finally {
       setIsRefreshing(false);
     }
@@ -316,7 +316,7 @@ export default function BuildsPage() {
     try {
       await cancelBuild(token, selectedBuild.id);
       if (activeProject) {
-        await fetchProjectBuilds(token, activeProject.id);
+        await fetchProjectBuilds(token, activeProject.id, true);
       }
     } catch (err) {
       console.error("Failed to cancel build:", err);

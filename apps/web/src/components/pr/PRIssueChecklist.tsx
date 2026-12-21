@@ -12,8 +12,76 @@ import {
   Code2,
   Layers,
   Wrench,
+  FlaskConical,
+  Bot,
+  BookOpen,
 } from "lucide-react";
 import { PRIssueItem } from "@/lib/types";
+
+export function getCategoryBadgeMeta(cat: string): { label: string; color: string } {
+  switch (cat.toLowerCase()) {
+    case "security":
+      return {
+        label: "Security Vulnerability",
+        color: "bg-rose-500/10 text-rose-400 border-rose-500/20",
+      };
+    case "bug":
+      return {
+        label: "Bug / Defect",
+        color: "bg-amber-500/10 text-amber-400 border-amber-500/20",
+      };
+    case "logical_error":
+      return {
+        label: "Logical Error",
+        color: "bg-purple-500/10 text-purple-400 border-purple-500/20",
+      };
+    case "logic":
+      return {
+        label: "Logic Issue",
+        color: "bg-purple-500/10 text-purple-400 border-purple-500/20",
+      };
+    case "blast_radius":
+      return {
+        label: "Blast Radius Risk",
+        color: "bg-red-500/10 text-red-400 border-red-500/20",
+      };
+    case "test_gap":
+      return {
+        label: "Test Gap",
+        color: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
+      };
+    case "ai_code":
+      return {
+        label: "AI-Generated Code",
+        color: "bg-indigo-500/10 text-indigo-400 border-indigo-500/20",
+      };
+    case "convention":
+      return {
+        label: "Convention",
+        color: "bg-zinc-500/10 text-zinc-300 border-zinc-500/20",
+      };
+    default:
+      return {
+        label: cat.toUpperCase(),
+        color: "bg-blue-500/10 text-blue-400 border-blue-500/20",
+      };
+  }
+}
+
+export function getSeverityBadge(sev: string): string {
+  switch (sev.toLowerCase()) {
+    case "blocking":
+    case "error":
+    case "critical":
+      return "bg-rose-500/20 text-rose-300 font-bold border-rose-500/40";
+    case "warning":
+      return "bg-amber-500/20 text-amber-300 font-semibold border-amber-500/40";
+    case "suggestion":
+    case "info":
+    default:
+      return "bg-blue-500/20 text-blue-300 font-medium border-blue-500/40";
+  }
+}
 
 interface PRIssueChecklistProps {
   issues: PRIssueItem[];
@@ -64,49 +132,25 @@ export const PRIssueChecklist: React.FC<PRIssueChecklistProps> = ({
   };
 
   const getCategoryBadge = (cat: string) => {
+    const meta = getCategoryBadgeMeta(cat);
     switch (cat.toLowerCase()) {
       case "security":
-        return {
-          icon: <ShieldAlert className="w-3.5 h-3.5" />,
-          label: "Security Vulnerability",
-          color: "bg-rose-500/10 text-rose-400 border-rose-500/20",
-        };
+        return { icon: <ShieldAlert className="w-3.5 h-3.5" />, ...meta };
       case "bug":
-        return {
-          icon: <Bug className="w-3.5 h-3.5" />,
-          label: "Bug / Defect",
-          color: "bg-amber-500/10 text-amber-400 border-amber-500/20",
-        };
+        return { icon: <Bug className="w-3.5 h-3.5" />, ...meta };
       case "logical_error":
-        return {
-          icon: <Code2 className="w-3.5 h-3.5" />,
-          label: "Logical Error",
-          color: "bg-purple-500/10 text-purple-400 border-purple-500/20",
-        };
+      case "logic":
+        return { icon: <Code2 className="w-3.5 h-3.5" />, ...meta };
       case "blast_radius":
-        return {
-          icon: <Layers className="w-3.5 h-3.5" />,
-          label: "Blast Radius Risk",
-          color: "bg-red-500/10 text-red-400 border-red-500/20",
-        };
+        return { icon: <Layers className="w-3.5 h-3.5" />, ...meta };
+      case "test_gap":
+        return { icon: <FlaskConical className="w-3.5 h-3.5" />, ...meta };
+      case "ai_code":
+        return { icon: <Bot className="w-3.5 h-3.5" />, ...meta };
+      case "convention":
+        return { icon: <BookOpen className="w-3.5 h-3.5" />, ...meta };
       default:
-        return {
-          icon: <FileCode className="w-3.5 h-3.5" />,
-          label: cat.toUpperCase(),
-          color: "bg-blue-500/10 text-blue-400 border-blue-500/20",
-        };
-    }
-  };
-
-  const getSeverityBadge = (sev: string) => {
-    switch (sev.toLowerCase()) {
-      case "error":
-      case "critical":
-        return "bg-rose-500/20 text-rose-300 font-bold border-rose-500/40";
-      case "warning":
-        return "bg-amber-500/20 text-amber-300 font-semibold border-amber-500/40";
-      default:
-        return "bg-blue-500/20 text-blue-300 font-medium border-blue-500/40";
+        return { icon: <FileCode className="w-3.5 h-3.5" />, ...meta };
     }
   };
 
@@ -158,7 +202,7 @@ export const PRIssueChecklist: React.FC<PRIssueChecklistProps> = ({
           >
             {isFixing ? (
               <>
-                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
                 <span>Launching AI Fix Agent...</span>
               </>
             ) : (

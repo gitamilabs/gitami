@@ -6,15 +6,22 @@ import { Loader2, CheckCircle2, AlertCircle } from "lucide-react";
 import { useAuthStore } from "../../../store/authStore";
 import { useTeamStore } from "../../../store/teamStore";
 import { githubApi } from "../../../lib/api";
+import { decodeJwtPayload } from "../../../lib/jwt";
 
 function GitHubCallbackContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { token } = useAuthStore();
+  const { token, isInitialized, initialize } = useAuthStore();
   const { fetchTeams } = useTeamStore();
 
   const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
   const [errorMessage, setErrorMessage] = useState("");
+
+  useEffect(() => {
+    if (!isInitialized) {
+      initialize();
+    }
+  }, [isInitialized, initialize]);
 
   useEffect(() => {
     const installationId = searchParams.get("installation_id");
@@ -28,8 +35,13 @@ function GitHubCallbackContent() {
       return;
     }
 
+    if (!isInitialized) {
+      return;
+    }
+
     if (!token) {
-      // If token not yet loaded from localStorage, wait for next tick
+      setStatus("error");
+      setErrorMessage("Authentication required to finish connecting GitHub repositories.");
       return;
     }
 
@@ -48,22 +60,14 @@ function GitHubCallbackContent() {
 
         // If state was provided, decode team and project context
         if (state) {
-          try {
-            // State is a base64/JWT token; decode payload safely in browser
-            const payloadBase64 = state.split(".")[1];
-            if (payloadBase64) {
-              const decodedJson = JSON.parse(atob(payloadBase64));
-              if (decodedJson.teamSlug && decodedJson.projectSlug) {
-                setTimeout(() => {
-                  router.replace(
-                    `/${decodedJson.teamSlug}/${decodedJson.projectSlug}/repositories?installed=true`
-                  );
-                }, 800);
-                return;
-              }
-            }
-          } catch {
-            // ignore decoding error
+          const decodedJson = decodeJwtPayload<{ teamSlug?: string; projectSlug?: string }>(state);
+          if (decodedJson?.teamSlug && decodedJson?.projectSlug) {
+            setTimeout(() => {
+              router.replace(
+                `/${decodedJson.teamSlug}/${decodedJson.projectSlug}/repositories?installed=true`
+              );
+            }, 800);
+            return;
           }
         }
 
@@ -79,7 +83,7 @@ function GitHubCallbackContent() {
     };
 
     processSync();
-  }, [searchParams, token, fetchTeams, router]);
+  }, [searchParams, token, isInitialized, fetchTeams, router]);
 
   return (
     <div className="min-h-[75vh] flex items-center justify-center p-4">

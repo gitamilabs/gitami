@@ -35,12 +35,15 @@ function PRReviewContent() {
   const [isFixingPR, setIsFixingPR] = useState<boolean>(false);
   const [isDeletingPR, setIsDeletingPR] = useState<boolean>(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const projectRepos = activeProject?.repositories || [];
 
   const loadPRs = useCallback(async () => {
     setIsLoading(true);
     setActionError(null);
+    setLoadError(null);
     try {
       const repoFilter = selectedRepoFilter === "all" ? undefined : selectedRepoFilter;
       const targetProjectIdentifier = activeProject?.id || projectSlug;
@@ -54,6 +57,7 @@ function PRReviewContent() {
       }
     } catch (err: any) {
       console.warn("Could not load pull requests:", err);
+      setLoadError(err?.message || "Failed to load pull requests");
     } finally {
       setIsLoading(false);
     }
@@ -66,12 +70,23 @@ function PRReviewContent() {
   const handleEvaluate = async (prId: string) => {
     setIsEvaluatingPR(true);
     setActionError(null);
+    setNotice(null);
     try {
       const res = await prApi.reviewPullRequest(prId, token || undefined);
-      if (res.pullRequest) {
-        setSelectedPR(res.pullRequest);
+      if (res.status === "skipped_ai_fix") {
+        setNotice(res.reason || "Review skipped for AI-generated fix PR.");
+        return;
+      }
+      if (res.pullRequest && res.pullRequest.id) {
+        const updatedPr = res.pullRequest;
+        setSelectedPR(updatedPr);
         setPullRequestsList((prev) =>
-          prev.map((pr) => (pr.id === prId ? res.pullRequest : pr))
+          prev.map((pr) => (pr.id === prId ? updatedPr : pr))
+        );
+      } else if ((res.pullRequest as { status?: string } | undefined)?.status === "skipped_ai_fix") {
+        setNotice(
+          (res.pullRequest as { reason?: string } | undefined)?.reason ||
+            "Review skipped for AI-generated fix PR."
         );
       }
     } catch (err: any) {
@@ -89,7 +104,9 @@ function PRReviewContent() {
       await loadPRs();
       return { fixPrUrl: res.fixPrUrl };
     } catch (err: any) {
-      setActionError(err.message || "Failed to execute auto-fix");
+      console.error("Failed to execute auto-fix:", err);
+      setActionError(err?.message || "Failed to execute auto-fix");
+      throw err;
     } finally {
       setIsFixingPR(false);
     }
@@ -183,6 +200,13 @@ function PRReviewContent() {
         </div>
       </div>
 
+      {notice && (
+        <div className="p-3 rounded-md bg-purple-950/30 border border-purple-700/40 text-purple-200 text-xs flex items-center gap-2 font-mono">
+          <AlertCircle className="w-4 h-4 shrink-0 text-purple-400" />
+          <span>{notice}</span>
+        </div>
+      )}
+
       {actionError && (
         <div className="p-3 rounded-md bg-rose-950/30 border border-rose-800/50 text-rose-300 text-xs flex items-center gap-2 font-mono">
           <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
@@ -192,6 +216,25 @@ function PRReviewContent() {
 
       {isLoading ? (
         <PRSkeleton />
+      ) : loadError && pullRequestsList.length === 0 ? (
+        <div className="py-16 text-center space-y-4 max-w-md mx-auto">
+          <div className="w-12 h-12 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center mx-auto text-rose-400">
+            <AlertCircle className="w-6 h-6 text-rose-400" />
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-white">Failed to load pull requests</h3>
+            <p className="text-xs text-rose-300 font-mono mt-1">{loadError}</p>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={loadPRs}
+            leftIcon={<RefreshCw className="w-3 h-3 text-zinc-400" />}
+            className="rounded-md text-xs font-mono"
+          >
+            Retry
+          </Button>
+        </div>
       ) : pullRequestsList.length === 0 ? (
         <div className="py-16 text-center space-y-4 max-w-md mx-auto">
           <div className="w-12 h-12 rounded-xl bg-[#11131a] border border-white/[0.06] flex items-center justify-center mx-auto text-zinc-400">
