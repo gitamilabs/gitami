@@ -291,23 +291,28 @@ class ReviewAgent(BaseAgent):
                 )
             )
 
-        # 7. LLM Deep Review for Bugs & Logic Flaws
+        # 7. LLM Deep Review for Security, Bugs & Logic Flaws
         worker_prompt = (
             f"Repository: {repo_id}\n"
             f"PR #{pr_number}: {title}\n"
             f"Modified Files: {changed_files}\n"
             f"Modified Symbols: {changed_symbols}\n\n"
-            f"Diff (first 6000 chars):\n{diff_text[:6000]}\n\n"
-            "Analyze the code diff for subtle logic errors, missing null guards, and edge case failures. "
-            "Return valid JSON:\n"
-            '{"issues": [{"title": "...", "description": "...", "severity": "warning", "file_path": "...", "line": 1, "suggested_fix": "..."}]}'
+            f"Diff (first 16000 chars):\n{diff_text[:16000]}\n\n"
+            "Analyze the code diff carefully for:\n"
+            "- Security vulnerabilities (auth bypass, missing auth middleware, SSRF, injection, mass assignment, PII exposure, cache key collisions)\n"
+            "- Data integrity, concurrency, and reliability bugs (unbounded caches/Promise.all, swallowed errors, premature counters, stale cache keys)\n"
+            "- Subtle logic errors, missing null guards, and edge case failures\n"
+            "Use severity \"blocking\" for security vulnerabilities, auth bypasses, data leaks, or severe data corruption bugs; \"warning\" for reliability/edge-case risks.\n"
+            "Return ONLY valid JSON:\n"
+            '{"issues": [{"title": "...", "description": "...", "severity": "blocking|warning", "file_path": "...", "line": 1, "suggested_fix": "..."}]}'
         )
         worker_system = (
-            "You are an expert static analysis code reviewer. Detect non-trivial bugs and return structured JSON."
+            "You are an expert application security and static analysis code reviewer. "
+            "Detect concrete security, auth, reliability, and logic bugs across the diff and return structured JSON only."
         )
         worker_raw = ""
         try:
-            worker_raw = await self.llm_client.run_worker(worker_prompt, worker_system)
+            worker_raw = await self.llm_client.run_worker(worker_prompt, worker_system, json_mode=True)
         except LLMUnavailableError as e:
             logger.warning(f"LLM deep diff review unavailable for PR #{pr_number}: {e}")
             checks_degraded.append("llm_deep_review")
@@ -329,9 +334,9 @@ class ReviewAgent(BaseAgent):
 
         if worker_raw:
             parsed_worker = parse_llm_json(worker_raw)
-            if isinstance(parsed_worker, dict) and "issues" in parsed_worker:
+            if isinstance(parsed_worker, dict) and isinstance(parsed_worker.get("issues"), list):
                 for item in parsed_worker["issues"]:
-                    sev = item.get("severity", "warning").lower()
+                    sev = str(item.get("severity", "warning")).lower()
                     checklist.append(
                         ChecklistItem(
                             id=str(uuid.uuid4()),
@@ -344,6 +349,11 @@ class ReviewAgent(BaseAgent):
                             suggested_fix=item.get("suggested_fix", "Review logic boundary condition."),
                         )
                     )
+            else:
+                logger.warning(f"LLM deep diff review returned unparseable JSON for PR #{pr_number}")
+                checks_degraded.append("llm_deep_review_parse")
+        elif "llm_deep_review" not in checks_degraded:
+            checks_degraded.append("llm_deep_review_empty")
 
         # 8. Compute Deterministic Risk Score (0 - 100)
         risk = 15  # baseline

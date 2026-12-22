@@ -45,10 +45,10 @@ function GraphPageContent() {
   const repoParam = searchParams.get("repo");
 
   const token = useAuthStore((s) => s.token);
-  const getActiveProject = useProjectStore((s) => s.getActiveProject);
+  const activeProject = useProjectStore(
+    (s) => s.activeProject || s.projects[0] || null,
+  );
   const startBuild = useBuildStore((s) => s.startBuild);
-
-  const activeProject = getActiveProject();
   const activeProjectId = activeProject?.id;
   const repos = activeProject?.repositories || [];
 
@@ -426,8 +426,62 @@ function GraphPageContent() {
                 </p>
               </div>
             ) : (
-              <div className="prose prose-invert prose-xs max-w-none bg-[#11131a] p-8 rounded-xl border border-white/[0.06] font-sans leading-relaxed">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>
+              <div className="max-w-none bg-[#11131a] p-8 rounded-xl border border-white/[0.06] font-sans text-sm text-zinc-300 leading-relaxed space-y-3">
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  components={{
+                    h1: ({ children }) => (
+                      <h1 className="text-xl font-semibold text-white tracking-tight pb-3 mb-4 border-b border-white/[0.08]">
+                        {children}
+                      </h1>
+                    ),
+                    h2: ({ children }) => (
+                      <h2 className="text-sm font-semibold uppercase tracking-wider text-indigo-300 pt-5 pb-1.5 border-b border-white/[0.05]">
+                        {children}
+                      </h2>
+                    ),
+                    h3: ({ children }) => (
+                      <h3 className="text-sm font-semibold text-white pt-3">{children}</h3>
+                    ),
+                    p: ({ children }) => (
+                      <p className="text-xs text-zinc-300 leading-relaxed">{children}</p>
+                    ),
+                    ul: ({ children }) => (
+                      <ul className="list-disc pl-5 space-y-1.5 text-xs text-zinc-300">
+                        {children}
+                      </ul>
+                    ),
+                    li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+                    strong: ({ children }) => (
+                      <strong className="font-semibold text-white">{children}</strong>
+                    ),
+                    code: ({ children }) => (
+                      <code className="px-1.5 py-0.5 rounded bg-white/[0.06] text-indigo-200 font-mono text-[11px]">
+                        {children}
+                      </code>
+                    ),
+                    table: ({ children }) => (
+                      <div className="overflow-x-auto rounded-lg border border-white/[0.08] my-3">
+                        <table className="w-full text-left text-xs border-collapse">
+                          {children}
+                        </table>
+                      </div>
+                    ),
+                    thead: ({ children }) => (
+                      <thead className="bg-white/[0.04] text-zinc-200">{children}</thead>
+                    ),
+                    th: ({ children }) => (
+                      <th className="px-3 py-2 font-semibold border-b border-white/[0.08] text-[11px] uppercase tracking-wider">
+                        {children}
+                      </th>
+                    ),
+                    td: ({ children }) => (
+                      <td className="px-3 py-2 border-b border-white/[0.04] text-zinc-300 font-mono text-[11px]">
+                        {children}
+                      </td>
+                    ),
+                  }}
+                >
                   {reportMarkdown}
                 </ReactMarkdown>
               </div>

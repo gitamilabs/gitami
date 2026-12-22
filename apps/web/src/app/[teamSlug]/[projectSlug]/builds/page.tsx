@@ -88,7 +88,9 @@ export default function BuildsPage() {
   const repoQuery = searchParams.get("repo");
 
   const token = useAuthStore((s) => s.token);
-  const getActiveProject = useProjectStore((s) => s.getActiveProject);
+  const activeProject = useProjectStore(
+    (s) => s.activeProject || s.projects[0] || null,
+  );
   const {
     builds,
     fetchProjectBuilds,
@@ -104,8 +106,6 @@ export default function BuildsPage() {
       deleteBuild: s.deleteBuild,
     })),
   );
-
-  const activeProject = getActiveProject();
 
   // Filter & Search states
   const [statusFilter, setStatusFilter] = useState<

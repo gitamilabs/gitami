@@ -45,19 +45,17 @@ export const ProjectOverview: React.FC<ProjectOverviewProps> = ({ onOpenConnectR
       isLoading: s.isLoading,
     })),
   );
-  const getActiveProject = useProjectStore((s) => s.getActiveProject);
-  const { getActiveBuilds, builds } = useBuildStore(
-    useShallow((s) => ({
-      getActiveBuilds: s.getActiveBuilds,
-      builds: s.builds,
-    })),
+  const activeProject = useProjectStore(
+    (s) => s.activeProject || s.projects[0] || null,
   );
+  const builds = useBuildStore((s) => s.builds);
 
   const [prs, setPrs] = useState<PRData[]>([]);
   const [loadingPrs, setLoadingPrs] = useState(false);
 
-  const activeProject = getActiveProject();
-  const activeBuilds = getActiveBuilds();
+  const activeBuilds = builds.filter(
+    (b) => b.status === "RUNNING" || b.status === "QUEUED",
+  );
   const projectBuilds = builds;
 
   // Initial fetch

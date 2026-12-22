@@ -36,8 +36,9 @@ function PRReviewContent() {
   const projectSlug = (params?.projectSlug as string) || "";
 
   const token = useAuthStore((s) => s.token);
-  const getActiveProject = useProjectStore((s) => s.getActiveProject);
-  const activeProject = getActiveProject();
+  const activeProject = useProjectStore(
+    (s) => s.activeProject || s.projects[0] || null,
+  );
 
   const [pullRequestsList, setPullRequestsList] = useState<PRData[]>([]);
   const [selectedPR, setSelectedPR] = useState<PRData | null>(null);
@@ -47,6 +48,7 @@ function PRReviewContent() {
   const [statusFilter, setStatusFilter] = useState<PRStatusFilter>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [isEvaluatingPR, setIsEvaluatingPR] = useState<boolean>(false);
   const [isFixingPR, setIsFixingPR] = useState<boolean>(false);
   const [isDeletingPR, setIsDeletingPR] = useState<boolean>(false);
@@ -81,6 +83,25 @@ function PRReviewContent() {
       setIsLoading(false);
     }
   }, [selectedRepoFilter, token, activeProject?.id, projectSlug]);
+
+  const handleSyncPRs = async () => {
+    setIsSyncing(true);
+    setActionError(null);
+    setLoadError(null);
+    setNotice(null);
+    try {
+      const repoFilter = selectedRepoFilter === "all" ? undefined : selectedRepoFilter;
+      await prApi.syncPullRequests(token || undefined, repoFilter);
+      await loadPRs();
+      setNotice("Synced pull requests from GitHub.");
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to sync pull requests from GitHub";
+      setActionError(message);
+      setLoadError(message);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
 
   useEffect(() => {
     loadPRs();
@@ -276,6 +297,16 @@ function PRReviewContent() {
             >
               Refresh
             </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={handleSyncPRs}
+              isLoading={isSyncing}
+              leftIcon={<GitPullRequest className="w-3 h-3" />}
+              className="rounded-md text-xs font-mono"
+            >
+              Sync PRs
+            </Button>
           </div>
         </div>
 
@@ -287,9 +318,19 @@ function PRReviewContent() {
             <div>
               <h2 className="text-sm font-semibold text-white">No pull requests found</h2>
               <p className="text-xs text-zinc-400 mt-1">
-                Open a pull request on GitHub or select another repository filter.
+                Sync pull requests from GitHub or select another repository filter.
               </p>
             </div>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={handleSyncPRs}
+              isLoading={isSyncing}
+              leftIcon={<RefreshCw className="w-3 h-3" />}
+              className="rounded-md text-xs font-mono"
+            >
+              Sync from GitHub
+            </Button>
           </div>
         </div>
       </div>
@@ -311,16 +352,29 @@ function PRReviewContent() {
                 {filteredPRs.length}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={loadPRs}
-              disabled={isLoading}
-              className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.05] border border-white/[0.06] transition-colors cursor-pointer disabled:opacity-50"
-              title="Refresh pull requests"
-              aria-label="Refresh pull requests"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleSyncPRs}
+                disabled={isSyncing || isLoading}
+                className="px-2 py-1 rounded-md text-[11px] font-medium text-zinc-200 hover:text-white bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-1"
+                title="Sync pull requests from GitHub"
+                aria-label="Sync pull requests from GitHub"
+              >
+                <GitPullRequest className={`w-3 h-3 ${isSyncing ? "animate-pulse" : ""}`} />
+                <span>Sync</span>
+              </button>
+              <button
+                type="button"
+                onClick={loadPRs}
+                disabled={isLoading || isSyncing}
+                className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.05] border border-white/[0.06] transition-colors cursor-pointer disabled:opacity-50"
+                title="Refresh pull requests"
+                aria-label="Refresh pull requests"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
+              </button>
+            </div>
           </div>
 
           {/* Search */}

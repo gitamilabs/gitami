@@ -223,7 +223,7 @@ export default function RepositoriesPage() {
                     ) : (
                       <>
                         <Play className="w-3 h-3 text-emerald-400" />
-                        <span>Build</span>
+                        <span>Sync Knowledge</span>
                       </>
                     )}
                   </button>

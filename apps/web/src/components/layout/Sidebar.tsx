@@ -42,9 +42,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenAddProject }) => {
   const { projects, activeProject } = useProjectStore(
     useShallow((s) => ({ projects: s.projects, activeProject: s.activeProject })),
   );
-  const getActiveBuilds = useBuildStore((s) => s.getActiveBuilds);
+  const builds = useBuildStore((s) => s.builds);
 
-  const activeBuilds = getActiveBuilds();
+  const activeBuilds = builds.filter(
+    (b) => b.status === "RUNNING" || b.status === "QUEUED",
+  );
   const runningBuildCount = activeBuilds.length;
 
   const currentTeam = teams.find((t) => t.slug === teamSlug) || activeTeam || teams[0];
