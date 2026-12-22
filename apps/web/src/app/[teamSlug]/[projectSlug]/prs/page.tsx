@@ -9,6 +9,7 @@ import {
   filterPullRequests,
   getRiskColor,
   isPRReviewed,
+  sortPullRequestsForTriage,
   type PRStatusFilter,
 } from "@/components/pr/prHelpers";
 import { PRData } from "@/lib/types";
@@ -59,14 +60,14 @@ function PRReviewContent() {
   const projectRepos = activeProject?.repositories || [];
 
   const loadPRs = useCallback(async () => {
+    if (!token || !activeProject?.id) return;
     setIsLoading(true);
     setActionError(null);
     setLoadError(null);
     try {
       const repoFilter = selectedRepoFilter === "all" ? undefined : selectedRepoFilter;
-      const targetProjectIdentifier = activeProject?.id || projectSlug;
-      const res = await prApi.listPullRequests(repoFilter, token || undefined, targetProjectIdentifier);
-      const data = res.pullRequests || [];
+      const res = await prApi.listPullRequests(repoFilter, token, activeProject.id);
+      const data = sortPullRequestsForTriage(res.pullRequests || []);
       setPullRequestsList(data);
       if (data.length > 0) {
         setSelectedPR((prev) =>
@@ -82,7 +83,7 @@ function PRReviewContent() {
     } finally {
       setIsLoading(false);
     }
-  }, [selectedRepoFilter, token, activeProject?.id, projectSlug]);
+  }, [selectedRepoFilter, token, activeProject?.id]);
 
   const handleSyncPRs = async () => {
     setIsSyncing(true);
@@ -109,11 +110,13 @@ function PRReviewContent() {
 
   const filteredPRs = useMemo(
     () =>
-      filterPullRequests(pullRequestsList, {
-        query: searchQuery,
-        status: statusFilter,
-        repo: selectedRepoFilter,
-      }),
+      sortPullRequestsForTriage(
+        filterPullRequests(pullRequestsList, {
+          query: searchQuery,
+          status: statusFilter,
+          repo: selectedRepoFilter,
+        })
+      ),
     [pullRequestsList, searchQuery, statusFilter, selectedRepoFilter]
   );
 

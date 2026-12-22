@@ -71,7 +71,7 @@ export const GraphToolbar: React.FC<GraphToolbarProps> = ({
           <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-2.5 pointer-events-none" />
           <input
             type="text"
-            placeholder="Search symbols, files, folders..."
+            placeholder="Search symbols..."
             value={searchQuery}
             onChange={(e) => {
               onSearchQueryChange(e.target.value);

@@ -1,5 +1,6 @@
 import asyncio
-from typing import Optional
+import time
+from typing import Any, Dict, Optional, Tuple
 
 from fastapi import APIRouter
 from src.analysis.graph_analysis import (
@@ -15,6 +16,19 @@ from src.graph.reader import get_entire_graph
 from src.web.deps import get_shared_graph_client
 
 router = APIRouter(tags=["graph"])
+
+_GRAPH_CACHE_TTL_SECONDS = 60.0
+_graph_cache: Dict[Tuple[Any, ...], Tuple[float, Dict[str, Any]]] = {}
+
+
+def invalidate_graph_cache(repo_id: Optional[str] = None) -> None:
+    """Clear cached graph/report payloads globally or for a specific repository."""
+    if not repo_id:
+        _graph_cache.clear()
+        return
+    stale_keys = [k for k in _graph_cache if len(k) > 1 and k[1] == repo_id]
+    for k in stale_keys:
+        _graph_cache.pop(k, None)
 
 
 def _build_report_markdown(repo_id: str, graph_data: dict) -> str:
@@ -45,6 +59,12 @@ async def get_graph_data(
     """
     Returns actual Neo4j nodes and edges for the interactive knowledge graph.
     """
+    cache_key = ("graph", repo_id, branch, max_nodes, project_id or "", root_directory or "")
+    now = time.monotonic()
+    cached = _graph_cache.get(cache_key)
+    if cached and (now - cached[0]) < _GRAPH_CACHE_TTL_SECONDS:
+        return cached[1]
+
     graph_client = await get_shared_graph_client()
     raw_data = await get_entire_graph(
         graph_client,
@@ -55,7 +75,7 @@ async def get_graph_data(
         root_directory=root_directory,
     )
     presentation = await asyncio.to_thread(compute_graph_presentation, raw_data)
-    return {
+    payload = {
         "status": "success",
         "repo_id": repo_id,
         "branch": branch,
@@ -66,6 +86,9 @@ async def get_graph_data(
         "total_nodes": presentation["stats"]["nodeCount"],
         "total_edges": presentation["stats"]["edgeCount"],
     }
+    if presentation["stats"]["nodeCount"] > 0:
+        _graph_cache[cache_key] = (now, payload)
+    return payload
 
 
 @router.get("/api/graph-report/{repo_id:path}")
@@ -79,6 +102,12 @@ async def get_graph_report(
     Generates and returns the Graphify architectural report (GRAPH_REPORT.md).
     Runs community clustering, god node detection, and import cycle analysis.
     """
+    cache_key = ("report", repo_id, branch, project_id or "", root_directory or "")
+    now = time.monotonic()
+    cached = _graph_cache.get(cache_key)
+    if cached and (now - cached[0]) < _GRAPH_CACHE_TTL_SECONDS:
+        return cached[1]
+
     graph_client = await get_shared_graph_client()
     graph_data = await get_entire_graph(
         graph_client,
@@ -89,4 +118,7 @@ async def get_graph_report(
     )
     report_markdown = await asyncio.to_thread(_build_report_markdown, repo_id, graph_data)
 
-    return {"status": "success", "repo_id": repo_id, "report_markdown": report_markdown}
+    payload = {"status": "success", "repo_id": repo_id, "report_markdown": report_markdown}
+    if graph_data.get("nodes"):
+        _graph_cache[cache_key] = (now, payload)
+    return payload

@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from typing import Optional
 
@@ -5,19 +6,23 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse
 from src.graph.writer import delete_repo_data
 from src.web.deps import get_shared_graph_client, get_shared_vector_client
+from src.web.routes.graph import invalidate_graph_cache
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/repos", tags=["Repositories"])
 
 
+def _read_vector_repo_summary():
+    vector_client = get_shared_vector_client()
+    return set(vector_client.get_distinct_repos()), vector_client.count()
+
+
 @router.get("")
 async def list_repositories(project_id: Optional[str] = Query(None)):
     """List indexed repositories from Vector KB and Graph DB, optionally scoped by project_id."""
     try:
-        vector_client = get_shared_vector_client()
-        vector_repos = set(vector_client.get_distinct_repos())
-        vector_count = vector_client.count()
+        vector_repos, vector_count = await asyncio.to_thread(_read_vector_repo_summary)
 
         graph_repos = set()
         graph_client = await get_shared_graph_client()
@@ -65,6 +70,7 @@ async def delete_repository(
     try:
         graph_client = await get_shared_graph_client()
         await delete_repo_data(graph_client, repo_id=repo_id, branch=branch, project_id=project_id)
+        invalidate_graph_cache(repo_id)
         deleted_graph = True
     except Exception as e:
         logger.exception("Graph deletion failed for repo %s", repo_id)

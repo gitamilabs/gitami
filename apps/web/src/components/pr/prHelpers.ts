@@ -75,8 +75,13 @@ export function getCategoryBadgeMeta(cat: string): { label: string; color: strin
   switch (cat.toLowerCase()) {
     case "security":
       return {
-        label: "Security Vulnerability",
+        label: "Security",
         color: "bg-rose-500/10 text-rose-400 border-rose-500/20",
+      };
+    case "reliability":
+      return {
+        label: "Reliability",
+        color: "bg-amber-500/10 text-amber-400 border-amber-500/20",
       };
     case "bug":
       return {
@@ -235,6 +240,23 @@ export function groupIssuesByFile(
 
 export function isPRReviewed(pr: PRData): boolean {
   return pr.status === "reviewed" || Boolean(pr.review);
+}
+
+export function sortPullRequestsForTriage(prs: readonly PRData[]): PRData[] {
+  return [...prs].sort((a, b) => {
+    const aOpen = a.state === "open" ? 0 : 1;
+    const bOpen = b.state === "open" ? 0 : 1;
+    if (aOpen !== bOpen) return aOpen - bOpen;
+
+    const aReviewed = isPRReviewed(a) ? 0 : 1;
+    const bReviewed = isPRReviewed(b) ? 0 : 1;
+    if (aReviewed !== bReviewed) return aReviewed - bReviewed;
+
+    const riskDiff = (b.review?.riskScore ?? -1) - (a.review?.riskScore ?? -1);
+    if (riskDiff !== 0) return riskDiff;
+
+    return (b.prNumber || 0) - (a.prNumber || 0);
+  });
 }
 
 export function filterPullRequests(
