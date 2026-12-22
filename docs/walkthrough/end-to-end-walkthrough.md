@@ -13,15 +13,15 @@ A shareable walkthrough of **every GitAmi pipeline** running live after our P0/P
 GitAmi enforces a single direction across services (`apps/web` → `apps/api` → `apps/ai`). Only the Bun control plane talks to the Python intelligence service, signing every request with HMAC-SHA256 over the canonical path and sorted query string.
 
 ```mermaid
-flowchart LR
-  User["Browser (User / Reviewer)"] --> Web["apps/web\nNext.js 15 / React 19\n:3000"]
-  Web -->|"JWT + REST / SSE"| API["apps/api\nBun / Hono Control Plane\n:5000"]
+flowchart TD
+  User["Browser (User / Reviewer)"] --> Web["apps/web\nNext.js 15 / React 19 (:3000)"]
+  Web -->|"JWT + REST / SSE"| API["apps/api\nBun / Hono Control Plane (:5000)"]
   API -->|"Drizzle ORM"| PG[("PostgreSQL\nUsers, Orgs, Projects,\nSync Jobs, PRs, Issues")]
-  API -->|"HMAC-SHA256\n(canonical path + sorted query)"| AI["apps/ai\nFastAPI Intelligence Service\n:8000"]
+  API -->|"HMAC-SHA256\n(canonical path + sorted query)"| AI["apps/ai\nFastAPI Intelligence (:8000)"]
   AI -->|"Tree-sitter + Cypher"| Neo[("Neo4j\nCode Knowledge Graph\n& Leiden Communities")]
-  AI -->|"Project-scoped embeddings"| Chroma[("ChromaDB\nknowledge_base\nVector Store")]
+  AI -->|"Project-scoped vectors"| Chroma[("ChromaDB\nknowledge_base")]
   AI -->|"GitHub App token"| GH["GitHub API\n(Tarballs, Diffs, PRs)"]
-  AI -->|"DualLLMClient\n(Gemini / Groq)"| LLM["LLM Providers\nOrchestrator: Gemini 3.5 Flash Lite\nWorker: Groq gpt-oss-120b"]
+  AI -->|"DualLLMClient"| LLM["LLMs: Gemini 3.5 Flash Lite\n& Groq gpt-oss-120b"]
 ```
 
 ---
@@ -48,21 +48,29 @@ flowchart LR
 Creating a project (`fair-hire-demo`) under `power-rangers`, connecting `AryanRacha/fair-hire` via the two-step GitHub App import wizard (Repository → Root Directory picker), and kicking off the first `INITIAL` Knowledge Sync run automatically.
 
 ```mermaid
-flowchart LR
-  Org["Workspace (/power-rangers)"] --> Create["Create Project Modal\nPOST /api/v1/teams/:slug/projects"]
+flowchart TD
+  Org["Workspace (/power-rangers)"] --> Create["Create Project Modal\nPOST /teams/:slug/projects"]
   Create --> Overview["Project Overview\n(Empty Onboarding)"]
   Overview --> Step1["Connect Repo Modal\nStep 1: Select Repo"]
-  Step1 --> Step2["Step 2: Root Directory Picker\nGET /github/repos/:id/directories"]
+  Step1 --> Step2["Step 2: Root Directory\nGET /github/repos/:id/directories"]
   Step2 --> Attach["Attach Repo & Auto-Trigger\nPOST /builds (type: INITIAL)"]
 ```
 
-<video src="./media/01-project-and-repo-setup.mp4" controls muted playsinline width="100%">
+<video src="./media/01-project-and-repo-setup.mp4" controls muted playsinline width="100%" style="max-width:100%;height:auto;">
   Your viewer does not support inline video. Watch: [01-project-and-repo-setup.mp4](./media/01-project-and-repo-setup.mp4)
 </video>
 
-| Create Project | Connect Repository | Root Directory Picker | Connected |
-| --- | --- | --- | --- |
-| ![Create project modal](./media/01b-create-project-modal.png) | ![Connect repo modal](./media/01d-connect-repo-modal.png) | ![Root directory picker](./media/01d2-root-directory-modal.png) | ![Repositories connected](./media/01e-repositories-connected.png) |
+**Create Project**
+![Create project modal](./media/01b-create-project-modal.png)
+
+**Connect Repository**
+![Connect repo modal](./media/01d-connect-repo-modal.png)
+
+**Root Directory Picker**
+![Root directory picker](./media/01d2-root-directory-modal.png)
+
+**Connected**
+![Repositories connected](./media/01e-repositories-connected.png)
 
 ---
 
@@ -100,13 +108,15 @@ Clicking **Re-run** on `#f7f88636` launches a second full indexing run (`#88eb66
 - **Run `#88eb6693`:** `COMPLETED` in **`37.5s`** (`52` files · `246` symbols · `1,917` edges)
 - **`repository_index_states`:** updated in place (`main` → `READY`)
 
-<video src="./media/03-reindexing.mp4" controls muted playsinline width="100%">
+<video src="./media/03-reindexing.mp4" controls muted playsinline width="100%" style="max-width:100%;height:auto;">
   Your viewer does not support inline video. Watch: [03-reindexing.mp4](./media/03-reindexing.mp4)
 </video>
 
-| Live Reindexing (`1 active`) | Reindexing Completed (`RUNS (2)`) |
-| --- | --- |
-| ![Reindexing running](./media/03a-reindexing-running.png) | ![Reindexing completed](./media/03b-reindexing-completed.png) |
+**Live Reindexing (`1 active`)**
+![Reindexing running](./media/03a-reindexing-running.png)
+
+**Reindexing Completed (`RUNS (2)`)**
+![Reindexing completed](./media/03b-reindexing-completed.png)
 
 ---
 
@@ -115,9 +125,9 @@ Clicking **Re-run** on `#f7f88636` launches a second full indexing run (`#88eb66
 `GET /api/v1/projects/:id/graph` fetches the project-scoped Neo4j graph, computes **Leiden communities**, **god nodes**, **cross-community edges**, and **import cycles**, and renders both an interactive `vis-network` canvas and a formatted architectural report.
 
 ```mermaid
-flowchart LR
-  UI["Knowledge Map (/graph)"] --> API["GET /api/v1/projects/:id/graph\n& GET /intelligence/graph-report/:repo"]
-  API -->|"HMAC-signed + project_id"| AI["apps/ai /api/graph & /api/graph-report"]
+flowchart TD
+  UI["Knowledge Map (/graph)"] --> API["GET /projects/:id/graph\n& /intelligence/graph-report"]
+  API -->|"HMAC-signed + project_id"| AI["apps/ai\n/api/graph & /api/graph-report"]
   AI --> Neo[("Neo4j\nproject_id-scoped Cypher")]
   AI --> Analysis["Leiden Communities\nGod Nodes · Import Cycles"]
   Analysis --> Canvas["VisGraph Canvas\n+ Search & Filters"]
@@ -128,13 +138,18 @@ flowchart LR
 - **Search verified:** typing `screenCandidate` instantly locates `screenCandidate (FUNCTION)` in `backend/src/utils/...`
 - **Known follow-up:** uncached `GET /graph` took `15.3s` on `fair-hire` (candidate for caching community/analysis results per `indexed_commit_sha`).
 
-<video src="./media/04-knowledge-map.mp4" controls muted playsinline width="100%">
+<video src="./media/04-knowledge-map.mp4" controls muted playsinline width="100%" style="max-width:100%;height:auto;">
   Your viewer does not support inline video. Watch: [04-knowledge-map.mp4](./media/04-knowledge-map.mp4)
 </video>
 
-| Interactive Knowledge Map | Symbol Search (`screenCandidate`) | Architectural Report |
-| --- | --- | --- |
-| ![Knowledge Map](./media/04a-knowledge-map.png) | ![Knowledge Map search](./media/04b-knowledge-map-search.png) | ![Knowledge Map report](./media/04c-knowledge-map-report.png) |
+**Interactive Knowledge Map**
+![Knowledge Map](./media/04a-knowledge-map.png)
+
+**Symbol Search (`screenCandidate`)**
+![Knowledge Map search](./media/04b-knowledge-map-search.png)
+
+**Architectural Report**
+![Knowledge Map report](./media/04c-knowledge-map-report.png)
 
 ---
 
@@ -143,19 +158,20 @@ flowchart LR
 Streaming Q&A over the indexed codebase via `POST /api/v1/intelligence/chat/stream` (SSE). The orchestrator combines Neo4j call-graph traversal, ChromaDB semantic retrieval, and source-snippet verification before streaming grounded citations back to the UI.
 
 ```mermaid
-flowchart LR
-  User["Prompt:\nTrace submitCandidate → screenCandidate"] --> API["POST /api/v1/intelligence/chat/stream"]
+flowchart TD
+  User["Prompt:\nsubmitCandidate → screenCandidate"] --> API["POST /intelligence/chat/stream"]
   API --> AI["apps/ai AutonomousAgentLoop"]
   AI --> Neo[("Neo4j Call Graph")]
   AI --> Chroma[("ChromaDB Vectors")]
-  AI --> Src["Source Retriever\n(path-traversal guarded)"]
+  AI --> Src["Source Retriever\n(traversal-guarded)"]
   Neo & Chroma & Src --> LLM["Gemini 3.5 Flash Lite\n(Orchestrator)"]
   LLM -->|"SSE thoughts + deltas + sources"| UI["ChatWindow.tsx\n5 sources & proof"]
 ```
 
 - **Response time:** `20.24s` (live Gemini 3.5 Flash Lite — **no canned fallback**)
 - **Grounding:** accurately traced `submitCandidate` (`backend/src/controllers/candidate.ts`) → `screenCandidate` (`backend/src/utils/mlService.ts`), error handling (`PENDING_REVIEW` fallback with score `0`), and attached **`5 sources & proof`**.
-<video src="./media/05-intelligence-chat.mp4" controls muted playsinline width="100%">
+
+<video src="./media/05-intelligence-chat.mp4" controls muted playsinline width="100%" style="max-width:100%;height:auto;">
   Your viewer does not support inline video. Watch: [05-intelligence-chat.mp4](./media/05-intelligence-chat.mp4)
 </video>
 
@@ -201,17 +217,24 @@ Before our `review_agent.py` fix, PR #7 returned `25/100 COMMENT` with only `1` 
 
 *(Honest note: Neo4j Blast Radius reported `LOW / 0 downstream` because the newly added/renamed symbols weren't called from existing indexed code on `main`. That's expected for new entrypoints, though symbol-to-file caller fallback would improve blast radius visibility when diffing controllers/middleware.)*
 
-<video src="./media/06-pr-review-redesigned.mp4" controls muted playsinline width="100%">
+<video src="./media/06-pr-review-redesigned.mp4" controls muted playsinline width="100%" style="max-width:100%;height:auto;">
   Your viewer does not support inline video. Watch: [06-pr-review-redesigned.mp4](./media/06-pr-review-redesigned.mp4)
 </video>
 
-| Synced PR List | Verdict Hero (`100/100 REQUEST_CHANGES`) | Blast Radius & Evidence |
-| --- | --- | --- |
-| ![PR list synced](./media/06a-prs-list.png) | ![PR #7 review hero](./media/06b-pr-review-hero.png) | ![Blast radius panel](./media/06c-pr-review-blast-radius.png) |
+**Synced PR List**
+![PR list synced](./media/06a-prs-list.png)
 
-| Findings & Expanded Suggested Fix | Blocking Filter (`5`) |
-| --- | --- |
-| ![Findings with suggested fix](./media/06d-pr-review-findings.png) | ![Blocking filter view](./media/06e-pr-review-blocking-filter.png) |
+**Verdict Hero (`100/100 REQUEST_CHANGES`)**
+![PR #7 review hero](./media/06b-pr-review-hero.png)
+
+**Blast Radius & Evidence**
+![Blast radius panel](./media/06c-pr-review-blast-radius.png)
+
+**Findings & Expanded Suggested Fix**
+![Findings with suggested fix](./media/06d-pr-review-findings.png)
+
+**Blocking Filter (`5`)**
+![Blocking filter view](./media/06e-pr-review-blocking-filter.png)
 
 ---
 
