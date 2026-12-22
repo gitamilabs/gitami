@@ -56,7 +56,9 @@ flowchart LR
   Step2 --> Attach["Attach Repo & Auto-Trigger\nPOST /builds (type: INITIAL)"]
 ```
 
-**Video walkthrough:** [01-project-and-repo-setup.mp4](./media/01-project-and-repo-setup.mp4)
+<video src="./media/01-project-and-repo-setup.mp4" controls muted playsinline width="100%">
+  Your viewer does not support inline video. Watch: [01-project-and-repo-setup.mp4](./media/01-project-and-repo-setup.mp4)
+</video>
 
 | Create Project | Connect Repository | Root Directory Picker | Connected |
 | --- | --- | --- | --- |
@@ -98,7 +100,9 @@ Clicking **Re-run** on `#f7f88636` launches a second full indexing run (`#88eb66
 - **Run `#88eb6693`:** `COMPLETED` in **`37.5s`** (`52` files · `246` symbols · `1,917` edges)
 - **`repository_index_states`:** updated in place (`main` → `READY`)
 
-**Video walkthrough:** [03-reindexing.mp4](./media/03-reindexing.mp4)
+<video src="./media/03-reindexing.mp4" controls muted playsinline width="100%">
+  Your viewer does not support inline video. Watch: [03-reindexing.mp4](./media/03-reindexing.mp4)
+</video>
 
 | Live Reindexing (`1 active`) | Reindexing Completed (`RUNS (2)`) |
 | --- | --- |
@@ -124,7 +128,9 @@ flowchart LR
 - **Search verified:** typing `screenCandidate` instantly locates `screenCandidate (FUNCTION)` in `backend/src/utils/...`
 - **Known follow-up:** uncached `GET /graph` took `15.3s` on `fair-hire` (candidate for caching community/analysis results per `indexed_commit_sha`).
 
-**Video walkthrough:** [04-knowledge-map.mp4](./media/04-knowledge-map.mp4)
+<video src="./media/04-knowledge-map.mp4" controls muted playsinline width="100%">
+  Your viewer does not support inline video. Watch: [04-knowledge-map.mp4](./media/04-knowledge-map.mp4)
+</video>
 
 | Interactive Knowledge Map | Symbol Search (`screenCandidate`) | Architectural Report |
 | --- | --- | --- |
@@ -149,7 +155,9 @@ flowchart LR
 
 - **Response time:** `20.24s` (live Gemini 3.5 Flash Lite — **no canned fallback**)
 - **Grounding:** accurately traced `submitCandidate` (`backend/src/controllers/candidate.ts`) → `screenCandidate` (`backend/src/utils/mlService.ts`), error handling (`PENDING_REVIEW` fallback with score `0`), and attached **`5 sources & proof`**.
-- **Video walkthrough:** [05-intelligence-chat.mp4](./media/05-intelligence-chat.mp4)
+<video src="./media/05-intelligence-chat.mp4" controls muted playsinline width="100%">
+  Your viewer does not support inline video. Watch: [05-intelligence-chat.mp4](./media/05-intelligence-chat.mp4)
+</video>
 
 ![Intelligence Chat response with sources](./media/05a-intelligence-chat.png)
 
@@ -193,7 +201,9 @@ Before our `review_agent.py` fix, PR #7 returned `25/100 COMMENT` with only `1` 
 
 *(Honest note: Neo4j Blast Radius reported `LOW / 0 downstream` because the newly added/renamed symbols weren't called from existing indexed code on `main`. That's expected for new entrypoints, though symbol-to-file caller fallback would improve blast radius visibility when diffing controllers/middleware.)*
 
-**Video walkthrough:** [06-pr-review-redesigned.mp4](./media/06-pr-review-redesigned.mp4)
+<video src="./media/06-pr-review-redesigned.mp4" controls muted playsinline width="100%">
+  Your viewer does not support inline video. Watch: [06-pr-review-redesigned.mp4](./media/06-pr-review-redesigned.mp4)
+</video>
 
 | Synced PR List | Verdict Hero (`100/100 REQUEST_CHANGES`) | Blast Radius & Evidence |
 | --- | --- | --- |
