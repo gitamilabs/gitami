@@ -47,10 +47,10 @@ export default function ProjectOverviewPage() {
       fetchProjectDetails: s.fetchProjectDetails,
     })),
   );
-  const { startBuild, getActiveBuilds } = useBuildStore(
+  const { startBuild, builds } = useBuildStore(
     useShallow((s) => ({
       startBuild: s.startBuild,
-      getActiveBuilds: s.getActiveBuilds,
+      builds: s.builds,
     })),
   );
 
@@ -65,7 +65,9 @@ export default function ProjectOverviewPage() {
       : projects.find((p) => p.slug === projectSlug || p.id === projectSlug) || null;
 
   const repos = activeProject?.repositories || [];
-  const activeBuilds = getActiveBuilds();
+  const activeBuilds = builds.filter(
+    (b) => b.status === "RUNNING" || b.status === "QUEUED",
+  );
   const latestBuild = activeBuilds[0] || activeProject?.latestBuild;
   const hasRepositories = repos.length > 0;
 

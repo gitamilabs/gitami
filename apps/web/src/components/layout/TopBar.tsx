@@ -55,7 +55,7 @@ export const TopBar: React.FC<TopBarProps> = () => {
         fetchProjectDetails: s.fetchProjectDetails,
       })),
     );
-  const getActiveBuilds = useBuildStore((s) => s.getActiveBuilds);
+  const builds = useBuildStore((s) => s.builds);
 
   const [isTeamMenuOpen, setIsTeamMenuOpen] = useState(false);
   const [isProjectMenuOpen, setIsProjectMenuOpen] = useState(false);
@@ -69,7 +69,9 @@ export const TopBar: React.FC<TopBarProps> = () => {
   const projectMenuRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
-  const activeBuilds = getActiveBuilds();
+  const activeBuilds = builds.filter(
+    (b) => b.status === "RUNNING" || b.status === "QUEUED",
+  );
   const runningBuild = activeBuilds[0];
 
   // Fetch teams on mount only if empty
@@ -106,10 +108,10 @@ export const TopBar: React.FC<TopBarProps> = () => {
   // Determine section name
   let currentSection = "Overview";
   if (pathname.includes("/repositories")) currentSection = "Repositories";
-  else if (pathname.includes("/builds")) currentSection = "Builds";
-  else if (pathname.includes("/graph")) currentSection = "Graph";
-  else if (pathname.includes("/chat")) currentSection = "Chat";
-  else if (pathname.includes("/prs")) currentSection = "PR Reviews";
+  else if (pathname.includes("/builds")) currentSection = "Knowledge Sync";
+  else if (pathname.includes("/graph")) currentSection = "Knowledge Map";
+  else if (pathname.includes("/chat")) currentSection = "Intelligence Chat";
+  else if (pathname.includes("/prs")) currentSection = "PR Audits";
   else if (pathname.includes("/activity")) currentSection = "Activity";
   else if (pathname.includes("/settings")) currentSection = "Settings";
 

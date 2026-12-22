@@ -43,8 +43,9 @@ def test_config_load_dotenv_does_not_override_env(monkeypatch):
             importlib.reload(config_mod)
 
 
-def test_config_local_llm_url_defaults_empty():
+def test_config_local_llm_url_defaults_empty(monkeypatch):
     """local_llm_url defaults to empty string so unconfigured instances do not probe localhost."""
+    monkeypatch.delenv("LOCAL_LLM_URL", raising=False)
     s = Settings(_env_file=None)
     assert s.local_llm_url == ""
 

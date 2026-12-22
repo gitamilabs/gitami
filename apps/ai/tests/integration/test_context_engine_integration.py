@@ -121,6 +121,7 @@ async def test_context_engine_end_to_end_integration():
             commit_hash=commit_sha,
             start_line=1,
             code_body=auth_code,
+            project_id=test_project,
         )
         vector_client.add_pr_entry(
             repo=test_repo_id,
@@ -128,6 +129,7 @@ async def test_context_engine_end_to_end_integration():
             pr_id="101",
             description_text="Implement secure token authentication and session creation",
             commit_hash=commit_sha,
+            project_id=test_project,
         )
 
         try:
