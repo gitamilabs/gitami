@@ -304,7 +304,7 @@ class ReviewAgent(BaseAgent):
             "- Subtle logic errors, missing null guards, and edge case failures\n"
             "Use severity \"blocking\" for security vulnerabilities, auth bypasses, data leaks, or severe data corruption bugs; \"warning\" for reliability/edge-case risks.\n"
             "Return ONLY valid JSON:\n"
-            '{"issues": [{"title": "...", "description": "...", "severity": "blocking|warning", "file_path": "...", "line": 1, "suggested_fix": "..."}]}'
+            '{"issues": [{"title": "...", "description": "...", "category": "security|reliability|logic|convention", "severity": "blocking|warning", "file_path": "...", "line": 1, "suggested_fix": "..."}]}'
         )
         worker_system = (
             "You are an expert application security and static analysis code reviewer. "
@@ -335,14 +335,17 @@ class ReviewAgent(BaseAgent):
         if worker_raw:
             parsed_worker = parse_llm_json(worker_raw)
             if isinstance(parsed_worker, dict) and isinstance(parsed_worker.get("issues"), list):
+                valid_categories = {"security", "reliability", "logic", "convention", "test_gap", "ai_code"}
                 for item in parsed_worker["issues"]:
                     sev = str(item.get("severity", "warning")).lower()
+                    raw_cat = str(item.get("category", "logic")).strip().lower()
+                    cat = raw_cat if raw_cat in valid_categories else "logic"
                     checklist.append(
                         ChecklistItem(
                             id=str(uuid.uuid4()),
                             title=item.get("title", "Potential Logic Bug"),
                             description=item.get("description", "Identified possible flaw during deep diff analysis."),
-                            category="logic",
+                            category=cat,
                             severity="blocking" if "error" in sev or "blocking" in sev else "warning",
                             file_path=item.get("file_path", changed_files[0] if changed_files else "codebase"),
                             line=item.get("line", 1),

@@ -81,7 +81,7 @@ export const VisGraph: React.FC<VisGraphProps> = ({
   const [isPhysicsActive, setIsPhysicsActive] = useState<boolean>(true);
   const [isSearching, setIsSearching] = useState(false);
   const [canvasTheme] = useState<CanvasThemeKey>("slate");
-  const [isDrawerOpen, setIsDrawerOpen] = useState(true);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [highlightedChain, setHighlightedChain] = useState<Set<string> | null>(null);
 
   useEffect(() => {
